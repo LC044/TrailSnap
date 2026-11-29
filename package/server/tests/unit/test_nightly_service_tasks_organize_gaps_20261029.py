@@ -48,6 +48,7 @@ def _chain(photos):
 class _FakeColumn:
     def __init__(self, name):
         self.name = name
+        self.computed = None
 
 
 class _FakeTable:

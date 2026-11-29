@@ -712,7 +712,12 @@ def batch_transfer_photos(
                     shutil.copy2(old_path, new_path)
                     
                     # Create new DB record
-                    new_photo_data = {c.name: getattr(photo, c.name) for c in photo.__table__.columns if c.name not in ['id', 'file_path', 'storage_root_id', 'storage_relative_path', 'filename', 'created_at', 'updated_at']}
+                    # 生成列（is_public）由数据库计算，复制时必须排除。
+                    new_photo_data = {
+                        c.name: getattr(photo, c.name)
+                        for c in photo.__table__.columns
+                        if c.name not in ['id', 'file_path', 'storage_root_id', 'storage_relative_path', 'filename', 'created_at', 'updated_at'] and c.computed is None
+                    }
                     new_photo = Photo(
                         id=uuid.uuid4(),
                         file_path=new_path,

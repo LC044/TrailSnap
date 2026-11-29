@@ -43,7 +43,7 @@ def _photo_with_columns(src_path, columns=("id", "file_path", "filename", "creat
     # 关键：覆盖 file_path 为真实路径
     photo.file_path = str(src_path)
     photo.filename = os.path.basename(str(src_path))
-    photo.__table__ = SimpleNamespace(columns=[SimpleNamespace(name=c) for c in columns])
+    photo.__table__ = SimpleNamespace(columns=[SimpleNamespace(name=c, computed=None) for c in columns])
     return photo
 
 

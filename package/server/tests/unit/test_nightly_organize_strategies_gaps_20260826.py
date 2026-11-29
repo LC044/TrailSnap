@@ -233,7 +233,7 @@ def test_location_strategy_locations_filter_drops_unmatched(tmp_path):
     )
     # The copy branch instantiates Photo(...). Provide a stub __table__.columns
     # so the comprehension over photo.__table__.columns does not blow up.
-    fake_table_columns = [SimpleNamespace(name=k) for k in ("id", "file_path", "filename")]
+    fake_table_columns = [SimpleNamespace(name=k, computed=None) for k in ("id", "file_path", "filename")]
     photo.__table__ = SimpleNamespace(columns=fake_table_columns)
     db = MagicMock()
     db.query.return_value = _chain([photo])
