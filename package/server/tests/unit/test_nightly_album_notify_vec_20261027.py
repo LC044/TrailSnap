@@ -101,44 +101,44 @@ def test_create_normal_album_skips_embedding_and_scan():
 
 
 # ---------------------------------------------------------------------------
-# api/album.py -- cover auto-assignment
+# api/album.py -- read-only visibility projection
 # ---------------------------------------------------------------------------
 
 
-def test_read_album_assigns_earliest_photo_as_cover():
+def test_read_album_projects_visibility_aware_cover_and_count():
+    """The album row is projected through the visibility-aware helper."""
     user = _user()
     db = MagicMock()
     album = _album(owner_id=user.id)
-    early = SimpleNamespace(id=uuid4(), photo_time=None, upload_time=1)
-    late = SimpleNamespace(id=uuid4(), photo_time=None, upload_time=99)
+    projected = SimpleNamespace(id=album.id, cover_id=None, photo_count=0)
 
     with (
         patch.object(album_api.crud, "get_album", return_value=album),
-        patch.object(album_api.app.crud.photo, "get_photos", return_value=[late, early]),
+        patch.object(album_api, "_visible_albums", return_value=[projected]) as visible_albums,
     ):
         response = album_api.read_album(album.id, db, user)
 
-    assert album.cover_id == early.id
-    assert album.cover is early
-    db.commit.assert_called_once()
-    assert response.data is album
+    visible_albums.assert_called_once_with(db, [album])
+    assert response.data is projected
+    db.commit.assert_not_called()
 
 
-def test_read_album_keeps_working_when_cover_assignment_fails():
-    """A failing cover assignment must not break the album read."""
+def test_read_album_never_writes_cover_back():
+    """Cover resolution is read-only, so a failing commit cannot surface."""
     user = _user()
     db = MagicMock()
     db.commit.side_effect = RuntimeError("db down")
-    album = _album(owner_id=user.id)
-    photo = SimpleNamespace(id=uuid4(), photo_time=None, upload_time=1)
+    album = _album(owner_id=user.id, cover_id=uuid4())
+    projected = SimpleNamespace(id=album.id, cover_id=album.cover_id, photo_count=3)
 
     with (
         patch.object(album_api.crud, "get_album", return_value=album),
-        patch.object(album_api.app.crud.photo, "get_photos", return_value=[photo]),
+        patch.object(album_api, "_visible_albums", return_value=[projected]),
     ):
         response = album_api.read_album(album.id, db, user)
 
-    assert response.data is album
+    assert response.data is projected
+    db.commit.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

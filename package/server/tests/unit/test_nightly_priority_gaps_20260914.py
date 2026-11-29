@@ -375,6 +375,8 @@ def test_get_photos_orders_sqlite_smart_album_by_cosine_distance():
     album = SimpleNamespace(type="smart", query_embedding=[1.0, 0.0])
     photo_a, photo_b, photo_c = SimpleNamespace(name="A"), SimpleNamespace(name="B"), SimpleNamespace(name="C")
     query = MagicMock()
+    # get_photos chains the shared visibility filter before reading the vectors.
+    query.filter.return_value = query
     query.with_entities.return_value.all.return_value = [
         (photo_c, [0.0, 1.0]),
         (photo_b, [0.6, 0.8]),
