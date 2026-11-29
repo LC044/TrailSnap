@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from uuid import uuid4
 
 import pytest
@@ -74,15 +74,6 @@ def folder_request(folder, *, include_children=True, cleanup_mode="duplicate", c
     return PlanRequest(scope=scope, config=config)
 
 
-def make_plan(db, owner, request):
-    plan = ToolboxPlan(id=uuid4(), owner_id=owner.id, kind="cleanup", status="scan_queued", version=1,
-                       request={}, summary={"total": 0, "processed": 0, "phase": "snapshot"},
-                       expires_at=datetime.utcnow() + timedelta(days=1))
-    db.add(plan)
-    db.commit()
-    return plan
-
-
 def test_enqueue_scan_rejects_a_folder_outside_the_owned_roots(scan_db, owner, root):
     _, outside = root
 
@@ -98,9 +89,10 @@ def test_snapshot_keeps_only_the_photos_inside_the_selected_folder(scan_db, owne
     inside = add_photo(scan_db, owner, folder / 'a.jpg')
     nested = add_photo(scan_db, owner, folder / 'sub' / 'b.jpg')
     stray = add_photo(scan_db, owner, outside / 'c.jpg')
-    plan = make_plan(scan_db, owner, folder_request(folder, include_children=False))
+    request = folder_request(folder, include_children=False)
+    plan = cleanup_scan.enqueue_scan(scan_db, owner, request)
 
-    cleanup_scan.snapshot(scan_db, plan, owner, folder_request(folder, include_children=False))
+    cleanup_scan.snapshot(scan_db, plan, owner, request)
 
     rows = {row.photo_id: row.in_scope for row in
             scan_db.query(CleanupScope).filter_by(plan_id=plan.id).all()}
@@ -115,9 +107,10 @@ def test_snapshot_includes_child_folders_when_children_are_requested(scan_db, ow
     inside = add_photo(scan_db, owner, folder / 'a.jpg')
     nested = add_photo(scan_db, owner, folder / 'sub' / 'b.jpg')
     stray = add_photo(scan_db, owner, outside / 'c.jpg')
-    plan = make_plan(scan_db, owner, folder_request(folder, include_children=True))
+    request = folder_request(folder, include_children=True)
+    plan = cleanup_scan.enqueue_scan(scan_db, owner, request)
 
-    cleanup_scan.snapshot(scan_db, plan, owner, folder_request(folder, include_children=True))
+    cleanup_scan.snapshot(scan_db, plan, owner, request)
 
     rows = {row.photo_id: row.in_scope for row in
             scan_db.query(CleanupScope).filter_by(plan_id=plan.id).all()}
