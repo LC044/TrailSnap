@@ -9,6 +9,7 @@ import type { Photo, TimelineStats, TimelineCover, AlbumImage, TimelineItem, Fil
 import { toServerUrl } from '@/config/server'
 import { thumbnailUrl } from '@/utils/mediaUrl'
 import { normalizeMediaTypeFilters } from '@/utils/mediaTypeFilters'
+import { formatVideoDuration } from '@/utils/videoDuration'
 
 // --- 缓存工具 ---
 const CACHE_PREFIX = 'trailsnap:';
@@ -62,14 +63,6 @@ const setLocalCache = <T>(key: string, data: T) => {
   }
 }
 
-const formatDuration = (duration: number | null) => {
-  if (!duration) return '00:00';
-  const hours = Math.floor(duration / 3600);
-  const minutes = Math.floor((duration % 3600) / 60);
-  const seconds = Math.floor(duration % 60);
-  return `${hours > 0 ? `${hours}:` : ''}${minutes}:${seconds < 10 ? `0${seconds}` : seconds}`;
-}
-
 export const mapPhotoToImage = (photo: TimelineCover): AlbumImage => {
     // 新 API 在 url 和 thumbnail_url 字段中返回相对地址
     const url = toServerUrl(`/api/medias/${photo.id}/file`);
@@ -117,7 +110,7 @@ export const mapPhotoToImage = (photo: TimelineCover): AlbumImage => {
       size: photo.size || 0,
       filename: photo.filename || '',
       file_type: photo.file_type || 'image',
-      duration: formatDuration(photo.duration ?? null) || '00:00',
+      duration: formatVideoDuration(photo.duration),
       live_photo_video_url,
       has_live_video: live_photo_video_url !== undefined,
       file_path: photo.file_path || '',

@@ -69,6 +69,8 @@ test.describe('P1 - 照片流核心功能', () => {
     // 年月标签：完整年月信息仍可读
     const monthText = await dayHeader.locator('.lm-day-month').first().textContent({ timeout: 5_000 })
     expect(monthText ?? '').toMatch(/\d{4} 年 \d{1,2} 月/)
+    await expect(dayHeader.locator('.lm-day-copy')).toHaveCSS('flex-direction', 'row')
+    await expect(dayHeader.locator('.lm-day-sub')).toHaveText(/\d+ 帧$/)
   })
 
   test('2.1.3 原图加载 - 在 PhotoLightbox 中可请求高分辨率原图', async ({ page, request }, testInfo) => {
@@ -84,19 +86,29 @@ test.describe('P1 - 照片流核心功能', () => {
 
     // 打开 Lightbox（默认显示 preview=medium 缩略图，不会请求 /file）
     await thumb.click()
-    // 不要用 img[draggable="false"].first() 断言可见：PhotoLightbox 的 img 在 fade-in
-    // 过渡中可能短暂被父容器尺寸为 0 判为 hidden；改为等待"查看原图"按钮可见，
-    // 该按钮仅在 lightbox 打开后渲染，是更可靠的"lightbox 已就绪"信号。
-    const originalBtn = page.getByTitle('查看原图 (Shift+O)')
-    await expect(originalBtn).toBeVisible({ timeout: 10_000 })
+    const toolbar = page.getByTestId('photo-lightbox-toolbar')
+    const zoom = toolbar.getByRole('group', { name: '缩放' })
+    const reset = zoom.getByRole('button', { name: '恢复适屏' })
+    await expect(reset).toHaveText('100%')
+    await zoom.getByRole('button', { name: '放大' }).click()
+    await expect(reset).toHaveText('150%')
+    await reset.click()
+    await expect(reset).toHaveText('100%')
+
+    const more = toolbar.getByRole('button', { name: '更多', exact: true })
+    await more.click()
+    const original = page.getByRole('menuitem', { name: '查看原图', exact: true })
+    await expect(original).toBeVisible()
 
     // 点「查看原图」才请求 /api/medias/{id}/file（displayImageSrc 在 showOriginal 时用 image.url）
     const fileRequest = page.waitForRequest(
       (req) => /\/api\/medias\/[^/]+\/file(\?|$)/.test(req.url()) && req.method() === 'GET',
       { timeout: 15_000 },
     )
-    await page.getByTitle('查看原图 (Shift+O)').click()
+    await original.click()
     await fileRequest
+    await more.click()
+    await expect(page.getByRole('menuitem', { name: '切回预览图', exact: true })).toBeVisible()
   })
 
   test('2.1.3b 桌面工具栏 - 更多菜单可展开当前照片的单项处理任务', async ({ page, request }, testInfo) => {
@@ -370,8 +382,9 @@ test.describe('P1 - 照片流核心功能', () => {
     // 8. 验证「视频请求」已发出 —— Live Photo 自动播放触发 source src 的加载
     await videoRequest
 
-    // 9. 点击「查看原图 (Shift+O)」加载原图（PhotoLightbox.toggleOriginal）
-    await page.getByTitle('查看原图 (Shift+O)').click()
+    // 9. 从「更多」加载原图
+    await page.getByTestId('photo-lightbox-toolbar').getByRole('button', { name: '更多', exact: true }).click()
+    await page.getByRole('menuitem', { name: '查看原图', exact: true }).click()
     // 10. 验证「原图请求」已发出（displayImageSrc 在 showOriginal 时使用 image.url = /api/medias/{id}/file）
     await fileRequest
 

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import and_, func, or_, text
 from datetime import datetime
 
+from app.crud.photo_visibility import VISIBLE_PHOTO_SQL
 from app.db.models.album import Album, AlbumPhoto
 from app.db.models.photo import Photo
 from app.db.models.photo_metadata import PhotoMetadata
@@ -164,7 +165,7 @@ def _build_album_query(db: Session, album: Album):
 import threading
 
 def _update_album_photo_count(db: Session, album_id: UUID, *, commit: bool = True):
-    album = db.query(Album).filter(Album.id == album_id).first()
+    album = db.query(Album).filter(Album.id == album_id, Album.vault_id.is_(None)).first()
     if album:
         query = _build_album_query(db, album)
         count = query.count()
@@ -284,16 +285,16 @@ def trigger_conditional_albums_update(db: Session, user_id: UUID, photo_ids: Lis
             )
 
 def get_album(db: Session, album_id: UUID, user_id: UUID = None):
-    query = db.query(Album).options(joinedload(Album.cover)).filter(Album.id == album_id)
+    query = db.query(Album).options(joinedload(Album.cover)).filter(Album.id == album_id, Album.vault_id.is_(None))
     if user_id is not None:
         query = query.filter(or_(Album.owner_id == user_id, Album.shared_users.any(id=user_id)))
     return query.first()
 
 def get_albums_by_photo_id(db: Session, photo_id: UUID):
-    return db.query(Album).join(Album.photos).filter(Photo.id == photo_id).all()
+    return db.query(Album).join(Album.photos).filter(Photo.id == photo_id, Album.vault_id.is_(None)).all()
 
 def get_albums(db: Session, skip: int = 0, limit: int = 100, user_id: UUID = None):
-    query = db.query(Album).options(joinedload(Album.cover))
+    query = db.query(Album).options(joinedload(Album.cover)).filter(Album.vault_id.is_(None))
     if user_id is not None:
         query = query.filter(or_(Album.owner_id == user_id, Album.shared_users.any(id=user_id)))
     return query.offset(skip).limit(limit).all()
@@ -465,6 +466,7 @@ def _smart_people_section(db: Session, owner_id: UUID, representative_limit: int
               AND f.is_deleted = false
               AND p.owner_id = :owner_id
               AND p.is_deleted = false
+              AND {VISIBLE_PHOTO_SQL}
         ),
         face_stats AS (
             SELECT identity_id, COUNT(DISTINCT photo_id) AS photo_count
@@ -551,6 +553,7 @@ def _smart_location_section(db: Session, owner_id: UUID, representative_limit: i
             JOIN photo_metadata pm ON pm.photo_id = p.id
             WHERE p.owner_id = :owner_id
               AND p.is_deleted = false
+              AND {VISIBLE_PHOTO_SQL}
               AND pm.city IS NOT NULL
               AND pm.city <> ''
         ),
@@ -651,6 +654,7 @@ def _smart_classification_section(db: Session, owner_id: UUID, representative_li
               AND pt.is_deleted = false
               AND p.owner_id = :owner_id
               AND p.is_deleted = false
+              AND {VISIBLE_PHOTO_SQL}
               AND ptr.is_deleted = false
         ),
         tag_stats AS (
@@ -693,6 +697,7 @@ def _smart_classification_section(db: Session, owner_id: UUID, representative_li
             JOIN photos p ON p.id = tt.cover_id
             WHERE p.owner_id = :owner_id
               AND p.is_deleted = false
+              AND {VISIBLE_PHOTO_SQL}
         ),
         fallback_covers AS (
             SELECT rr.tag_id, rr.photo_id

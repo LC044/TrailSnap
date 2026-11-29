@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, load_only
 from sqlalchemy import func, desc
 import sqlalchemy as sa
 
+from app.crud.photo_visibility import visible_photo
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.person_timeline import PersonTimelineHide
 from app.db.models.photo import Photo
@@ -33,7 +34,7 @@ def _identity_photo_counts(db, owner_id=None, photo_id=None, active_only=False):
     if owner_id:
         photos = sa.select(Photo.id).where(Photo.owner_id == owner_id)
         if active_only:
-            photos = photos.where(Photo.is_deleted == False)
+            photos = photos.where(Photo.is_deleted == False, visible_photo())
         visible = photos.cte("identity_owner_photos")
         query = query.join(visible, visible.c.id == relations.c.photo_id)
     return query.group_by(relations.c.face_identity_id).subquery()
@@ -62,7 +63,7 @@ def get_face(db: Session, face_id: int, owner_id: Optional[UUID] = None) -> Opti
 def get_faces(db: Session, skip: int = 0, limit: int = 100, owner_id: Optional[UUID] = None) -> List[Face]:
     query = db.query(Face).filter(Face.is_deleted == False)
     if owner_id:
-        query = query.join(Photo).filter(Photo.owner_id == owner_id, Photo.is_deleted == False)
+        query = query.join(Photo).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
     return query.offset(skip).limit(limit).all()
 
 def update_face(db: Session, face_id: int, obj_in: schemas.FaceUpdate, owner_id: Optional[UUID] = None, *, commit: bool = True) -> Optional[Face]:
@@ -247,6 +248,9 @@ def get_identities_with_details(
             func.length(func.trim(FaceIdentity.identity_name)) > 0,
             FaceIdentity.identity_name != '未命名',
         ))
+    if visibility_types and "hidden" in visibility_types:
+        # The explicit hidden filter is also the recovery entry for empty identities.
+        count_condition = sa.or_(count_condition, FaceIdentity.is_hidden.is_(True))
     query = db.query(
         FaceIdentity,
         func.coalesce(face_counts_subq.c.count, 0).label("count"),  # 空值转0
@@ -257,7 +261,7 @@ def get_identities_with_details(
     ).outerjoin(
         Face, FaceIdentity.default_face_id == Face.id
     ).outerjoin(
-        Photo, Face.photo_id == Photo.id
+        Photo, sa.and_(Face.photo_id == Photo.id, visible_photo())
     ).filter(
         count_condition
     )
@@ -354,7 +358,7 @@ def get_identities_by_photo_id(db: Session, photo_id: UUID, owner_id: Optional[U
     ).filter(
         Face.face_identity_id.in_(identity_ids),
         Face.is_deleted == False,
-        Photo.is_deleted == False
+        Photo.is_deleted == False, visible_photo()
     ).group_by(Face.face_identity_id).all()
     face_counts = {fid: cnt for fid, cnt in count_rows}
 
@@ -388,7 +392,7 @@ def get_identity_photos(db: Session, identity_id: UUID, skip: int = 0, limit: in
         Photo.id == Face.photo_id
     )
     if owner_id:
-        query = query.filter(Photo.owner_id == owner_id, Photo.is_deleted == False)
+        query = query.filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
     return query.order_by(desc(Photo.id)).offset(skip).limit(limit).all()
 
 def get_group_albums(
@@ -426,7 +430,7 @@ def get_group_albums(
     ).filter(
         Face.face_identity_id.in_(displayable_ids),
         Face.is_deleted == False,
-        Photo.is_deleted == False
+        Photo.is_deleted == False, visible_photo()
     )
     if owner_id:
         face_rows = face_rows.filter(Photo.owner_id == owner_id)
@@ -504,7 +508,7 @@ def get_group_album_photos(
         hits_subq, Photo.id == hits_subq.c.photo_id
     ).filter(
         hits_subq.c.hits == len(identity_ids),
-        Photo.is_deleted == False
+        Photo.is_deleted == False, visible_photo()
     )
     if owner_id:
         query = query.filter(Photo.owner_id == owner_id)

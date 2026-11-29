@@ -178,13 +178,16 @@
               {{ person.identity_name }}
             </span>
 
-            <div 
-              v-if="!isMergeMode" 
-              class="p-1 rounded-full hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors cursor-pointer" 
+            <button
+              v-if="!isMergeMode"
+              type="button"
+              class="p-1 rounded-full hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
+              :aria-label="`${person.identity_name}的更多操作`"
+              :aria-expanded="menuVisible && activePerson?.id === person.id"
               @click.stop="openMenu($event, person)"
             >
               <MoreVerticalIcon class="w-3.5 h-3.5 text-gray-400 group-hover/name:text-gray-600 dark:text-gray-400" />
-            </div>
+            </button>
           </div>
           <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
             {{ person.face_count }} 个项目
@@ -287,6 +290,9 @@
         >
           隐藏人物
         </div>
+        <button type="button" class="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700" :disabled="movingPerson" @click="handleMenuClick('movePrivate')">
+          移入私密空间
+        </button>
         <div class="h-px bg-gray-200 dark:bg-gray-700 my-1 mx-2"></div>
         <div class="px-4 py-2 text-sm text-red-500 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer transition-colors" @click="handleMenuClick('delete')">
           删除人物
@@ -302,6 +308,8 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { faceApi } from '@/api/face'
+import { privacyApi } from '@/api/privacy'
+import { usePrivacyStore } from '@/stores/privacy'
 import type { FaceIdentity, CoverPhotoInfo, GroupAlbumItem } from '@/types/album'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -323,6 +331,8 @@ import { thumbnailUrl } from '@/utils/mediaUrl'
 
 
 const router = useRouter()
+const privacy = usePrivacyStore()
+const movingPerson = ref(false)
 const route = useRoute()
 const loading = ref(true)
 const identities = ref<FaceIdentity[]>([])
@@ -428,7 +438,6 @@ const fetchIdentities = async () => {
   loading.value = true
   try {
     identities.value = await faceApi.listIdentities(1, 100, filterOptions.value)
-    console.log(filterOptions.value)
   } catch (e) {
     console.error(e)
     ElMessage.error('获取人物列表失败')
@@ -460,12 +469,35 @@ const handleCardClick = (person: FaceIdentity) => {
   }
 }
 
+async function movePersonPhotos(person: FaceIdentity) {
+  if (movingPerson.value) return
+  movingPerson.value = true
+  try {
+    await ElMessageBox.confirm('将此人当前关联的照片移入私密空间。合照也会从普通图库移出。', '移入私密空间', {
+      confirmButtonText: '移入',
+    })
+    const result = await privacyApi.movePerson(person.id)
+    if (result.data) {
+      privacy.invalidatePhotos()
+      groupLoaded.value = false
+      await fetchIdentities()
+      ElMessage.success(`已移入 ${result.data} 项`)
+    } else {
+      ElMessage.info('没有可移动的照片')
+    }
+  } catch {
+    // Cancel closes the dialog. The API interceptor displays request errors.
+  } finally {
+    movingPerson.value = false
+  }
+}
+
 const handleCommand = (cmd: string, person: FaceIdentity) => {
   if (cmd === 'rename') {
     currentEditingIdentity.value = person
     editDialogVisible.value = true
   } else if (cmd === 'hide') {
-    ElMessageBox.confirm('确定要隐藏这个人物吗？隐藏后将不再显示在列表中，除非在筛选中选中“隐藏”。', '提示', { type: 'warning' }).then(async () => {
+    ElMessageBox.confirm('隐藏后可通过「隐藏人物」筛选查看此人，关联照片仍留在图库。', '提示', { type: 'warning' }).then(async () => {
       try {
         await faceApi.updateIdentity(person.id, { is_hidden: true })
         ElMessage.success('隐藏成功')
@@ -483,6 +515,8 @@ const handleCommand = (cmd: string, person: FaceIdentity) => {
     } catch (e) {
       ElMessage.error('显示失败')
     }
+  } else if (cmd === 'movePrivate') {
+    void movePersonPhotos(person)
   } else if (cmd === 'rescan') {
     rescanIdentity.value = person
     rescanDialogVisible.value = true

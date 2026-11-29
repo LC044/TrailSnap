@@ -11,19 +11,29 @@ function harness() {
   const stats = { total_photos: 1, timeline: [{ year: 2026, month: 10, day: 1, count: 1 }] }
   const api = { getTimelineStats: async () => stats, getAllPhotos: async () => [photo('old')] }
   const deps = { '@/api/album': { albumService: api }, '@/api/search': {}, '@/config/server': { toServerUrl: url => url }, '@/utils/mediaUrl': { thumbnailUrl: id => `/thumb/${id}` } }
-  const helpers = { exports: {} }
-  const helperSource = fs.readFileSync(path.resolve(__dirname, '../../src/utils/mediaTypeFilters.ts'), 'utf8')
-  const helperCode = ts.transpileModule(helperSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  vm.runInThisContext(`(function(exports){${helperCode}\n})`)(helpers.exports)
-  deps['@/utils/mediaTypeFilters'] = helpers.exports
+  const compilerOptions = { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  for (const helper of ['mediaTypeFilters', 'videoDuration']) {
+    const helperExports = {}
+    const helperSource = fs.readFileSync(path.resolve(__dirname, `../../src/utils/${helper}.ts`), 'utf8')
+    const helperCode = ts.transpileModule(helperSource, { compilerOptions }).outputText
+    vm.runInThisContext(`(function(exports){${helperCode}\n})`)(helperExports)
+    deps[`@/utils/${helper}`] = helperExports
+  }
   const source = fs.readFileSync(path.resolve(__dirname, '../../src/stores/photoStore.ts'), 'utf8')
-  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const code = ts.transpileModule(source, { compilerOptions }).outputText
   const module = { exports: {} }
   vm.runInThisContext(`(function(require,module,exports){${code}\n})`)(name => deps[name] || require(name), module, module.exports)
   const store = module.exports.photoStoreSetup()
   store.timelineStats.value = stats
   return { store, api, photo, exports: module.exports }
 }
+
+test('photo mapping formats video seconds with minute and hour boundaries', () => {
+  const { exports, photo } = harness()
+  for (const [duration, display] of [[5.9, '00:05'], [65.8, '01:05'], [3665.9, '1:01:05'], [null, '00:00']]) {
+    assert.equal(exports.mapPhotoToImage({ ...photo('video'), file_type: 'video', duration }).duration, display)
+  }
+})
 
 test('condition search applies the same filters to statistics, months and sort changes', async () => {
   const { store, api, photo } = harness()

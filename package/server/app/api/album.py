@@ -4,12 +4,16 @@ from typing import Annotated, List, Optional, Dict, Any
 from uuid import UUID
 from datetime import datetime
 from fastapi import APIRouter, Query, Depends, HTTPException, UploadFile, File, status, Form, BackgroundTasks
+from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.orm import Session
 import aiohttp
 
 import app.crud.photo
 from app.dependencies import get_db, BaseResponse
 from app.crud import album as crud
+from app.crud.photo_visibility import visible_photo
+from app.db.models.album import Album, AlbumPhoto
+from app.db.models.photo import Photo
 from app.schemas import album as schemas
 from app.core.config_manager import config_manager
 from app.service.tasks.album import ScanAlbumStrategy
@@ -44,9 +48,69 @@ async def create_album(album: schemas.AlbumCreate, background_tasks: BackgroundT
         
     return BaseResponse(data=db_album)
 
+def _visible_albums(db: Session, albums: list[Album]) -> list[schemas.Album]:
+    if not albums:
+        return []
+    cover_ids = {album.cover_id for album in albums if album.cover_id}
+    covers = dict(
+        db.query(Photo.id, Photo)
+        .filter(Photo.id.in_(cover_ids), Photo.is_deleted.is_(False), visible_photo())
+        .all()
+    ) if cover_ids else {}
+    standard_ids = [album.id for album in albums if album.type == "user"]
+    counts = dict(
+        db.query(AlbumPhoto.album_id, func.count(Photo.id))
+        .join(Photo, Photo.id == AlbumPhoto.photo_id)
+        .filter(AlbumPhoto.album_id.in_(standard_ids), Photo.is_deleted.is_(False), visible_photo())
+        .group_by(AlbumPhoto.album_id)
+        .all()
+    ) if standard_ids else {}
+    dynamic_counts = []
+    for album in albums:
+        if album.type != "user":
+            photo_ids = (
+                crud._build_album_query(db, album)
+                .filter(visible_photo())
+                .with_entities(Photo.id)
+                .subquery()
+            )
+            dynamic_counts.append(select(literal(str(album.id)), func.count()).select_from(photo_ids))
+    if dynamic_counts:
+        counts.update((UUID(album_id), count) for album_id, count in db.execute(union_all(*dynamic_counts)))
+    fallback = {}
+    missing = [album.id for album in albums if album.type == "user" and album.cover_id not in covers and counts.get(album.id)]
+    if missing:
+        candidate = (
+            select(Photo.id).join(AlbumPhoto, AlbumPhoto.photo_id == Photo.id)
+            .where(
+                AlbumPhoto.album_id == Album.id, Photo.owner_id == Album.owner_id,
+                Photo.is_deleted.is_(False), visible_photo(),
+            )
+            .order_by(Photo.photo_time.desc().nulls_last(), Photo.id.desc())
+            .limit(1).correlate(Album).scalar_subquery()
+        )
+        fallback = dict(
+            db.query(Album.id, Photo).join(Photo, Photo.id == candidate)
+            .filter(Album.id.in_(missing)).all()
+        )
+    result = []
+    for album in albums:
+        count = counts.get(album.id, 0)
+        data = {
+            name: getattr(album, name)
+            for name in schemas.Album.model_fields
+            if name not in {"cover", "num_photos"}
+        }
+        data.update(cover=covers.get(album.cover_id) or fallback.get(album.id), num_photos=count)
+        result.append(schemas.Album.model_validate(data))
+    return result
+
+
 @router.get("", response_model=BaseResponse[List[schemas.Album]])
 def read_albums(skip: int = 0, limit: int = 100, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    return BaseResponse(data=crud.get_albums(db, skip=skip, limit=limit, user_id=current_user.id))
+    albums = crud.get_albums(db, skip=skip, limit=limit, user_id=current_user.id)
+    return BaseResponse.success(_visible_albums(db, albums))
+
 
 @router.get("/smart-overview", response_model=BaseResponse[schemas.SmartAlbumOverview])
 def read_smart_album_overview(skip: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 4, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -60,20 +124,8 @@ def read_album(album_id: UUID, db: Session = Depends(get_db), current_user: User
     if db_album is None:
         return BaseResponse(code=404, msg="Album not found", data=None)
 
-    # Check if cover is set (relationship or ID)
-    if db_album.cover_id is None:
-        photos = app.crud.photo.get_photos(db, current_user.id, user_id=current_user.id)
-        if photos:
-            earliest = min(photos, key=lambda p: p.photo_time or p.upload_time)
-            try:
-                # Assign ID and refresh or assign object
-                db_album.cover_id = earliest.id
-                db_album.cover = earliest
-                db.add(db_album)
-                db.commit()
-            except Exception:
-                pass
-    return BaseResponse(data=db_album)
+    return BaseResponse.success(_visible_albums(db, [db_album])[0])
+
 
 @router.delete("/{album_id}", response_model=BaseResponse[schemas.Album])
 def delete_album(album_id: UUID, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -124,7 +176,7 @@ def set_album_cover(album_id: UUID, payload: dict, db: Session = Depends(get_db)
     if db_album.owner_id != current_user.id:
         return BaseResponse(code=403, msg="Not authorized to update this album", data=None)
 
-    photo = app.crud.photo.get_photo(db, UUID(str(photo_id)))
+    photo = app.crud.photo.get_photo(db, UUID(str(photo_id)), visible_only=True)
     if not photo:
         return BaseResponse(code=404, msg="Photo not found", data=None)
     # Verify photo ownership if necessary, or assume if user can see photo they can set it?
@@ -186,7 +238,7 @@ def delete_photo(album_id: UUID, photo_id: UUID, db: Session = Depends(get_db), 
     if count == 0:
         return BaseResponse(code=404, msg="Photo not in album or not found", data=None)
 
-    photo = app.crud.photo.get_photo(db, photo_id)
+    photo = app.crud.photo.get_photo(db, photo_id, visible_only=True)
     if not photo:
         return BaseResponse(code=404, msg="Photo not found", data=None)
     return BaseResponse(data=photo)

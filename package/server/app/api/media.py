@@ -3,6 +3,7 @@ import json
 import errno
 import os
 import shutil
+from stat import S_ISREG
 import uuid
 import re
 import logging
@@ -12,17 +13,20 @@ from datetime import datetime
 from typing import Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Header, Request, status, Form, UploadFile, File, Query
-from fastapi.responses import FileResponse, StreamingResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 import anyio
 import base64
+from sqlalchemy import bindparam, select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.crud.photo import save_and_create_photo
+from app.crud.photo_visibility import visible_photo
 from app.crud import photo as crud_photo
 from app.db.models.task import TaskType
+from app.db.session import engine
 from app.dependencies import get_db, BaseResponse
 from app.db.models.photo import FileType, Photo
 from app.service import storage, user_storage
@@ -37,6 +41,12 @@ from app.api.deps import get_current_user
 from app.db.models.user import User
 
 router = APIRouter()
+
+_photo = Photo.__table__.c
+_thumbnail_access = select(_photo.id).where(
+    _photo.id == bindparam("photo_id"), _photo.owner_id == bindparam("owner_id"),
+    _photo.is_deleted.is_(False), visible_photo(_photo),
+)
 
 
 def _is_upload_file(value: object) -> bool:
@@ -326,7 +336,7 @@ async def get_live_photo_video(
     range: str = Header(None),
     db: Session = Depends(get_db)
 ):
-    photo = await run_in_threadpool(lambda: db.query(Photo).filter(Photo.id == photo_id).first())
+    photo = await run_in_threadpool(lambda: db.query(Photo).filter(Photo.id == photo_id, Photo.is_deleted.is_(False), visible_photo()).first())
     if not photo:
         raise HTTPException(status_code=404, detail="Video file not found")
 
@@ -389,6 +399,7 @@ async def get_live_photo_video(
                 "Accept-Ranges": "bytes",
                 "Content-Length": str(chunk_size),
                 "Content-Type": media_type,
+                "Cache-Control": "private, no-store",
             }
             
             return StreamingResponse(iterfile(), status_code=206, headers=headers, media_type=media_type)
@@ -396,18 +407,22 @@ async def get_live_photo_video(
             pass # Fallback to full content if range parse fails
 
     # Full content
-    return FileResponse(file_path, media_type=media_type, headers={"Accept-Ranges": "bytes", "Cache-Control": "public, max-age=31536000"})
+    return FileResponse(file_path, media_type=media_type, headers={"Accept-Ranges": "bytes", "Cache-Control": "private, no-store"})
 
 @router.get('/{owner_id}/{photo_id}/thumbnail')
-async def get_static_thumbnail(
+def get_static_thumbnail(
     owner_id: UUID,
     photo_id: UUID,
     size: str = 'small',
     format: str = 'file',
 ):
-    """Serve a deterministic thumbnail without opening a database session."""
     if size not in ('small', 'medium'):
         raise HTTPException(status_code=400, detail="Invalid size. Use 'small' or 'medium'")
+
+    with engine.connect() as connection:
+        accessible = connection.scalar(_thumbnail_access, {"photo_id": photo_id, "owner_id": owner_id})
+    if accessible is None:
+        raise HTTPException(status_code=404, detail="Thumbnail not found")
 
     storage_base = user_storage.get_cached_storage_base(owner_id)
     if storage_base is None:
@@ -415,23 +430,27 @@ async def get_static_thumbnail(
 
     user_root = user_storage.get_user_root(owner_id, storage_base)
     path = _get_thumbnail_path(owner_id, photo_id, None, size)
+    resolved_root = os.path.realpath(user_root)
     try:
-        if os.path.commonpath((os.path.realpath(path), os.path.realpath(user_root))) != os.path.realpath(user_root):
+        if os.path.commonpath((os.path.realpath(path), resolved_root)) != resolved_root:
             raise HTTPException(status_code=404, detail="Thumbnail not found")
-    except ValueError:
+        file_stat = os.stat(path)
+    except (OSError, ValueError):
         raise HTTPException(status_code=404, detail="Thumbnail not found")
-
-    exists = await run_in_threadpool(os.path.isfile, path)
-    if not exists:
+    if not S_ISREG(file_stat.st_mode):
         raise HTTPException(status_code=404, detail="Thumbnail not found")
 
     if format == 'file':
-        return FileResponse(path, media_type="image/webp" if path.endswith('.webp') else "image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+        return FileResponse(
+            path,
+            stat_result=file_stat,
+            media_type="image/webp" if path.endswith('.webp') else "image/jpeg",
+            headers={"Cache-Control": "private, no-store"},
+        )
     if format == 'base64':
-        def read_base64() -> str:
-            with open(path, "rb") as stream:
-                return base64.b64encode(stream.read()).decode("utf-8")
-        return {"base64": await run_in_threadpool(read_base64)}
+        with open(path, "rb") as stream:
+            encoded = base64.b64encode(stream.read()).decode("utf-8")
+        return JSONResponse({"base64": encoded}, headers={"Cache-Control": "private, no-store"})
     raise HTTPException(status_code=400, detail="Invalid format. Use 'file' or 'base64'")
 
 
@@ -439,7 +458,7 @@ async def get_static_thumbnail(
 # New UI and CLI code use the owner-qualified route above.
 @router.get('/{photo_id}/thumbnail')
 async def get_thumbnail(photo_id: UUID, size: str = 'small', format: str = 'file', db: Session = Depends(get_db)):
-    photo = await run_in_threadpool(lambda: db.query(Photo).filter(Photo.id == photo_id).first())
+    photo = await run_in_threadpool(lambda: db.query(Photo).filter(Photo.id == photo_id, Photo.is_deleted.is_(False), visible_photo()).first())
     if not photo:
         raise HTTPException(status_code=404, detail="Photo not found")
     path = await run_in_threadpool(_get_thumbnail_path, photo.owner_id, photo_id, db, size)
@@ -448,11 +467,11 @@ async def get_thumbnail(photo_id: UUID, size: str = 'small', format: str = 'file
         raise HTTPException(status_code=404, detail="Thumbnail not found")
 
     if format == 'file':
-        return FileResponse(path, media_type="image/webp" if path.endswith('.webp') else "image/jpeg", headers={"Cache-Control": "public, max-age=31536000"})
+        return FileResponse(path, media_type="image/webp" if path.endswith('.webp') else "image/jpeg", headers={"Cache-Control": "private, no-store"})
     elif format == 'base64':
         with open(path, "rb") as f:
             thumbnail_base64 = base64.b64encode(f.read()).decode("utf-8")
-        return {"base64": thumbnail_base64}
+        return JSONResponse({"base64": thumbnail_base64}, headers={"Cache-Control": "private, no-store"})
 
     raise HTTPException(status_code=400, detail="Invalid format. Use 'file' or 'base64'")
 
@@ -464,7 +483,7 @@ async def get_media_file(
     original: bool = False,
     db: Session = Depends(get_db)
 ):
-    photo = await run_in_threadpool(lambda: db.query(Photo).filter(Photo.id == photo_id).first())
+    photo = await run_in_threadpool(lambda: db.query(Photo).filter(Photo.id == photo_id, Photo.is_deleted.is_(False), visible_photo()).first())
     if not photo:
         raise HTTPException(status_code=404, detail="File not found")
 
@@ -530,6 +549,7 @@ async def get_media_file(
                 "Accept-Ranges": "bytes",
                 "Content-Length": str(chunk_size),
                 "Content-Type": media_type,
+                "Cache-Control": "private, no-store",
             }
             
             return StreamingResponse(iterfile(), status_code=206, headers=headers, media_type=media_type)
@@ -537,7 +557,7 @@ async def get_media_file(
             pass # Fallback to full content if range parse fails
 
     # Full content
-    return FileResponse(file_path, media_type=media_type, headers={"Accept-Ranges": "bytes", "Cache-Control": "public, max-age=31536000"})
+    return FileResponse(file_path, media_type=media_type, headers={"Accept-Ranges": "bytes", "Cache-Control": "private, no-store"})
 
 def add_tasks(db: Session, user_id: UUID, photo_id: UUID, file_path: str, live_photo_video_path: Optional[str] = None):
     payload = {'photo_id': str(photo_id), 'file_path': file_path, 'user_id': str(user_id)}

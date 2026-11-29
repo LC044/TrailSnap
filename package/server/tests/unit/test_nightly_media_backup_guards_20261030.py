@@ -298,31 +298,36 @@ async def test_upload_chunk_rejects_an_unknown_upload_session():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_static_thumbnail_rejects_an_unknown_size():
+@pytest.fixture
+def visible_thumbnail():
+    media = _media()
+    with patch.object(media, "engine") as engine:
+        engine.connect.return_value.__enter__.return_value.scalar.return_value = uuid.uuid4()
+        yield
+
+
+def test_static_thumbnail_rejects_an_unknown_size():
     media = _media()
 
     with pytest.raises(HTTPException) as excinfo:
-        await media.get_static_thumbnail(uuid.uuid4(), uuid.uuid4(), size="huge")
+        media.get_static_thumbnail(uuid.uuid4(), uuid.uuid4(), size="huge")
 
     assert excinfo.value.status_code == 400
     assert "Invalid size" in excinfo.value.detail
 
 
-@pytest.mark.asyncio
-async def test_static_thumbnail_reports_a_missing_storage_root():
+def test_static_thumbnail_reports_a_missing_storage_root(visible_thumbnail):
     media = _media()
 
     with patch.object(media.user_storage, "get_cached_storage_base", return_value=None):
         with pytest.raises(HTTPException) as excinfo:
-            await media.get_static_thumbnail(uuid.uuid4(), uuid.uuid4())
+            media.get_static_thumbnail(uuid.uuid4(), uuid.uuid4())
 
     assert excinfo.value.status_code == 404
     assert excinfo.value.detail == "Thumbnail owner not found"
 
 
-@pytest.mark.asyncio
-async def test_static_thumbnail_reports_a_missing_file(tmp_path):
+def test_static_thumbnail_reports_a_missing_file(tmp_path, visible_thumbnail):
     media = _media()
     owner = uuid.uuid4()
 
@@ -330,14 +335,13 @@ async def test_static_thumbnail_reports_a_missing_file(tmp_path):
             patch.object(media.user_storage, "get_user_root", return_value=str(tmp_path)), \
             patch.object(media, "_get_thumbnail_path", return_value=str(tmp_path / "missing.webp")):
         with pytest.raises(HTTPException) as excinfo:
-            await media.get_static_thumbnail(owner, uuid.uuid4())
+            media.get_static_thumbnail(owner, uuid.uuid4())
 
     assert excinfo.value.status_code == 404
     assert excinfo.value.detail == "Thumbnail not found"
 
 
-@pytest.mark.asyncio
-async def test_static_thumbnail_rejects_an_unknown_format(tmp_path):
+def test_static_thumbnail_rejects_an_unknown_format(tmp_path, visible_thumbnail):
     media = _media()
     owner = uuid.uuid4()
     thumbnail = tmp_path / "thumb.webp"
@@ -347,14 +351,13 @@ async def test_static_thumbnail_rejects_an_unknown_format(tmp_path):
             patch.object(media.user_storage, "get_user_root", return_value=str(tmp_path)), \
             patch.object(media, "_get_thumbnail_path", return_value=str(thumbnail)):
         with pytest.raises(HTTPException) as excinfo:
-            await media.get_static_thumbnail(owner, uuid.uuid4(), format="tiff")
+            media.get_static_thumbnail(owner, uuid.uuid4(), format="tiff")
 
     assert excinfo.value.status_code == 400
     assert "Invalid format" in excinfo.value.detail
 
 
-@pytest.mark.asyncio
-async def test_static_thumbnail_can_return_base64(tmp_path):
+def test_static_thumbnail_can_return_base64(tmp_path, visible_thumbnail):
     media = _media()
     owner = uuid.uuid4()
     thumbnail = tmp_path / "thumb.webp"
@@ -363,6 +366,8 @@ async def test_static_thumbnail_can_return_base64(tmp_path):
     with patch.object(media.user_storage, "get_cached_storage_base", return_value="base"), \
             patch.object(media.user_storage, "get_user_root", return_value=str(tmp_path)), \
             patch.object(media, "_get_thumbnail_path", return_value=str(thumbnail)):
-        payload = await media.get_static_thumbnail(owner, uuid.uuid4(), format="base64")
+        payload = media.get_static_thumbnail(owner, uuid.uuid4(), format="base64")
 
-    assert payload["base64"] == "d2VicC1ieXRlcw=="
+    import json
+
+    assert json.loads(payload.body)["base64"] == "d2VicC1ieXRlcw=="

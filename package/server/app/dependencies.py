@@ -10,14 +10,17 @@
 """
 
 from typing import List, Optional, Generic, TypeVar
+from fastapi import Request
 from pydantic import BaseModel, Field
 
 from app.db.session import SessionLocal, engine
 
 # Base.metadata.create_all(bind=engine)
 
-def get_db():
+def get_db(request: Request = None):
     db = SessionLocal()
+    db.info["public_gallery"] = True
+    db.info["public_gallery_read"] = request is not None and request.method in {"GET", "HEAD"}
     try:
         yield db
     finally:

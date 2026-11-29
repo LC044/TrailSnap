@@ -31,38 +31,31 @@
 
         <div class="viewer-desktop-actions viewer-chrome-pill flex items-center pointer-events-auto" role="group" aria-label="照片工具栏">
             <button v-if="isPanoramaPhoto" type="button" class="ts-glass-button" :disabled="panoramaState.busy" :aria-pressed="panoramaActive" :aria-label="panoramaActive ? '切换平面查看' : '切换360°全景查看'" :title="panoramaActive ? '切换平面查看' : '切换360°全景查看'" @click.stop="panoramaViewerRef?.toggleMode()"><Globe2 class="h-5 w-5" /></button>
-            <!-- Zoom Controls -->
+            <div v-if="!isCurrentVideo" class="viewer-zoom flex items-center" role="group" aria-label="缩放">
+                <button type="button" class="ts-glass-button" aria-label="缩小" title="缩小 (-)" @click.stop="zoomOut"><ZoomOut class="h-5 w-5" /></button>
+                <button type="button" class="ts-glass-button viewer-zoom-reset" :aria-label="panoramaActive ? '重置全景视角' : '恢复适屏'" :title="panoramaActive ? '重置全景视角 (0)' : '恢复适屏 (0)'" @click.stop="resetZoom">
+                    <RotateCcw v-if="panoramaActive" class="h-4 w-4" />
+                    <span v-else>{{ Math.round(scale * 100) }}%</span>
+                </button>
+                <button type="button" class="ts-glass-button" aria-label="放大" title="放大 (+)" @click.stop="zoomIn"><ZoomIn class="h-5 w-5" /></button>
+            </div>
             <button v-if="canShowFaces" type="button" class="ts-glass-button" :class="{ 'ts-is-pressed': showFaces }" :aria-pressed="showFaces" :aria-label="showFaces ? '隐藏人物' : '显示人物'" :title="showFaces ? '隐藏人物' : '显示人物'" @click.stop="toggleFaces"><ScanFace class="h-5 w-5" /></button>
-            <button @click.stop="zoomOut" class="ts-glass-button" aria-label="缩小" title="缩小 (-)">
-                <ZoomOut class="h-5 w-5" />
-            </button>
-            <button @click.stop="zoomIn" class="ts-glass-button" aria-label="放大" title="放大 (+)">
-                <ZoomIn class="h-5 w-5" />
-            </button>
-
-            <!-- Actions -->
+            <span v-if="!isCurrentVideo" class="viewer-toolbar-divider" aria-hidden="true"></span>
             <button @click.stop="downloadImage" class="ts-glass-button" aria-label="下载图片" title="下载图片 (D)">
                 <Download class="h-5 w-5" />
             </button>
              <button v-if="allowEdit && image && image.file_type === 'image'" @click.stop="enterEditMode" class="ts-glass-button" aria-label="编辑图片" title="编辑图片 (E)">
                 <Pencil class="h-5 w-5" />
             </button>
-             <button v-if="allowDelete" @click.stop="handleDelete" class="ts-glass-button viewer-delete" aria-label="删除图片" title="删除图片 (Del)">
-                <Trash2 class="h-5 w-5" />
-            </button>
-            <button v-if="!panoramaActive" @click.stop="toggleOriginal" class="ts-glass-button" :title="showOriginal ? '查看预览图 (Shift+O)' : '查看原图 (Shift+O)'" :aria-label="showOriginal ? '查看预览图' : '查看原图'" :aria-pressed="showOriginal">
-                <Focus class="h-5 w-5" />
-            </button>
             <button @click.stop="toggleSidebar" class="ts-glass-button" aria-label="查看元数据" :aria-expanded="showSidebar" title="查看元数据 (I)">
                 <Info class="h-5 w-5" />
             </button>
 
-            <div @click.stop @mousedown.stop class="flex items-center">
-                <el-dropdown trigger="click" @command="handleCommand" @visible-change="desktopMoreVisible = $event">
+            <div v-if="menuGroups.length" @click.stop @mousedown.stop class="flex items-center">
+                <el-dropdown trigger="click" max-height="min(32rem, calc(100dvh - 5rem))" @command="handleCommand" @visible-change="desktopMoreVisible = $event">
                     <button
                         class="ts-glass-button"
                         :aria-expanded="desktopMoreVisible"
-                        :aria-pressed="showOCR"
                         aria-haspopup="menu"
                         aria-label="更多"
                         title="更多"
@@ -70,21 +63,10 @@
                         <MoreHorizontal class="h-5 w-5" />
                     </button>
                     <template #dropdown>
-                        <el-dropdown-menu class="w-36">
-                            <el-dropdown-item v-if="panoramaActive" command="panoramaReset" :disabled="panoramaState.busy"><div class="flex items-center gap-2"><RotateCcw class="h-4 w-4" /><span>重置全景视角</span></div></el-dropdown-item>
-                            <el-dropdown-item v-if="panoramaActive" command="panoramaFullscreen" :disabled="panoramaState.busy"><div class="flex items-center gap-2"><Maximize2 class="h-4 w-4" /><span>全景全屏</span></div></el-dropdown-item>
-                            <el-dropdown-item v-if="panoramaActive && panoramaState.allowHigh" command="panoramaHigh" :disabled="panoramaState.busy"><div class="flex items-center gap-2"><Focus class="h-4 w-4" /><span>{{ panoramaState.high ? '标准全景画质' : '高清全景画质' }}</span></div></el-dropdown-item>
-                            <el-dropdown-item v-if="image && !isCurrentVideo" command="similar"><div class="flex items-center gap-2"><ScanSearch class="h-4 w-4" /><span>搜索相似照片</span></div></el-dropdown-item>
-                            <el-dropdown-item command="dailyFrame" :disabled="!canSetDailyFrame">
-                                <div class="flex items-center gap-2"><Film class="w-4 h-4" /><span>设为当天一帧</span></div>
-                            </el-dropdown-item>
-                            <el-dropdown-item command="ocr">
-                                <div class="flex items-center gap-2">
-                                    <ScanText class="w-4 h-4" />
-                                    <span>{{ showOCR ? '关闭识别' : '文字识别 (O)' }}</span>
-                                </div>
-                            </el-dropdown-item>
-                            <div class="px-1" @click.stop>
+                        <el-dropdown-menu class="viewer-more-menu">
+                          <template v-for="(group, groupIndex) in menuGroups" :key="group.id">
+                            <template v-for="(action, actionIndex) in group.actions" :key="action.command">
+                            <div v-if="action.command === 'processing'" class="px-1" :class="{ 'viewer-menu-break': groupIndex && actionIndex === 0 }" @click.stop>
                                 <el-popover
                                     v-model:visible="processingMenuVisible"
                                     placement="left-start"
@@ -97,7 +79,8 @@
                                             type="button"
                                             data-testid="photo-processing-menu"
                                             class="w-full min-h-8 px-3 py-1.5 flex items-center gap-2 rounded text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none"
-                                            :disabled="!canProcessCurrentPhoto"
+                                            :aria-expanded="processingMenuVisible"
+                                            :disabled="action.disabled"
                                             title="为当前照片单独执行任务"
                                         >
                                             <WandSparkles class="w-4 h-4" />
@@ -133,42 +116,18 @@
                                     </div>
                                 </el-popover>
                             </div>
-                            <el-dropdown-item v-if="allowAddToAlbum" command="addToAlbum">
-                                <div class="flex items-center gap-2">
-                                    <ImagePlus class="w-4 h-4" />
-                                    <span>添加到相册 (A)</span>
-                                </div>
+                            <el-dropdown-item
+                                v-else
+                                :command="action.command"
+                                :disabled="action.disabled"
+                                :class="{ 'viewer-menu-break': groupIndex && actionIndex === 0, 'viewer-menu-danger': group.id === 'danger' }"
+                            >
+                                <component :is="action.icon" class="w-4 h-4 shrink-0" />
+                                <span class="flex-1">{{ action.label }}</span>
+                                <kbd v-if="action.shortcut" class="viewer-menu-shortcut" aria-hidden="true">{{ action.shortcut }}</kbd>
                             </el-dropdown-item>
-                            <el-dropdown-item v-if="allowAddToPerson" command="addToPerson">
-                                <div class="flex items-center gap-2">
-                                    <UserPlus class="w-4 h-4" />
-                                    <span>添加到人物 (P)</span>
-                                </div>
-                            </el-dropdown-item>
-                            <el-dropdown-item v-if="allowMoveToFolder" command="moveToFolder">
-                                <div class="flex items-center gap-2">
-                                    <FolderOutput class="w-4 h-4" />
-                                    <span>移动到目录 (F)</span>
-                                </div>
-                            </el-dropdown-item>
-                            <el-dropdown-item v-if="allowEdit" command="adjustLocation">
-                                <div class="flex items-center gap-2">
-                                    <MapPin class="w-4 h-4" />
-                                    <span>调整位置 (L)</span>
-                                </div>
-                            </el-dropdown-item>
-                            <el-dropdown-item command="viewDescription">
-                                <div class="flex items-center gap-2">
-                                    <FileText class="w-4 h-4" />
-                                    <span>查看AI分析结果</span>
-                                </div>
-                            </el-dropdown-item>
-                            <el-dropdown-item v-if="timeCompareLocationKey" command="timeCompare">
-                                <div class="flex items-center gap-2">
-                                    <History class="w-4 h-4" />
-                                    <span>这里以前</span>
-                                </div>
-                            </el-dropdown-item>
+                            </template>
+                          </template>
                         </el-dropdown-menu>
                     </template>
                 </el-dropdown>
@@ -348,7 +307,7 @@
                         @error="onLiveError"
                         @loadedmetadata="onVideoLoaded"
                     >
-                        <source :src="image.live_photo_video_url" type="video/mp4" />
+                        <source :src="image.live_photo_video_url" :type="privateMedia ? undefined : 'video/mp4'" />
                     </video>
                 </div>
               </div>
@@ -377,7 +336,7 @@
           </div>
 
           <button
-            v-if="image && image.file_type === 'live_photo' && controlsVisible"
+            v-if="image && image.file_type === 'live_photo' && (!privateMedia || image.has_live_video) && controlsVisible"
             data-testid="photo-lightbox-live-badge"
             type="button"
             :aria-label="isPlayingLive ? '暂停实况照片' : '播放实况照片'"
@@ -457,11 +416,10 @@
           <div class="viewer-action-pill viewer-chrome-pill flex items-center">
             <button v-if="isPanoramaPhoto" type="button" class="ts-glass-button" :class="{ 'ts-is-pressed': panoramaActive }" :disabled="panoramaState.busy" :aria-pressed="panoramaActive" :aria-label="panoramaActive ? '切换平面查看' : '切换360°全景查看'" @click.stop="panoramaViewerRef?.toggleMode()"><Globe2 class="h-5 w-5" /></button>
             <button class="ts-glass-button" aria-label="下载" @click.stop="downloadImage"><Download class="h-5 w-5" /></button>
+            <button v-if="privateMedia" class="ts-glass-button" aria-label="查看元数据" :aria-expanded="showSidebar" @click.stop="toggleSidebar"><Info class="h-5 w-5" /></button>
             <button v-if="canShowFaces" type="button" class="ts-glass-button" :class="{ 'ts-is-pressed': showFaces }" :aria-pressed="showFaces" :aria-label="showFaces ? '隐藏人物' : '显示人物'" @click.stop="toggleFaces"><ScanFace class="h-5 w-5" /></button>
             <button v-if="allowEdit && isStillImage" class="ts-glass-button" aria-label="编辑" @click.stop="enterEditMode"><Pencil class="h-5 w-5" /></button>
-            <button class="ts-glass-button" aria-label="AI 分析" @click.stop="handleCommand('viewDescription')"><Sparkles class="h-5 w-5" /></button>
-            <button v-if="allowDelete" class="ts-glass-button viewer-delete" aria-label="删除" @click.stop="handleDelete"><Trash2 class="h-5 w-5" /></button>
-            <button data-testid="photo-lightbox-mobile-more" class="ts-glass-button" aria-label="更多功能" @click.stop="openMobileMenu"><MoreHorizontal class="h-5 w-5" /></button>
+            <button v-if="menuGroups.length" data-testid="photo-lightbox-mobile-more" class="ts-glass-button" aria-label="更多功能" :aria-expanded="showMobileMenu" @click.stop="openMobileMenu"><MoreHorizontal class="h-5 w-5" /></button>
           </div>
         </div>
       </Transition>
@@ -476,94 +434,41 @@
           >
             <div class="viewer-menu-header"><h2>更多</h2><button class="ts-icon-button ts-button-ghost" aria-label="关闭更多功能" @click.stop="closeMobileMenu"><X class="h-5 w-5" /></button></div>
 
-            <div class="viewer-menu-grid grid grid-cols-4 gap-y-4">
-              <button v-if="image && !isCurrentVideo" class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(() => handleCommand('similar'))"><span class="w-11 h-11 flex items-center justify-center rounded-full"><ScanSearch class="h-5 w-5" /></span><span class="text-[11px]">搜索相似照片</span></button>
-              <button v-if="panoramaActive" type="button" :disabled="panoramaState.busy" class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(() => panoramaViewerRef?.resetView())">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><RotateCcw class="h-5 w-5" /></span>
-                <span class="text-[11px]">重置全景视角</span>
-              </button>
-              <button v-if="panoramaActive" type="button" :disabled="panoramaState.busy" class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(() => panoramaViewerRef?.toggleFullscreen())">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><Maximize2 class="h-5 w-5" /></span>
-                <span class="text-[11px]">全景全屏</span>
-              </button>
-              <button v-if="panoramaActive && panoramaState.allowHigh" type="button" :disabled="panoramaState.busy" class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(() => panoramaViewerRef?.toggleHigh())">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><Focus class="h-5 w-5" /></span>
-                <span class="text-[11px]">{{ panoramaState.high ? '标准全景画质' : '高清全景画质' }}</span>
-              </button>
-              <button :disabled="!canSetDailyFrame" class="flex flex-col items-center gap-1.5 bg-transparent p-0 disabled:opacity-40" @click.stop="runMobileAction(() => handleCommand('dailyFrame'))">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><Film class="w-5 h-5" /></span>
-                <span class="text-[11px]">设为当天一帧</span>
-              </button>
-              <button v-if="!panoramaActive" class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(toggleOriginal)">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full" :class="{ 'text-primary-600 dark:text-primary-400': showOriginal }"><Focus class="w-5 h-5" /></span>
-                <span class="text-[11px]">{{ showOriginal ? '预览图' : '查看原图' }}</span>
-              </button>
-
-              <button class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(() => handleCommand('ocr'))">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full" :class="{ 'text-primary-600 dark:text-primary-400': showOCR }"><ScanText class="w-5 h-5" /></span>
-                <span class="text-[11px]">{{ showOCR ? '关闭识别' : '文字识别' }}</span>
-              </button>
-
-              <button v-if="allowAddToAlbum" class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(() => handleCommand('addToAlbum'))">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><ImagePlus class="w-5 h-5" /></span>
-                <span class="text-[11px]">加入相册</span>
-              </button>
-
-              <button v-if="allowAddToPerson" class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(() => handleCommand('addToPerson'))">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><UserPlus class="w-5 h-5" /></span>
-                <span class="text-[11px]">加入人物</span>
-              </button>
-
-              <button v-if="allowMoveToFolder" class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(() => handleCommand('moveToFolder'))">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><FolderOutput class="w-5 h-5" /></span>
-                <span class="text-[11px]">移动目录</span>
-              </button>
-
-              <button v-if="allowEdit" class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(() => handleCommand('adjustLocation'))">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><MapPin class="w-5 h-5" /></span>
-                <span class="text-[11px]">调整位置</span>
-              </button>
-
-              <button class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(() => handleCommand('viewDescription'))">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><FileText class="w-5 h-5" /></span>
-                <span class="text-[11px]">AI 分析</span>
-              </button>
-
-              <button v-if="timeCompareLocationKey" class="flex flex-col items-center gap-1.5 bg-transparent p-0" @click.stop="runMobileAction(openTimeCompare)">
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><History class="w-5 h-5" /></span>
-                <span class="text-[11px]">这里以前</span>
-              </button>
-
-              <button
-                class="flex flex-col items-center gap-1.5 bg-transparent p-0 disabled:opacity-40"
-                :aria-expanded="showMobileProcessing"
-                :disabled="!canProcessCurrentPhoto"
-                @click.stop="showMobileProcessing = !showMobileProcessing"
-              >
-                <span class="w-11 h-11 flex items-center justify-center rounded-full"><WandSparkles class="w-5 h-5" /></span>
-                <span class="text-[11px]">重新识别</span>
-              </button>
-            </div>
-
-            <!-- 重新识别的二级列表就地展开，避免再叠一层弹窗 -->
-            <Transition name="fade">
-              <div v-if="showMobileProcessing && canProcessCurrentPhoto" data-testid="photo-lightbox-mobile-processing" class="mt-3 pt-3 border-t ts-divider space-y-1">
+            <div v-for="group in menuGroups" :key="group.id" class="viewer-menu-section">
+              <div :class="group.id === 'danger' ? 'flex' : 'viewer-menu-grid grid grid-cols-4 gap-x-1'">
                 <button
-                  v-for="item in photoProcessingOperations"
-                  :key="item.operation"
-                  class="w-full min-h-10 px-2 flex items-center gap-3 rounded-lg text-sm active:bg-[var(--ts-journal-active)] disabled:opacity-50 bg-transparent"
-                  :disabled="isPhotoProcessingActive(item.operation)"
-                  @click.stop="startPhotoProcessing(item.operation)"
+                  v-for="action in group.actions"
+                  :key="action.command"
+                  type="button"
+                  :class="group.id === 'danger' ? 'viewer-menu-danger w-full flex items-center gap-2 rounded-xl px-3 py-2 text-sm' : 'flex flex-col items-center gap-1 rounded-xl px-1 py-1 text-[11px] leading-tight'"
+                  :aria-expanded="action.command === 'processing' ? showMobileProcessing : undefined"
+                  :disabled="action.disabled"
+                  @click.stop="action.command === 'processing' ? showMobileProcessing = !showMobileProcessing : runMobileAction(() => handleCommand(action.command))"
                 >
-                  <component :is="item.icon" class="w-4 h-4 shrink-0" />
-                  <span class="flex-1 text-left">{{ item.label }}</span>
-                  <LoaderCircle v-if="isPhotoProcessingActive(item.operation)" class="w-4 h-4 animate-spin text-primary-600 dark:text-primary-400" />
-                  <span v-else-if="photoProcessingStatusLabel(item.operation)" class="text-xs" :class="photoProcessingStatusClass(item.operation)">
-                    {{ photoProcessingStatusLabel(item.operation) }}
-                  </span>
+                  <component :is="action.icon" class="h-5 w-5 shrink-0" />
+                  <span>{{ action.label }}</span>
                 </button>
               </div>
-            </Transition>
+                <!-- 重新识别的二级列表就地展开，避免再叠一层弹窗 -->
+                <Transition name="fade">
+                  <div v-if="group.id === 'manage' && showMobileProcessing && canProcessCurrentPhoto" data-testid="photo-lightbox-mobile-processing" class="mt-3 pt-3 border-t ts-divider space-y-1">
+                    <button
+                      v-for="item in photoProcessingOperations"
+                      :key="item.operation"
+                      class="w-full min-h-10 px-2 flex items-center gap-3 rounded-lg text-sm active:bg-[var(--ts-journal-active)] disabled:opacity-50 bg-transparent"
+                      :disabled="isPhotoProcessingActive(item.operation)"
+                      @click.stop="startPhotoProcessing(item.operation)"
+                    >
+                      <component :is="item.icon" class="w-4 h-4 shrink-0" />
+                      <span class="flex-1 text-left">{{ item.label }}</span>
+                      <LoaderCircle v-if="isPhotoProcessingActive(item.operation)" class="w-4 h-4 animate-spin text-primary-600 dark:text-primary-400" />
+                      <span v-else-if="photoProcessingStatusLabel(item.operation)" class="text-xs" :class="photoProcessingStatusClass(item.operation)">
+                        {{ photoProcessingStatusLabel(item.operation) }}
+                      </span>
+                    </button>
+                  </div>
+                </Transition>
+            </div>
           </div>
         </div>
       </Transition>
@@ -588,7 +493,13 @@
         @update="handleSidebarUpdate"
         @delete="handleDelete"
         @highlight-face="handleHighlightFace"
-      />
+      >
+        <template v-if="!privateMedia && image" #actions>
+          <button type="button" class="ts-button ts-button-ghost" @click.stop="handleCommand('viewDescription')">
+            <Sparkles class="h-4 w-4" /> 查看 AI 分析结果
+          </button>
+        </template>
+      </PhotoMetadataSidebar>
 
       <!-- OCR Panel (Separate) — hidden in edit mode -->
       <PhotoOCRPanel
@@ -720,12 +631,12 @@
 
 <script setup lang="ts">
 import BackButton from '@/components/ui/BackButton.vue'
-import { ref, watch, computed, onUnmounted, nextTick, onMounted, defineAsyncComponent } from 'vue'
+import { ref, watch, computed, onUnmounted, nextTick, onMounted, defineAsyncComponent, type Component } from 'vue'
 import {
     X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Download, FolderPlus, Info, Globe2, RotateCcw,
     ImagePlus, ScanSearch,
     ScanText,
-    MoreHorizontal,
+    MoreHorizontal, LockKeyhole,
     Image as ImageIcon,
     Trash2,
     Aperture,
@@ -787,10 +698,16 @@ import { useOriginalPhoto } from '@/composables/useOriginalPhoto'
 import { useResizeObserver } from '@vueuse/core'
 import { constrainPhotoPan, zoomPhotoAt } from '@/utils/photoZoom'
 import { useRouter } from 'vue-router'
+import { privacyApi } from '@/api/privacy'
+import { usePrivacyStore } from '@/stores/privacy'
+import { useUserStore } from '@/stores/user'
 
 
 interface Props {
-  initialDetails?: boolean
+    initialDetails?: boolean
+    privateMedia?: boolean
+    metadataLoader?: (id: string) => Promise<PhotoMetadata>
+    originalLoader?: (id: string, signal?: AbortSignal) => Promise<Blob>
     visible: boolean
     image: AlbumImage | null
     images?: AlbumImage[]
@@ -813,16 +730,41 @@ const props = withDefaults(defineProps<Props>(), {
     allowEdit: false,
     allowDelete: false,
     allowAddToAlbum: false,
-    allowAddToPerson: false,
+    allowAddToPerson: true,
     allowMoveToFolder: false,
     confirmDelete: true,
     deleteTitle: '删除确认',
     deleteMessage: '确定要删除这张照片吗？删除后将移入回收站，可稍后恢复。'
 })
 const router = useRouter()
+const userStore = useUserStore()
+const privacy = usePrivacyStore()
+const movingToPrivate = ref(false)
+const canMoveToPrivate = computed(() => Boolean(!props.privateMedia && userStore.token && props.image && !props.image.deleted_at && (
+    !props.image.ownerId || props.image.ownerId === userStore.userInfo?.id
+)))
 const canSetDailyFrame = computed(() => !!props.image && props.image.hasPhotoTime !== false)
 
-const { showOriginal, displayImageSrc, toggleOriginal } = useOriginalPhoto(props)
+const { showOriginal, displayImageSrc: defaultImageSrc, toggleOriginal } = useOriginalPhoto(props)
+const privateOriginal = ref('')
+watch([() => props.visible, () => props.image?.id, showOriginal], ([visible, id, original], _, onCleanup) => {
+    const loader = props.originalLoader
+    if (!visible || !id || !original || !loader || props.image?.file_type === 'video') return
+    const request = new AbortController()
+    onCleanup(() => {
+        request.abort()
+        if (privateOriginal.value) URL.revokeObjectURL(privateOriginal.value)
+        privateOriginal.value = ''
+    })
+    void loader(id, request.signal).then(blob => {
+        if (!request.signal.aborted && blob.type.startsWith('image/')) {
+            privateOriginal.value = URL.createObjectURL(blob)
+        }
+    }).catch(() => {
+        if (!request.signal.aborted) ElMessage.error('原图加载失败')
+    })
+}, { immediate: true })
+const displayImageSrc = computed(() => privateOriginal.value || defaultImageSrc.value)
 const currentImageLoaded = ref(false)
 watch([() => props.image?.id, displayImageSrc], () => {
     currentImageLoaded.value = false
@@ -970,7 +912,7 @@ watch([resolvedCurrentIndex, () => props.visible], () => {
 
 const thumbnailWindow = computed(() => {
     const index = resolvedCurrentIndex.value
-    if (index < 0 || props.images.length < 2) return []
+    if (props.privateMedia || index < 0 || props.images.length < 2) return []
     const start = Math.max(0, index - 3)
     const end = Math.min(props.images.length, index + 4)
     return props.images.slice(start, end).map((item, offset) => ({ item, index: start + offset }))
@@ -1004,7 +946,7 @@ const runMobileAction = (action: () => void) => {
 }
 
 const isStillImage = computed(() => !props.image?.file_type || props.image.file_type === 'image')
-const canShowFaces = computed(() => !!props.image && (isStillImage.value || props.image.file_type === 'live_photo') && !panoramaActive.value)
+const canShowFaces = computed(() => !props.privateMedia && !!props.image && (isStillImage.value || props.image.file_type === 'live_photo') && !panoramaActive.value)
 const isCurrentVideo = computed(() => props.image?.file_type === 'video')
 
 const mobileDockVisible = computed(() =>
@@ -1098,7 +1040,7 @@ const onLiveError = () => {
     isPlayingLive.value = false
 }
 
-const emit = defineEmits(['close', 'delete', 'update', 'prev', 'next', 'select', 'add-to-album', 'transfer'])
+const emit = defineEmits(['close', 'delete', 'update', 'prev', 'next', 'select', 'add-to-album', 'transfer', 'moved-to-private'])
 const lightboxRoot = ref<HTMLElement | null>(null)
 const { nextZIndex } = useZIndex()
 const layerZIndex = ref(2000)
@@ -1426,7 +1368,7 @@ watch(() => props.image, async (newImg, oldImg) => {
     if (newImg && props.visible) {
         // Auto play if live photo
         if (newImg.file_type === 'live_photo') {
-            isPlayingLive.value = !showFaces.value
+            isPlayingLive.value = !showFaces.value && (!props.privateMedia || Boolean(props.image?.has_live_video))
         } else {
             isPlayingLive.value = false
         }
@@ -1460,7 +1402,7 @@ watch(() => props.visible, async (newVal) => {
         if (props.initialDetails) openDetails()
 
         if (props.image.file_type === 'live_photo') {
-             isPlayingLive.value = !showFaces.value
+             isPlayingLive.value = !showFaces.value && (!props.privateMedia || Boolean(props.image?.has_live_video))
         }
 
         if (props.image.file_type === 'video') {
@@ -1613,7 +1555,71 @@ const toggleSidebar = () => {
     else openDetails()
 }
 
+async function moveToPrivate() {
+    const photoId = props.image?.id
+    if (!photoId || !canMoveToPrivate.value || movingToPrivate.value) return
+    movingToPrivate.value = true
+    try {
+        await privacyApi.move([photoId])
+        const closeViewer = props.visible && props.image?.id === photoId
+        if (closeViewer) {
+            // Close the viewer even when OCR is open.
+            showOCR.value = false
+            close()
+        }
+        privacy.invalidatePhotos([photoId])
+        emit('moved-to-private', photoId)
+        ElMessage.success('已移入私密空间')
+    } catch {
+        // The API interceptor displays request errors.
+    } finally {
+        movingToPrivate.value = false
+    }
+}
+
+interface ViewerMenuAction {
+    command: string
+    label: string
+    icon: Component
+    shortcut?: string
+    visible?: boolean
+    disabled?: boolean
+}
+
+const menuGroups = computed(() => {
+    const isPublic = !props.privateMedia
+    const groups: { id: string; actions: ViewerMenuAction[] }[] = [
+        { id: 'view', actions: [
+            { command: 'original', label: showOriginal.value ? '切回预览图' : '查看原图', icon: Focus, shortcut: 'Shift+O', visible: !!props.image && !isCurrentVideo.value && !panoramaActive.value },
+            { command: 'panoramaReset', label: '重置全景视角', icon: RotateCcw, visible: panoramaActive.value, disabled: panoramaState.value.busy },
+            { command: 'panoramaFullscreen', label: '全景全屏', icon: Maximize2, visible: panoramaActive.value, disabled: panoramaState.value.busy },
+            { command: 'panoramaHigh', label: panoramaState.value.high ? '标准全景画质' : '高清全景画质', icon: Focus, visible: panoramaActive.value && panoramaState.value.allowHigh, disabled: panoramaState.value.busy },
+            { command: 'similar', label: '搜索相似照片', icon: ScanSearch, visible: isPublic && !!props.image && !isCurrentVideo.value },
+            { command: 'ocr', label: showOCR.value ? '关闭文字识别' : '文字识别', icon: ScanText, shortcut: 'O', visible: isPublic },
+            { command: 'timeCompare', label: '这里以前', icon: History, visible: isPublic && !!timeCompareLocationKey.value },
+        ] },
+        { id: 'organize', actions: isPublic ? [
+            { command: 'addToAlbum', label: '添加到相册', icon: ImagePlus, shortcut: 'A', visible: props.allowAddToAlbum },
+            { command: 'addToPerson', label: '添加到人物', icon: UserPlus, shortcut: 'P', visible: props.allowAddToPerson },
+            { command: 'moveToFolder', label: '移动到目录', icon: FolderOutput, shortcut: 'F', visible: props.allowMoveToFolder },
+            { command: 'adjustLocation', label: '调整位置', icon: MapPin, shortcut: 'L', visible: props.allowEdit },
+            { command: 'dailyFrame', label: '设为当天一帧', icon: Film, disabled: !canSetDailyFrame.value },
+        ] : [] },
+        { id: 'manage', actions: isPublic ? [
+            { command: 'processing', label: '重新识别', icon: WandSparkles, disabled: !canProcessCurrentPhoto.value },
+            { command: 'movePrivate', label: '移入私密空间', icon: LockKeyhole, visible: canMoveToPrivate.value, disabled: movingToPrivate.value },
+        ] : [] },
+        { id: 'danger', actions: [
+            { command: 'delete', label: '删除照片', icon: Trash2, shortcut: 'Del', visible: !!props.image && props.allowDelete },
+        ] },
+    ]
+    return groups.map(group => ({ ...group, actions: group.actions.filter(action => action.visible !== false) }))
+        .filter(group => group.actions.length > 0)
+})
+
 const handleCommand = (command: string) => {
+    if (command === 'original') { toggleOriginal(); return }
+    if (command === 'delete') { handleDelete(); return }
     if (command === 'similar' && props.image && !isCurrentVideo.value) {
         const photo = props.image.id
         if (historyEntryActive && isCurrentLightboxHistoryEntry()) {
@@ -1639,6 +1645,8 @@ const handleCommand = (command: string) => {
         showPersonSelector.value = true
     } else if (command === 'moveToFolder' && props.allowMoveToFolder) {
         emit('transfer', 'move')
+    } else if (command === 'movePrivate') {
+        void moveToPrivate()
     } else if (command === 'adjustLocation' && props.allowEdit) {
         openDetails()
         forceOpenLocationEdit.value = true
@@ -1953,7 +1961,7 @@ const fetchMetadata = async (photoId: string) => {
     metadata.value = null
     timeCompareLocationKey.value = null
     try {
-        const data = await albumService.getMetadata(photoId)
+        const data = await (props.metadataLoader?.(photoId) ?? albumService.getMetadata(photoId))
         if (props.image?.id !== photoId) return
         metadata.value = data
         if (data.photo_time !== undefined && props.image) {
@@ -1961,7 +1969,7 @@ const fetchMetadata = async (photoId: string) => {
             props.image.hasPhotoTime = data.photo_time !== null
         }
         const hasGps = data.latitude != null && data.longitude != null
-        if (data.scene_id || hasGps) {
+        if (!props.privateMedia && (data.scene_id || hasGps)) {
             try {
                 const compare = await locationService.getTimeCompareSummary({ photoId })
                 if (props.image?.id === photoId && compare.eligible) timeCompareLocationKey.value = compare.scene_id || 'gps'
@@ -1978,6 +1986,7 @@ const fetchMetadata = async (photoId: string) => {
 
 // OCR Methods
 const toggleOCR = async () => {
+    if (props.privateMedia) return
     showFaces.value = false
     showOCR.value = !showOCR.value
     if (showOCR.value) {
@@ -2423,14 +2432,17 @@ const stopTouch = (event?: TouchEvent) => {
 }
 
 const downloadImage = async () => {
-    if (!props.image) return
+    const image = props.image
+    if (!image) return
     try {
-        const response = await fetch(originalFileUrl(props.image))
-        const blob = await response.blob()
+        const blob = props.originalLoader
+            ? await props.originalLoader(image.id)
+            : await (await fetch(originalFileUrl(image))).blob()
+        if (props.privateMedia && (!props.visible || props.image?.id !== image.id)) return
         const url = window.URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
-        a.download = `${props.image.filename}` || `photo_${props.image.id}.jpg` // Simple filename
+        a.download = image.filename || `photo_${image.id}.jpg` // Simple filename
         document.body.appendChild(a)
         a.click()
         window.URL.revokeObjectURL(url)
@@ -2475,7 +2487,7 @@ const handleDelete = () => {
             type: 'warning',
         }
     )
-    .then(emitDelete)
+    .then(emitDelete, () => { /* 取消或关闭确认框 */ })
 }
 
 // Edit Mode
@@ -2550,7 +2562,13 @@ const handleEditorSave = async (blob: Blob, filename: string, mode: 'replace' | 
 .viewer-chrome-pill .ts-glass-button { color: var(--viewer-chrome-text); min-width: 38px; }
 .viewer-chrome-pill .ts-glass-button:hover { background: var(--viewer-chrome-hover); }
 .viewer-chrome-pill .ts-glass-button:is([aria-pressed='true'], [aria-expanded='true']) { color: var(--ts-journal-accent-text); }
-.viewer-chrome-pill .viewer-delete { color: var(--ts-color-danger); }
+.viewer-toolbar-divider { align-self: center; height: 20px; width: 1px; margin-inline: 5px; background: var(--ts-color-divider); }
+.viewer-chrome-pill .viewer-zoom-reset { min-width: 54px; padding-inline: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.viewer-more-menu { min-width: 13rem; }
+.viewer-more-menu :deep(.el-dropdown-menu__item) { gap: 8px; }
+.viewer-more-menu :deep(.viewer-menu-break) { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--ts-color-divider); border-top-left-radius: 0; border-top-right-radius: 0; }
+.viewer-menu-shortcut { margin-inline-start: 12px; color: var(--ts-color-text-secondary); font: inherit; font-size: 11px; white-space: nowrap; }
+.viewer-more-menu :deep(.viewer-menu-danger), .sheet-panel .viewer-menu-danger { color: var(--ts-color-danger); }
 .viewer-chrome-pill .ts-glass-button:focus-visible, .viewer-close:focus-visible, .viewer-stage > button:focus-visible { outline: 2px solid var(--viewer-chrome-accent); outline-offset: 2px; }
 .viewer-desktop-actions .ts-glass-button:disabled { opacity: .45; cursor: not-allowed; }
 .viewer-caption { color: var(--viewer-chrome-text); }
@@ -2578,10 +2596,11 @@ const handleEditorSave = async (blob: Blob, filename: string, mode: 'replace' | 
  .viewer-menu-header { display: flex; align-items: center; justify-content: center; position: relative; min-height: 64px; margin-bottom: 12px; }
 .viewer-menu-header h2 { font-size: 18px; font-weight: 600; }
 .viewer-menu-header button { position: absolute; right: 0; background: var(--ts-color-surface-muted); border-radius: var(--ts-radius-pill); }
-.viewer-menu-grid { background: var(--ts-menu-card); border-radius: 24px; padding: 16px 8px; }
-.viewer-menu-grid button { min-height: 72px; }
+.viewer-menu-section + .viewer-menu-section { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--ts-color-divider); }
+.viewer-menu-grid button { min-height: 44px; justify-content: center; }
+.viewer-menu-grid button:disabled { opacity: .45; }
 .viewer-menu-grid button[aria-expanded='true'] { color: var(--ts-journal-accent-text); }
-.viewer-menu-grid button > span:first-child { background: transparent; }
+.viewer-menu-grid button:active, .sheet-panel .viewer-menu-danger:active { background: var(--ts-color-surface-muted); }
 .sheet-panel { inset-inline: 12px; bottom: calc(12px + var(--ts-safe-area-bottom)); border: 1px solid var(--ts-glass-border); border-radius: 32px; padding: 8px 16px 16px; max-height: calc(100dvh - var(--ts-safe-area-top) - var(--ts-safe-area-bottom) - 32px); }
 
 @media (max-width: 767px) {

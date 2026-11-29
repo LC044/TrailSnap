@@ -27,6 +27,8 @@
         </button>
     </div>
 
+    <div v-if="$slots.actions" class="px-4 pt-3"><slot name="actions" /></div>
+
     <div v-if="loading" class="p-8 flex justify-center">
         <Loader2 class="w-6 h-6 animate-spin text-primary-500" />
     </div>

@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
+from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.image_description import ImageDescription
@@ -68,7 +69,7 @@ def get_valid_memory_anchors(db: Session, user_id: str) -> List[Dict[str, Any]]:
         .filter(
             Photo.id.in_(photo_ids),
             Photo.owner_id == user_id,
-            Photo.is_deleted == False,  # noqa: E712
+            Photo.is_deleted == False, visible_photo(),  # noqa: E712
         )
         .all()
     )
@@ -182,7 +183,7 @@ def _fetch_photo_snapshot(db: Session, user_id: str, photo_id: str) -> Optional[
         .filter(
             Photo.id == photo_id,
             Photo.owner_id == user_id,
-            Photo.is_deleted == False,  # noqa: E712
+            Photo.is_deleted == False, visible_photo(),  # noqa: E712
         )
         .first()
     )

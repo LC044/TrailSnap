@@ -161,7 +161,7 @@
       >
         <button
           type="button"
-          class="ts-button ts-button-primary pointer-events-auto flex items-center gap-2 bg-primary-500 hover:bg-primary-600 text-white shadow-lg shadow-primary-500/30 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none"
+          class="ts-button ts-button-primary pointer-events-auto flex items-center gap-2"
           :disabled="refreshingData"
           @click="handleRefreshData"
         >
@@ -327,6 +327,7 @@
       @close="closeLightbox"
       @delete="handlePhotoDelete"
       @update="(e) => $emit('photo-update', e)"
+      @moved-to-private="(id) => refreshDataPreservingPosition([id])"
       @prev="handlePrev"
       @next="handleNext"
       @select="handleLightboxSelect"

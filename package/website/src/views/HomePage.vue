@@ -6,8 +6,9 @@
         <h1 class="lm-display lm-home-title ts-mask" style="--ts-mask-delay: 80ms"><span>影像手记</span></h1>
       </div>
       <div class="lm-home-actions">
+        <RouterLink to="/photos/privacy" class="lm-home-round" aria-label="私密空间" title="私密空间"><LockKeyhole /></RouterLink>
         <RouterLink to="/mobile-search" class="lm-home-round" aria-label="搜索照片" title="搜索照片"><Search /></RouterLink>
-        <button type="button" class="lm-home-import lm-sheen" aria-label="导入照片" @click="uploadStore.open()"><Plus /><span>导入照片</span></button>
+        <button type="button" class="ts-button ts-button-primary lm-home-import" aria-label="导入照片" @click="uploadStore.open()"><Plus /><span>导入照片</span></button>
       </div>
     </header>
 
@@ -260,6 +261,7 @@
       @select="selectViewer"
       @update="updateViewerPhoto"
       @delete="removeViewerPhoto"
+      @moved-to-private="removeFromHome"
       @add-to-album="image => organizeActions?.openAlbum(image.id)"
       @transfer="organizeActions?.openMove(viewerImages[viewerIndex ?? -1]?.id || '')"
     />
@@ -275,7 +277,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 import { ElMessage } from 'element-plus'
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BookHeart, CalendarDays, ChevronDown, HardDrive,
-  Image as ImageIcon, Images, MapPin, Pause, Play, Plus, RotateCw, Search, Ticket,
+  Image as ImageIcon, Images, LockKeyhole, MapPin, Pause, Play, Plus, RotateCw, Search, Ticket,
 } from 'lucide-vue-next'
 import { albumService } from '@/api/album'
 import { dashboardApi, type DashboardResponse } from '@/api/dashboard'
@@ -708,15 +710,19 @@ function closeViewer() {
   void nextTick(() => trigger?.focus({ preventScroll: true }))
 }
 
+function removeFromHome(id: string) {
+  anniversaries.value = anniversaries.value.filter(photo => photo.id !== id)
+  recentPhotos.value = recentPhotos.value.filter(photo => photo.id !== id)
+  coverIndex.value = Math.min(coverIndex.value, Math.max(0, featuredPhotos.value.length - 1))
+  void loadMedia()
+}
+
 async function removeViewerPhoto(id: string) {
   try {
     await albumService.deletePhoto(id)
     closeViewer()
-    anniversaries.value = anniversaries.value.filter(photo => photo.id !== id)
-    recentPhotos.value = recentPhotos.value.filter(photo => photo.id !== id)
-    coverIndex.value = Math.min(coverIndex.value, Math.max(0, featuredPhotos.value.length - 1))
+    removeFromHome(id)
     ElMessage.success('已移入回收站')
-    void loadMedia()
   } catch {
     ElMessage.error('删除失败')
   }

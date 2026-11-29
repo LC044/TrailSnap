@@ -90,6 +90,7 @@ const routes: RouteRecordRaw[] = [
       { path: '/toolbox/cleanup', name: 'ToolboxCleanup', component: ToolWorkflowPage, props: { kind: 'cleanup', cleanupMode: 'quality' }, meta: { title: '低质量照片清理', navGroup: 'tools' } },
       { path: '/toolbox/ticket-edit', name: 'TicketEdit', component: TicketEdit, meta: { title: '车票编辑', navGroup: 'tickets' } },
       { path: '/recycle-bin', name: 'RecycleBin', component: RecycleBinPage, meta: { title: '回收站', navGroup: 'more' } },
+      { path: '/photos/privacy', name: 'PhotoPrivacy', component: () => import('@/views/PrivacyPage.vue'), meta: { title: '私密空间', navGroup: 'home' } },
       { path: '/photos', name: 'Photos', component: PhotosPage, meta: { title: '所有照片', keepAlive: true, navGroup: 'photos' } },
       { path: '/mobile-search', name: 'MobileSearch', component: MobileSearch, meta: { title: '搜索与助手', navGroup: 'search' } },
       { path: '/ticket', name: 'Ticket', component: TicketPage, meta: { title: '票夹', keepAlive: true, navGroup: 'tickets' } },

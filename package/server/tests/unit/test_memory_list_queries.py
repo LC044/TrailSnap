@@ -40,7 +40,7 @@ def query_db(request, face_sqlite_session):
             schema = "memory_query_test_" + uuid4().hex
             connection.execute(text(f'CREATE SCHEMA "{schema}"'))
             connection.execute(text(f'SET LOCAL search_path TO "{schema}", public'))
-            Base.metadata.create_all(connection)
+            Base.metadata.create_all(connection, checkfirst=False)
             with Session(connection, join_transaction_mode="create_savepoint") as db:
                 yield db
         finally:

@@ -156,9 +156,6 @@ export const authService = {
   },
 
   logout() {
-    // If there is a backend logout endpoint, call it here.
-    // For JWT, usually client-side removal is enough, but some backends might blacklist tokens.
-    // Assuming client-side only for now as no logout endpoint was seen in auth.py.
-    return Promise.resolve();
+    return request.post('/api/privacy/lock', undefined, { silentError: true });
   }
 };

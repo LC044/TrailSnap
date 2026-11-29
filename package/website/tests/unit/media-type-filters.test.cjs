@@ -26,6 +26,7 @@ test('cached panorama toggle becomes a file type without a hidden AND condition'
   const store = load(read('stores/photoStore.ts'), {
     pinia: { defineStore: () => {} }, '@/api/album': {}, '@/api/search': {},
     '@/config/server': {}, '@/utils/mediaUrl': {}, '@/utils/mediaTypeFilters': helpers,
+    '@/utils/videoDuration': load(read('utils/videoDuration.ts')),
   }, { localStorage }).photoStoreSetup()
   assert.deepEqual(Array.from(store.selectedFilters.file_types), ['video', 'panorama'])
   assert.equal('is_panorama' in store.selectedFilters, false)

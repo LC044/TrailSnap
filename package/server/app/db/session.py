@@ -3,7 +3,7 @@
 import os
 
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker, with_loader_criteria
 
 from app.core.paths import DATA_DIR
 
@@ -92,3 +92,24 @@ def dispose_inherited_connections() -> None:
     API parent process.
     """
     engine.dispose(close=False)
+
+
+@event.listens_for(SessionLocal, "do_orm_execute")
+def _exclude_private_gallery_rows(execution):
+    if not (execution.is_select and execution.session.info.get("public_gallery")):
+        return
+    if execution.is_column_load or not execution.is_orm_statement:
+        return
+
+    from app.db.models.album import Album
+    from app.db.models.photo import Photo
+
+    photo_rule = Photo.vault_id.is_(None)
+    if execution.session.info.get("public_gallery_read"):
+        from app.crud.photo_visibility import visible_photo
+
+        photo_rule = visible_photo()
+    execution.statement = execution.statement.options(
+        with_loader_criteria(Photo, photo_rule, include_aliases=True),
+        with_loader_criteria(Album, Album.vault_id.is_(None), include_aliases=True),
+    )

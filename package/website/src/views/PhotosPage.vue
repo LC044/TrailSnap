@@ -50,6 +50,12 @@
       </button>
     </template>
 
+    <template #batch-actions="{ selectedIds, clearSelection }">
+      <button type="button" class="ts-action-row" :disabled="!selectedIds.size || privacyBusy" @click="moveSelected(selectedIds, clearSelection)">
+        <LockKeyhole class="h-4 w-4" />移入私密空间
+      </button>
+    </template>
+
     <!-- Filter Panel -->
     <template #header-extension>
       <Transition
@@ -95,7 +101,7 @@
         <h2>留下第一张照片</h2>
         <p>导入照片和视频，或连接已存放照片的文件夹。</p>
         <div class="flex flex-wrap justify-center gap-2">
-          <button type="button" class="ts-button journal-library-import" @click="triggerUpload">导入照片</button>
+          <button type="button" class="ts-button ts-button-primary" @click="triggerUpload">导入照片</button>
           <RouterLink to="/settings#external" class="ts-button ts-button-secondary">连接图库</RouterLink>
         </div>
       </div>
@@ -105,6 +111,8 @@
 </template>
 
 <script setup lang="ts">
+import { privacyApi } from '@/api/privacy'
+import { usePrivacyStore } from '@/stores/privacy'
 import ResponsiveDialog from '@/components/ui/ResponsiveDialog.vue'
 import { ref, computed, nextTick, onUnmounted, onActivated, onDeactivated, watch } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
@@ -112,7 +120,7 @@ import { useUserStore } from '@/stores/user'
 import { useAlbumStore } from '@/stores/albumStore'
 import { usePhotosPageStore } from '@/stores/photoStore'
 import { normalizeMediaTypeFilters } from '@/utils/mediaTypeFilters'
-import { Filter, FolderPlus } from 'lucide-vue-next'
+import { Filter, FolderPlus, LockKeyhole } from 'lucide-vue-next'
 import { useMediaQuery, onClickOutside } from '@vueuse/core'
 import UnifiedPhotoPage from '@/components/UnifiedPhotoPage.vue'
 import { useUploadStore } from '@/stores/uploadCenterStore'
@@ -124,6 +132,28 @@ defineOptions({
 })
 
 const router = useRouter()
+const privacyStore = usePrivacyStore()
+const privacyBusy = ref(false)
+
+async function moveSelected(ids: Set<string>, clearSelection: () => void) {
+  if (ids.size > 500) {
+    ElMessage.warning('一次最多移动 500 项')
+    return
+  }
+  const selection = [...ids]
+  privacyBusy.value = true
+  try {
+    await privacyApi.move(selection)
+    privacyStore.invalidatePhotos(selection)
+    clearSelection()
+    ElMessage.success('已移入私密空间')
+    await refreshPhotoData()
+  } catch {
+    // The API interceptor displays request errors.
+  } finally {
+    privacyBusy.value = false
+  }
+}
 const route = useRoute()
 const store = useAlbumStore()
 const photoStore = usePhotosPageStore()
@@ -404,8 +434,6 @@ onUnmounted(() => {
 .journal-library-empty > svg { box-sizing: content-box; width: 26px; padding: 14px; border-radius: 50%; background: var(--ts-journal-active); }
 .journal-library-empty h2 { font: 700 clamp(26px, 3vw, 38px)/1.15 var(--ts-journal-serif); }
 .journal-library-empty p { color: var(--ts-color-text-secondary); font-size: 14px; }
-.journal-library-import { background: var(--ts-journal-action); color: white; }
-.journal-library-import:hover { background: var(--ts-journal-action-hover); }
 @media (max-width: 639px) { .journal-library-count { display: none; } }
 .slide-up-enter-active, .slide-up-leave-active { transition: all 0.3s ease; }
 .slide-up-enter-from, .slide-up-leave-to { transform: translateY(20px); opacity: 0; }
