@@ -70,7 +70,7 @@ def _scan_worker():
 
 def _fake_scan(files_by_root):
     def fake(path, exts, filter_settings=None, exclude_folder_patterns=None,
-             *, recursive=True, strict=False):
+             *, recursive=True, strict=False, skip_mounts=None):
         return set(files_by_root.get(path, set()))
     return fake
 
@@ -146,7 +146,7 @@ async def test_scan_skips_an_excluded_top_level_folder(tmp_path):
     scanned = []
 
     def fake_scan(path, exts, filter_settings=None, exclude_folder_patterns=None,
-                  *, recursive=True, strict=False):
+                  *, recursive=True, strict=False, skip_mounts=None):
         scanned.append(path)
         return set()
 

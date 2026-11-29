@@ -299,7 +299,7 @@ def test_get_report_season_uses_rep_photo_thumbnail_url():
         )
 
     spring = next(s for s in metrics.seasonList if s.seasonName == "\u6625")
-    assert spring.representativePhoto == "/api/medias/user-1/rep-1/thumbnail"
+    assert spring.representativePhoto == "/api/medias/user-1/rep-1/thumbnail?v=privacy"
     assert spring.photoCount == 7
     assert spring.shootMonth == "3-5\u6708"
 
@@ -365,7 +365,7 @@ def test_get_report_easter_egg_uses_best_photo_when_found():
             datetime(2024, 1, 1), datetime(2024, 12, 31), db, user_id="user-1"
         )
 
-    assert egg.bestPhotoUrl == "/api/medias/user-1/egg-1/thumbnail"
+    assert egg.bestPhotoUrl == "/api/medias/user-1/egg-1/thumbnail?v=privacy"
     assert egg.bestPhotoDate == "2024-10-01"
     assert egg.tags.main == "\u751f\u6d3b\u8bb0\u5f55\u5bb6"
 
