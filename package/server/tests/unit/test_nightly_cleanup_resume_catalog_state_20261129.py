@@ -56,7 +56,7 @@ def catalog():
 
 
 def test_catalog_state_duplicate_scope_covers_only_owned_alive_images(catalog):
-    db, owner, _, _, images = catalog
+    db, owner, _, images = catalog
     state = catalog_state(db, owner, _request())
     assert set(state) == {"scope"}
     # 只按当前用户的存活图片计算范围摘要；视频/已删除/他人照片都不参与。
@@ -67,12 +67,12 @@ def test_catalog_state_duplicate_scope_covers_only_owned_alive_images(catalog):
 
 
 def test_catalog_state_duplicate_omits_hash_digest_without_hashes(catalog):
-    db, owner, _, _, _ = catalog
+    db, owner, _, _ = catalog
     assert "hashes" not in catalog_state(db, owner, _request())
 
 
 def test_catalog_state_include_hashes_follows_md5(catalog):
-    db, owner, _, _, images = catalog
+    db, owner, _, images = catalog
     state = catalog_state(db, owner, _request(), include_hashes=True)
     assert "hashes" in state
     db.query(Photo).filter(Photo.id == images[0].id).update({"md5": "changed"})
@@ -81,7 +81,7 @@ def test_catalog_state_include_hashes_follows_md5(catalog):
 
 
 def test_catalog_state_snapshot_upper_truncates_scope(catalog):
-    db, owner, _, _, images = catalog
+    db, owner, _, images = catalog
     full = catalog_state(db, owner, _request())["scope"]
     truncated = catalog_state(db, owner, _request(), snapshot={"snapshot_upper": str(images[1].id)})["scope"]
     assert truncated != full
@@ -90,7 +90,7 @@ def test_catalog_state_snapshot_upper_truncates_scope(catalog):
 
 
 def test_catalog_state_similar_mode_reports_vector_digest(catalog):
-    db, owner, _, _, images = catalog
+    db, owner, _, images = catalog
     state = catalog_state(db, owner, _request("similar"))
     assert "vectors" in state and "scope" in state
     before = state["vectors"]
@@ -100,7 +100,7 @@ def test_catalog_state_similar_mode_reports_vector_digest(catalog):
 
 
 def test_catalog_state_compare_all_adds_reference_digests(catalog):
-    db, owner, _, _, _ = catalog
+    db, owner, _, _ = catalog
     state = catalog_state(db, owner, _request("duplicate", compare_all=True), include_hashes=True)
     assert {"scope", "references", "hashes", "reference_hashes"} <= set(state)
     plain = catalog_state(db, owner, _request("duplicate", compare_all=True))
@@ -108,7 +108,7 @@ def test_catalog_state_compare_all_adds_reference_digests(catalog):
 
 
 def test_frozen_hash_state_only_covers_in_scope_rows(catalog):
-    db, owner, _, _, images = catalog
+    db, owner, _, images = catalog
     plan = ToolboxPlan(id=uuid4(), owner_id=owner.id, kind="cleanup", status="preview", version=1,
                        request={}, summary={}, created_at=datetime.utcnow(),
                        expires_at=datetime.utcnow() + timedelta(hours=1))
@@ -121,3 +121,4 @@ def test_frozen_hash_state_only_covers_in_scope_rows(catalog):
     with_all = frozen_hash_state(db, plan, True)
     assert "reference_hashes" in with_all
     assert with_all["reference_hashes"] != state["hashes"]
+
