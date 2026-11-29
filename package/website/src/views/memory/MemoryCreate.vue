@@ -4,7 +4,7 @@
       <header class="ts-browse-header flex flex-wrap items-center gap-3">
         <BackButton label="返回" @click="router.back()" />
         <div class="min-w-0 flex-1"><h1 class="journal-page-title">新建记忆</h1><p class="text-sm text-gray-500 dark:text-gray-400">选择属于同一段经历的照片</p></div>
-        <button class="ts-button ts-button-primary bg-primary-500 text-white hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2" @click="openAgentCreate"><Bot class="mr-1.5 inline h-4 w-4" />和 AI 对话创建</button>
+        <button class="ts-button ts-button-primary" @click="openAgentCreate"><Bot class="mr-1.5 inline h-4 w-4" />和 AI 对话创建</button>
       </header>
 
       <div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -29,7 +29,7 @@
               <span v-if="selectedIds.includes(photo.id)" class="absolute inset-0 border-4 border-primary-500"></span>
             </button>
           </div>
-          <button v-if="selectedIds.length" type="button" class="compose-next ts-button lg:hidden" @click="continueToDetails">填写记忆信息 <ArrowDown class="h-4 w-4" /></button>
+          <button v-if="selectedIds.length" type="button" class="compose-next ts-button ts-button-primary lg:hidden" @click="continueToDetails">填写记忆信息 <ArrowDown class="h-4 w-4" /></button>
         </section>
 
         <aside ref="details" tabindex="-1" class="compose-details ts-surface h-fit p-5 lg:sticky lg:top-5">
@@ -125,7 +125,7 @@ onMounted(async () => {
 })
 </script>
 <style scoped>
-.compose-next { position: sticky; z-index: 2; bottom: calc(var(--ts-tabbar-h) + var(--ts-safe-area-bottom)); margin: 12px 0 0 auto; background: var(--ts-journal-action); color: white; }
+.compose-next { position: sticky; z-index: 2; bottom: calc(var(--ts-tabbar-h) + var(--ts-safe-area-bottom)); margin: 12px 0 0 auto; }
 .compose-details { scroll-margin-top: 14px; }
 .compose-details:focus-visible { outline: 2px solid var(--ts-journal-focus); outline-offset: 3px; }
 </style>

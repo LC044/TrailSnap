@@ -7,7 +7,7 @@
       </div>
       <h1 v-else class="journal-page-title">记忆</h1>
       <div v-if="!isReview" class="memory-command-bar" aria-label="记忆操作">
-        <RouterLink to="/memories/new" class="memory-command memory-command--add" aria-label="新建记忆"><Plus /><span>新建记忆</span></RouterLink>
+        <RouterLink to="/memories/new" class="ts-button ts-button-primary memory-create-link"><Plus aria-hidden="true" /><span>新建记忆</span></RouterLink>
         <div class="relative">
           <button type="button" class="memory-command" aria-label="更多记忆操作" :aria-expanded="showActions" aria-haspopup="menu" @click="showActions = !showActions">
             <MoreHorizontal aria-hidden="true" />
@@ -242,11 +242,10 @@ onMounted(() => {
 .memory-review-heading, .memory-command-bar { display: flex; align-items: center; gap: 8px; }
 .memory-review-heading { gap: 12px; }
 .memory-command { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding-inline: 11px; border: 1px solid var(--ts-glass-border); border-radius: 10px; background: var(--ts-glass-sheen), var(--ts-glass-control); box-shadow: var(--ts-glass-rim); color: var(--ts-color-text); white-space: nowrap; font-size: 13px; font-weight: 600; }
-.memory-command svg { width: 17px; height: 17px; }
+.memory-create-link { white-space: nowrap; }
+.memory-command svg, .memory-create-link svg { width: 17px; height: 17px; }
 .memory-command:hover { background-color: var(--ts-color-surface-muted); }
 .memory-command:disabled { opacity: .6; }
-.memory-command--add { background-color: var(--ts-journal-action); border-color: transparent; color: white; }
-.memory-command--add:hover { background-color: var(--ts-journal-action-hover); }
 .memory-command:focus-visible, .memory-filters nav a:focus-visible, .memory-review-link:focus-visible { outline: 2px solid var(--ts-journal-focus); outline-offset: 2px; }
 
 .memory-chapters { margin-bottom: clamp(20px, 3vw, 36px); }

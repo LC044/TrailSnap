@@ -43,8 +43,7 @@
 
 .lm-home-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; padding-bottom: 4px; }
 
-.lm-home-round,
-.lm-home-import {
+.lm-home-round {
   display: inline-flex;
   min-height: 46px;
   align-items: center;
@@ -66,13 +65,6 @@
 .lm-home-round:hover { background: var(--ts-color-surface); box-shadow: var(--ts-shadow-card); }
 .lm-home-round svg { width: 18px; height: 18px; }
 
-.lm-home-import {
-  padding-inline: 20px;
-  background: var(--ts-journal-action);
-  color: #fff;
-  box-shadow: 0 8px 22px -12px rgb(23 22 26 / 55%);
-}
-.lm-home-import:hover { background: var(--ts-journal-action-hover); box-shadow: 0 12px 26px -12px rgb(23 22 26 / 55%); }
 .lm-home-import svg { width: 17px; height: 17px; }
 .lm-home :is(.lm-home-round, .lm-home-import, .lm-hero-cta):active { transform: scale(.97); }
 

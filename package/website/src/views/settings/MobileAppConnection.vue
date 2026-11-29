@@ -15,7 +15,7 @@
           :href="androidDownloadUrl"
           target="_blank"
           rel="noopener noreferrer"
-          class="inline-flex rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
+          class="ts-button ts-button-primary"
         >
           下载 Android APK
         </a>
@@ -105,7 +105,7 @@
           <p class="mt-1 max-w-full break-all text-xs text-gray-500 dark:text-gray-400">{{ normalizedAddress }}</p>
           <button
             type="button"
-            class="mt-4 w-full rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
+            class="ts-button ts-button-primary mt-4 w-full"
             @click="copyConnectionLink"
           >
             复制连接链接

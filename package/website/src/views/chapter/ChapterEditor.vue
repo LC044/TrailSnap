@@ -47,7 +47,7 @@
           <div class="sticky bottom-20 z-10 flex flex-wrap justify-end gap-2 border-t border-gray-200 bg-white pb-[max(0.75rem,var(--ts-safe-area-bottom))] pt-5 dark:border-gray-700 dark:bg-gray-800 md:bottom-0">
             <button type="button" class="ts-button ts-button-secondary border border-gray-300 dark:border-gray-600" @click="router.back()">取消</button>
             <button type="submit" class="ts-button ts-button-ghost min-h-11 disabled:opacity-50" :class="chapter?.status === 'candidate' ? 'border border-primary-300 text-primary-600 dark:border-primary-700 dark:text-primary-400' : 'bg-primary-500 text-white'" :disabled="saving || !validRange || !form.title.trim()">{{ saving ? '保存中' : chapter?.status === 'candidate' ? '保存建议' : chapter ? '保存日记' : '创建并翻开日记' }}</button>
-            <button v-if="chapter?.status === 'candidate'" type="button" class="ts-button ts-button-primary bg-primary-500 text-white disabled:opacity-50" :disabled="saving || !validRange || !form.title.trim()" @click="save(true)">确认并保存</button>
+            <button v-if="chapter?.status === 'candidate'" type="button" class="ts-button ts-button-primary" :disabled="saving || !validRange || !form.title.trim()" @click="save(true)">确认并保存</button>
           </div>
         </form>
         <aside class="h-fit rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">

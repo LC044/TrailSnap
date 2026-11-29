@@ -5,7 +5,7 @@
       <div class="auth-content">
         <h1 class="journal-page-title">页面未找到</h1>
         <p class="mt-2 text-sm ts-muted">链接可能已失效，或页面已经移动。</p>
-        <RouterLink to="/" class="missing-home">返回首页 <ArrowUpRight aria-hidden="true" /></RouterLink>
+        <RouterLink to="/" class="ts-button ts-button-primary missing-home">返回首页 <ArrowUpRight aria-hidden="true" /></RouterLink>
       </div>
     </section>
   </main>
@@ -21,6 +21,6 @@ import './login/auth.css'
 .missing-page { overflow: hidden; }
 .missing-image { aspect-ratio: 2; overflow: hidden; }
 .missing-image img { width: 100%; height: 100%; object-fit: cover; }
-.missing-home { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 15px; padding-inline: 16px; border-radius: 999px; color: white; background: var(--ts-journal-action); font-size: 14px; font-weight: 650; }
+.missing-home { margin-top: 15px; }
 .missing-home svg { width: 16px; height: 16px; }
 </style>
