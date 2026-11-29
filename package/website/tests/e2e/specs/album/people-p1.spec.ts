@@ -123,15 +123,16 @@ async function clearPeopleFilter(page: Page): Promise<void> {
  * 打开 PeopleList 卡片右上角的 "..." 上下文菜单。
  *
  * 替代直接 .click() 外层卡片（会被 @click 转发到详情页）。触发器是包含
- * MoreVerticalIcon (svg.lucide-ellipsis-vertical) 的 div，类标识：
- *   p-1 rounded-full hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors cursor-pointer
+ * MoreVerticalIcon (svg.lucide-ellipsis-vertical) 的按钮，类标识：
+ *   p-1 rounded-full hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors
+ * 并带有「{姓名}的更多操作」的 aria-label。
  *
  * 这里直接定位到这个 div，比 svg.parentElement 更稳——避免了 lucide-vue-next
  * 未来版本调整包装层级、或在不同浏览器里 SVG 没有 parentElement 等边界情况。
  */
 async function dispatchContextMenuOnFirstMatch(card: ReturnType<Page['locator']>): Promise<void> {
   const trigger = card
-    .locator('div.cursor-pointer:has(svg.lucide-ellipsis-vertical)')
+    .locator('button[aria-label$="的更多操作"], div.cursor-pointer:has(svg.lucide-ellipsis-vertical)')
     .first()
   // force: true 跳过 actionability 检查（hover 后立即点击，避免 hover 状态消失）
   await trigger.click({ force: true })
