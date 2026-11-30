@@ -2,7 +2,7 @@
   <div class="memory-collection" :class="{ 'memory-collection--review': isReview }">
     <header ref="masthead" class="memory-masthead" tabindex="-1">
       <div v-if="isReview" class="memory-review-heading">
-        <BackButton to="/memories" label="返回记忆" />
+        <BackButton label="返回记忆" @click="returnToMemories" />
         <h1 class="journal-page-title">整理记忆</h1>
       </div>
       <h1 v-else class="journal-page-title">记忆</h1>
@@ -66,6 +66,7 @@
           <MemoryCard
             v-for="memory in store.items"
             :key="memory.id"
+            :data-memory-id="memory.id"
             :memory="memory"
             :selectable="selectMode"
             :selected="selectedIds.includes(memory.id)"
@@ -76,9 +77,9 @@
             @toggle-select="toggleSelect"
           />
         </div>
-        <div v-if="store.total > store.pageSize" class="memory-pagination">
-          <p>{{ (store.page - 1) * store.pageSize + 1 }}–{{ Math.min(store.page * store.pageSize, store.total) }} / {{ store.total }} 段</p>
-          <el-pagination :current-page="store.page" :page-size="store.pageSize" :total="store.total" :pager-count="5" layout="prev, pager, next" @current-change="changePage" />
+        <div v-if="store.hasMore" ref="loadSentinel" class="memory-load-more">
+          <p v-if="store.loadingMore" role="status">正在加载更多记忆…</p>
+          <button v-else-if="store.loadMoreError" type="button" class="ts-button ts-button-secondary" @click="store.loadMore()">重试加载更多</button>
         </div>
       </template>
       <div v-else class="memory-empty">
@@ -106,7 +107,7 @@
 <script setup lang="ts">
 import AdaptiveMenu from '@/components/ui/AdaptiveMenu.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { BookHeart, Bot, ChevronRight, Film, ListChecks, ListFilter, MoreHorizontal, Network, Plus, RefreshCw } from 'lucide-vue-next'
 import BackButton from '@/components/ui/BackButton.vue'
@@ -155,12 +156,77 @@ const emptyDescription = computed(() => store.activeStatus === 'candidate'
   ? '系统会根据照片的时间、地点和人物线索寻找经历，你也可以手动创建。'
   : store.activeStatus === 'confirmed' ? '把一次旅行、一场聚会或普通的一天保存下来。' : '被忽略的候选会保留在这里，随时可以恢复。')
 
+type ListPosition = { path: string; page: number; top: number; anchorId?: string; anchorOffset?: number }
+const loadSentinel = ref<HTMLElement | null>(null)
+let pendingPosition: ListPosition | undefined
+let reviewOrigin: number | undefined
+
+function scrollContainer() {
+  return memoryResults.value?.closest<HTMLElement>('.ts-main-scroll')
+}
+
+function savePosition(path: string) {
+  const historyState = window.history.state
+  if (historyState?.current !== path) return
+  const container = scrollContainer()
+  const viewport = container?.getBoundingClientRect()
+  const viewportTop = viewport?.top ?? 0
+  const anchor = [...(memoryResults.value?.querySelectorAll<HTMLElement>('[data-memory-id]') ?? [])]
+    .find(card => {
+      const rect = card.getBoundingClientRect()
+      return viewport && rect.bottom > viewport.top && rect.top < viewport.bottom
+    })
+  const position: ListPosition = pendingPosition ?? {
+    path,
+    page: store.page,
+    top: container?.scrollTop ?? 0,
+    anchorId: anchor?.dataset.memoryId,
+    anchorOffset: anchor ? anchor.getBoundingClientRect().top - viewportTop : undefined,
+  }
+  window.history.replaceState({ ...historyState, memoryListPosition: position }, '')
+  return historyState.position as number | undefined
+}
+
+onBeforeRouteLeave((_to, from) => {
+  savePosition(from.fullPath)
+})
+
+onBeforeRouteUpdate((to, from) => {
+  if (to.query.status !== from.query.status) {
+    const origin = savePosition(from.fullPath)
+    if (viewStatus.value === 'confirmed' && (to.query.status === 'candidate' || to.query.status === 'ignored')) {
+      reviewOrigin = origin
+    }
+  }
+})
+
+function returnToMemories() {
+  const current = window.history.state?.position
+  if (reviewOrigin !== undefined && typeof current === 'number' && current > reviewOrigin) {
+    router.go(reviewOrigin - current)
+  } else {
+    void router.push('/memories')
+  }
+}
+
 watch(() => route.name === 'MemoryList' ? viewStatus.value : null, async (status, previous) => {
   if (!status) return
+  const historyState = window.history.state
+  if (status === 'confirmed') {
+    reviewOrigin = undefined
+  } else {
+    reviewOrigin = historyState?.memoryReviewOrigin ?? reviewOrigin
+    if (reviewOrigin !== undefined && historyState?.memoryReviewOrigin !== reviewOrigin) {
+      window.history.replaceState({ ...historyState, memoryReviewOrigin: reviewOrigin }, '')
+    }
+  }
   selectedIds.value = []
   selectMode.value = false
-  const loading = requestPage(status, 1)
-  if (previous && (status === 'confirmed' || previous === 'confirmed')) {
+  const saved: ListPosition | undefined = historyState?.memoryListPosition
+  const position = saved?.path === route.fullPath ? saved : undefined
+  pendingPosition = position
+  const loading = requestPage(status, pendingPosition?.page ?? 1)
+  if (!position && previous && (status === 'confirmed' || previous === 'confirmed')) {
     await nextTick()
     masthead.value?.focus({ preventScroll: true })
     masthead.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
@@ -171,17 +237,35 @@ function toggleSelectMode() {
   selectMode.value = !selectMode.value
   selectedIds.value = []
 }
-async function requestPage(status = store.activeStatus, page = store.page) {
-  try { await store.fetchList(status, page) }
+async function requestPage(status = store.activeStatus, page = pendingPosition?.page ?? 1) {
+  const position = pendingPosition
+  try {
+    await store.fetchList(status, page)
+    if (!position || store.loading || store.listError) return
+    await nextTick()
+    if (pendingPosition !== position || route.name !== 'MemoryList' || route.fullPath !== position.path) return
+    const container = scrollContainer()
+    if (container) {
+      const anchor = position.anchorId
+        ? memoryResults.value?.querySelector<HTMLElement>(`[data-memory-id="${CSS.escape(position.anchorId)}"]`)
+        : undefined
+      const top = anchor && position.anchorOffset !== undefined
+        ? container.scrollTop + anchor.getBoundingClientRect().top - container.getBoundingClientRect().top - position.anchorOffset
+        : position.top
+      container.scrollTo({ top, behavior: 'instant' })
+    }
+    pendingPosition = undefined
+  }
   catch { /* The list renders its retry action. */ }
 }
-async function changePage(page: number) {
-  selectedIds.value = []
-  const loading = requestPage(store.activeStatus, page)
-  await nextTick()
-  memoryResults.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
-  await loading
-}
+watch([loadSentinel, () => store.loadingMore || store.refreshing, () => store.loadMoreError], ([target, busy, failed], _, onCleanup) => {
+  if (!target || busy || failed || typeof IntersectionObserver === 'undefined') return
+  const observer = new IntersectionObserver(([entry]) => {
+    if (entry?.isIntersecting && !pendingPosition) void store.loadMore()
+  }, { root: scrollContainer(), rootMargin: '0px 0px 160px' })
+  observer.observe(target)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 function createWithAgent() {
   uiStore.openAgentWithPrompt('我想创建一段相册记忆。请先问我这段经历的大概时间、地点、人物或画面线索，再搜索照片并展示候选。在我明确确认标题、照片和地点后，创建正式记忆。', false)
 }
@@ -272,7 +356,7 @@ onMounted(() => {
 .memory-records--gallery { grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px), 1fr)); gap: 14px; }
 .memory-record-skeleton { min-height: 94px; border-radius: 14px; background: var(--ts-color-surface-muted); }
 .memory-records--gallery .memory-record-skeleton { min-height: 240px; }
-.memory-pagination { display: grid; justify-items: center; gap: 8px; padding-top: 22px; font-size: 12px; color: var(--ts-color-text-secondary); }
+.memory-load-more { display: grid; place-items: center; min-height: 44px; color: var(--ts-color-text-secondary); }
 .memory-empty { display: grid; justify-items: center; gap: 12px; padding: clamp(32px, 5vw, 64px) 16px; border: 1px dashed var(--ts-color-border); border-radius: 14px; text-align: center; }
 .memory-empty > svg { color: var(--ts-journal-focus); width: 29px; height: 29px; }
 .memory-empty h2 { font: 700 21px/1.2 var(--ts-journal-serif); }
