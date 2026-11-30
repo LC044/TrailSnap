@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
+import type { MemoryItem, MemoryListResponse } from '../../../../src/types/memory'
 
 const response = (data: unknown) => ({ code: 0, message: 'success', data })
 
@@ -89,9 +90,14 @@ test.describe('Nightly view coverage — chapter & memory @views-coverage', () =
 
   test('MemoryList appends the next batch and restores the visible card after returning', async ({ page }) => {
     await useFakeSession(page)
-    const items = Array.from({ length: 40 }, (_, index) => ({
+    const items = Array.from({ length: 40 }, (_, index): MemoryItem => ({
       id: `memory-${index + 1}`, title: `测试记忆 ${index + 1}`, status: 'confirmed',
-      start_time: null, end_time: null, story: '', places: [], people: [], evidence: [], photo_ids: [],
+      origin: 'manual', title_source: 'user', story: null, story_source: 'user',
+      story_generation_status: 'idle', story_generation_started_at: null, story_generation_error: null,
+      cover_photo_id: null, start_time: null, end_time: null, time_source: 'confirmed',
+      confidence_level: 'strong', photo_count: 0, places: [], people: [], evidence: [],
+      created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+      confirmed_at: '2026-01-01T00:00:00Z', ignored_at: null, version: 1,
     }))
     await page.route('**/api/memories/counts**', route => route.fulfill({
       json: response({ candidate: 0, confirmed: items.length, ignored: 0 }),
@@ -103,7 +109,8 @@ test.describe('Nightly view coverage — chapter & memory @views-coverage', () =
       const query = new URL(route.request().url()).searchParams
       const skip = Number(query.get('skip'))
       const limit = Number(query.get('limit'))
-      return route.fulfill({ json: response({ total: items.length, items: items.slice(skip, skip + limit) }) })
+      const data: MemoryListResponse = { total: items.length, items: items.slice(skip, skip + limit), skip, limit }
+      return route.fulfill({ json: response(data) })
     })
     await page.route('**/api/memories/memory-24', route => route.fulfill({ status: 404, json: {} }))
     await page.goto('/memories')
