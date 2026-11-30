@@ -28,6 +28,7 @@ from app.db.models.ocr import OCR
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.face import FaceIdentity, Face
 from app.db.models.album import Album
+from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import Photo, FileType
 from app.db.models.tag import PhotoTag
 from app.db.models.scene import Scene
@@ -191,7 +192,7 @@ async def search_by_text(
     try:
         if request.type:
             # Metadata Search
-            query = db.query(Photo).filter(Photo.owner_id == user.id)
+            query = db.query(Photo).filter(Photo.owner_id == user.id, Photo.is_deleted.is_(False), visible_photo())
 
             if request.start_time:
                 query = query.filter(Photo.photo_time >= request.start_time)
@@ -226,7 +227,6 @@ async def search_by_text(
                 query = query.join(Photo.metadata_info).join(Scene).filter(Scene.name.ilike(term))
             
             # Apply limit/skip
-            total = query.count() # Optional: if we needed total count
             photos = query.limit(request.limit).offset(request.skip).all()
             
             # Return with score 1.0 for exact matches
@@ -279,7 +279,7 @@ async def search_by_photo(
     user: User = Depends(get_current_user),
 ):
     photo = db.query(Photo).filter(Photo.id == body.photo_id, Photo.owner_id == user.id,
-                                   Photo.is_deleted == False).first()
+                                   Photo.is_deleted == False, visible_photo()).first()
     if photo is None:
         raise HTTPException(status_code=404, detail="照片不存在")
     if photo.file_type == FileType.video:

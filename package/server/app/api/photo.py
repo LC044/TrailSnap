@@ -712,7 +712,12 @@ def batch_transfer_photos(
                     shutil.copy2(old_path, new_path)
                     
                     # Create new DB record
-                    new_photo_data = {c.name: getattr(photo, c.name) for c in photo.__table__.columns if c.name not in ['id', 'file_path', 'storage_root_id', 'storage_relative_path', 'filename', 'created_at', 'updated_at']}
+                    # 生成列（is_public）由数据库计算，复制时必须排除。
+                    new_photo_data = {
+                        c.name: getattr(photo, c.name)
+                        for c in photo.__table__.columns
+                        if c.name not in ['id', 'file_path', 'storage_root_id', 'storage_relative_path', 'filename', 'created_at', 'updated_at'] and c.computed is None
+                    }
                     new_photo = Photo(
                         id=uuid.uuid4(),
                         file_path=new_path,
@@ -784,7 +789,7 @@ def get_photo_tags(photo_id: UUID, db: Session = Depends(get_db), current_user: 
 
 @router.post("/{photo_id}/tags", response_model=tag_schemas.PhotoTagResponse)
 def add_photo_tag(photo_id: UUID, tag_data: tag_schemas.PhotoTagAdd, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    photo = app.crud.photo.get_photo(db, photo_id)
+    photo = app.crud.photo.get_photo(db, photo_id, visible_only=True)
     if not photo:
         raise HTTPException(status_code=404, detail="Photo not found")
     if photo.owner_id != current_user.id:
@@ -795,7 +800,7 @@ def add_photo_tag(photo_id: UUID, tag_data: tag_schemas.PhotoTagAdd, db: Session
 
 @router.delete("/{photo_id}/tags/{tag_id}", response_model=BaseResponse[dict])
 def delete_photo_tag(photo_id: UUID, tag_id: UUID, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    photo = app.crud.photo.get_photo(db, photo_id)
+    photo = app.crud.photo.get_photo(db, photo_id, visible_only=True)
     if not photo:
         raise HTTPException(status_code=404, detail="Photo not found")
     if photo.owner_id != current_user.id:

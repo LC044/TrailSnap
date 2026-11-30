@@ -133,7 +133,7 @@ def _category_photo_counts(db: Session, owner_id: UUID, tag_ids: list[UUID]) -> 
         statement = text("""
             SELECT ptr.tag_id, COUNT(*) AS photo_count
             FROM photo_tag_relations ptr
-            CROSS JOIN photos p ON p.id = ptr.photo_id
+            CROSS JOIN photos p ON p.id = ptr.photo_id AND p.is_public = true
             WHERE ptr.tag_id IN :tag_ids
               AND ptr.is_deleted = false
               AND p.owner_id = :owner_id

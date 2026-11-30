@@ -12,6 +12,7 @@ from langchain_core.tools import tool
 from sqlalchemy import and_, or_, func
 from sqlalchemy.orm import Session
 
+from app.crud.photo_visibility import visible_photo
 from app.db.models.ai_artifact import AIArtifact
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.image_vector import ImageVector
@@ -27,7 +28,7 @@ def search_photo_ids(db: Session, user_id: str, *, start_date=None, end_date=Non
                      description=None, ocr_text=None, tags=None, min_people=None, max_people=None, threshold=0.2) -> list[str]:
     owner = UUID(str(user_id))
     query = db.query(Photo.id, Photo.photo_time).filter(
-        Photo.owner_id == owner, Photo.is_deleted.is_(False))
+        Photo.owner_id == owner, Photo.is_deleted.is_(False), visible_photo())
     start = datetime.strptime(start_date, "%Y-%m-%d") if start_date else None
     end = datetime.strptime(end_date, "%Y-%m-%d") + timedelta(days=1) if end_date else None
     if start and end and start >= end:
@@ -118,7 +119,7 @@ def search_result_page(db: Session, user_id: str, result_id: str, offset: int, l
     alive = set()
     for index in range(0, len(snapshot), 500):
         alive.update(str(value[0]) for value in db.query(Photo.id).filter(
-            Photo.owner_id == UUID(str(user_id)), Photo.is_deleted.is_(False),
+            Photo.owner_id == UUID(str(user_id)), Photo.is_deleted.is_(False), visible_photo(),
             Photo.id.in_([UUID(value) for value in snapshot[index:index + 500]])).all())
     # Cursor is a position in the original snapshot. Deletion before a later
     # page must not shift its offset and skip an unseen photo.

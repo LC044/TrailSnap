@@ -78,7 +78,7 @@ def test_read_albums_returns_list_from_crud():
     db = MagicMock()
     albums = [_album(owner_id=user.id), _album(owner_id=user.id)]
 
-    with patch.object(album_api.crud, "get_albums", return_value=albums) as crud_call:
+    with patch.object(album_api.crud, "get_albums", return_value=albums) as crud_call, patch.object(album_api, "_visible_albums", return_value=albums):
         response = album_api.read_albums(skip=0, limit=50, db=db, current_user=user)
 
     crud_call.assert_called_once_with(db, skip=0, limit=50, user_id=user.id)
@@ -124,41 +124,32 @@ def test_read_album_returns_404_when_missing():
     assert response.data is None
 
 
-def test_read_album_assigns_earliest_photo_as_cover_when_unset():
-    user = _user()
-    db = MagicMock()
-    album = _album(owner_id=user.id, cover_id=None)
-    earlier = SimpleNamespace(id=uuid4(), photo_time=None, upload_time="2025-01-01")
-    later = SimpleNamespace(id=uuid4(), photo_time=None, upload_time="2026-01-01")
+def test_read_album_filters_cover_and_count(face_sqlite_session):
+    from app.db.models.album import AlbumPhoto
 
-    with patch.object(album_api.crud, "get_album", return_value=album):
-        with patch.object(
-            album_api.app.crud.photo,
-            "get_photos",
-            return_value=[later, earlier],
-        ):
-            response = album_api.read_album(album_id=album.id, db=db, current_user=user)
+    db = face_sqlite_session
+    user = User(username="owner", hashed_password="unused")
+    db.add(user)
+    db.flush()
+    photo = Photo(owner_id=user.id, file_path="cover.jpg", file_type=FileType.image, size=1)
+    db.add(photo)
+    db.flush()
+    album = Album(name="Vacation", owner_id=user.id, cover_id=photo.id, num_photos=1)
+    db.add(album)
+    db.flush()
+    db.add(AlbumPhoto(album_id=album.id, photo_id=photo.id))
+    db.commit()
 
-    assert response.code == 0
-    assert album.cover_id == earlier.id
-    assert album.cover == earlier
-    db.add.assert_called_once_with(album)
-    db.commit.assert_called_once()
+    result = album_api.read_album(album.id, db, user).data
+    assert result.cover.id == photo.id
+    assert result.num_photos == 1
 
-
-def test_read_album_skips_cover_assignment_when_already_set():
-    user = _user()
-    db = MagicMock()
-    cover_id = uuid4()
-    album = _album(owner_id=user.id, cover_id=cover_id)
-
-    with patch.object(album_api.crud, "get_album", return_value=album):
-        with patch.object(album_api.app.crud.photo, "get_photos") as get_photos:
-            response = album_api.read_album(album_id=album.id, db=db, current_user=user)
-
-    get_photos.assert_not_called()
-    assert response.code == 0
-    assert album.cover_id == cover_id
+    photo.is_hidden = True
+    db.commit()
+    result = album_api.read_album(album.id, db, user).data
+    assert result.cover is None
+    assert result.num_photos == 0
+    assert album.cover_id == photo.id
 
 
 # ----------------------------- DELETE /albums/{id} --------------------

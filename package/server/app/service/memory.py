@@ -10,9 +10,10 @@ from typing import Iterable
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app.crud.photo_visibility import visible_photo
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.image_description import ImageDescription
 from app.db.models.memory import (
@@ -175,6 +176,30 @@ def serialize(db: Session, memory: Memory, *, detail: bool = False,
     return data
 
 
+def _visible_memory():
+    # Use Core tables so public ORM criteria cannot remove the evidence we check.
+    photos = Photo.__table__
+    links = MemoryPhoto.__table__
+    private_evidence = (
+        select(links.c.id).join(photos, photos.c.id == links.c.photo_id)
+        .where(links.c.memory_id == Memory.id, ~visible_photo(photos.c))
+        .correlate(Memory)
+        .exists()
+    )
+    private_cover = (
+        select(photos.c.id).where(photos.c.id == Memory.cover_photo_id, ~visible_photo(photos.c))
+        .correlate(Memory).exists()
+    )
+    people = MemoryPerson.__table__
+    identities = FaceIdentity.__table__
+    private_person = (
+        select(people.c.id).join(identities, identities.c.id == people.c.face_identity_id)
+        .where(people.c.memory_id == Memory.id, identities.c.is_hidden.is_(True))
+        .correlate(Memory).exists()
+    )
+    return ~private_evidence & ~private_cover & ~private_person
+
+
 def list_owned(
     db: Session,
     owner_id: UUID | str,
@@ -182,7 +207,7 @@ def list_owned(
     skip: int = 0,
     limit: int = 20,
 ) -> tuple[list[Memory], int]:
-    query = db.query(Memory).filter(Memory.owner_id == owner_id, Memory.status == status)
+    query = db.query(Memory).filter(Memory.owner_id == owner_id, Memory.status == status, _visible_memory())
     total = query.with_entities(func.count(Memory.id)).scalar()
     rows = (
         query.options(
@@ -200,7 +225,7 @@ def count_owned(db: Session, owner_id: UUID | str) -> dict[str, int]:
     counts = {status.value: 0 for status in statuses}
     counts.update({status.value: total for status, total in db.query(
         Memory.status, func.count(Memory.id)
-    ).filter(Memory.owner_id == owner_id, Memory.status.in_(statuses)).group_by(Memory.status).all()})
+    ).filter(Memory.owner_id == owner_id, Memory.status.in_(statuses), _visible_memory()).group_by(Memory.status).all()})
     return counts
 
 
@@ -237,7 +262,7 @@ def get_detail(db: Session, memory_id: UUID | str, owner_id: UUID | str) -> Memo
             joinedload(Memory.people).joinedload(MemoryPerson.identity),
             joinedload(Memory.places), joinedload(Memory.tickets), joinedload(Memory.evidence),
         )
-        .filter(Memory.id == memory_id, Memory.owner_id == owner_id, Memory.status != MemoryStatus.DELETED)
+        .filter(Memory.id == memory_id, Memory.owner_id == owner_id, Memory.status != MemoryStatus.DELETED, _visible_memory())
         .first()
     )
     if not row:

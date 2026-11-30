@@ -4,6 +4,7 @@ Targets app/api/media.py endpoints not exercised by the older
 test_nightly_media_toolbox_storage_gaps_20260811.py round.
 """
 from io import BytesIO
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -109,7 +110,8 @@ async def test_get_thumbnail_base64_returns_encoded_payload(tmp_path):
         result = await media_api.get_thumbnail(
             photo_id=photo.id, size="small", format="base64", db=db
         )
-    assert result == {"base64": "V0VCUEJJTg=="}
+    assert json.loads(result.body) == {"base64": "V0VCUEJJTg=="}
+    assert result.headers["cache-control"] == "private, no-store"
 
 
 @pytest.mark.asyncio

@@ -17,7 +17,7 @@ from pathlib import Path
 
 
 # Keep this fast startup check in sync with the SQLite Alembic head.
-DESKTOP_SCHEMA_REVISION = "gallery_delete_sqlite_0029"
+DESKTOP_SCHEMA_REVISION = "vault_password_sqlite_0031"
 
 # The desktop UI talks to the sidecar exactly like the production web UI talks
 # to nginx: all API calls start with /api. The bundled server has no reverse

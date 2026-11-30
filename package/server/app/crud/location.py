@@ -3,6 +3,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, desc, extract, case, or_, select
 from math import asin, ceil, cos, radians, sin, sqrt
 from datetime import date
+from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import FileType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.image_vector import ImageVector
@@ -50,7 +51,7 @@ def _nearby_time_compare_rows(
         PhotoMetadata, Photo.id == PhotoMetadata.photo_id
     ).filter(
         Photo.owner_id == owner_id,
-        Photo.is_deleted == False,
+        Photo.is_deleted == False, visible_photo(),
         Photo.photo_time.isnot(None),
         Photo.file_type != FileType.video,
         PhotoMetadata.latitude.between(center_lat - lat_delta, center_lat + lat_delta),
@@ -254,7 +255,7 @@ def get_time_compare_summary(
         ).filter(
             Photo.id == photo_id,
             Photo.owner_id == owner_id,
-            Photo.is_deleted == False,
+            Photo.is_deleted == False, visible_photo(),
         ).first()
         if not source_row:
             return None
@@ -277,7 +278,7 @@ def get_time_compare_summary(
             PhotoMetadata, Photo.id == PhotoMetadata.photo_id
         ).filter(
             Photo.owner_id == owner_id,
-            Photo.is_deleted == False,
+            Photo.is_deleted == False, visible_photo(),
             Photo.photo_time.isnot(None),
             Photo.file_type != FileType.video,
             PhotoMetadata.scene_id == scene.id,
@@ -386,7 +387,7 @@ def get_time_compare_photos(
         ).filter(
             Photo.id == reference_photo_id,
             Photo.owner_id == owner_id,
-            Photo.is_deleted == False,
+            Photo.is_deleted == False, visible_photo(),
         ).first()
 
     if scene_id:
@@ -397,7 +398,7 @@ def get_time_compare_photos(
             PhotoMetadata, Photo.id == PhotoMetadata.photo_id
         ).filter(
             Photo.owner_id == owner_id,
-            Photo.is_deleted == False,
+            Photo.is_deleted == False, visible_photo(),
             Photo.photo_time.isnot(None),
             Photo.file_type != FileType.video,
             PhotoMetadata.scene_id == scene.id,
@@ -416,7 +417,7 @@ def get_time_compare_photos(
     ).filter(
         Photo.id == photo_id,
         Photo.owner_id == owner_id,
-        Photo.is_deleted == False,
+        Photo.is_deleted == False, visible_photo(),
     ).first()
     if not source:
         return None
@@ -449,7 +450,7 @@ def get_location_years(db: Session, owner_id: UUID):
         .join(metadata, Photo.id == metadata.photo_id)\
         .filter(
             Photo.photo_time.isnot(None),
-            Photo.is_deleted == False,
+            Photo.is_deleted == False, visible_photo(),
             Photo.owner_id == owner_id,
             has_location,
         )\
@@ -477,7 +478,7 @@ def get_locations(db: Session, owner_id: UUID, level: str = 'city', skip: int = 
     # materialized narrowly on SQLite; materializing both sides can disable its
     # automatic join index and turn this into a quadratic nested scan.
     visible_query = select(Photo.id, Photo.photo_time).where(
-        Photo.owner_id == owner_id, Photo.is_deleted == False,
+        Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo(),
     )
     if start_date:
         visible_query = visible_query.where(Photo.photo_time >= start_date)
@@ -583,7 +584,7 @@ def get_locations(db: Session, owner_id: UUID, level: str = 'city', skip: int = 
 def get_location_photos(db: Session, owner_id: UUID, name: str, level: str = 'city', skip: int = 0, limit: int = 50, start_date: str = None, end_date: str = None, scene_id: UUID = None, place_key: str = None, person_id: UUID = None):
     # 使用 join 配合 contains_eager 替代 joinedload，避免产生重复的 JOIN 查询，提升性能
     query = db.query(Photo).join(PhotoMetadata, Photo.id == PhotoMetadata.photo_id)
-    query = query.filter(Photo.owner_id == owner_id, Photo.is_deleted == False)
+    query = query.filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
     if person_id is not None:
         from app.crud.location_stats import person_photo_condition
         query = query.filter(person_photo_condition(db, owner_id, person_id))
@@ -633,7 +634,7 @@ def get_map_markers(db: Session, owner_id: UUID, start_date: str = None, end_dat
     ).join(metadata, Photo.id == metadata.photo_id)\
      .filter(metadata.latitude.isnot(None))\
      .filter(metadata.longitude.isnot(None))\
-     .filter(Photo.owner_id == owner_id, Photo.is_deleted == False)
+     .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
      
     if start_date:
         query = query.filter(Photo.photo_time >= start_date)
@@ -706,7 +707,7 @@ def get_timeline_nodes(db: Session, owner_id: UUID, level: str = 'city', skip: i
         func.max(Photo.photo_time).label('end_time')
     ).join(metadata, Photo.id == metadata.photo_id) \
      .outerjoin(Scene, metadata.scene_id == Scene.id) \
-     .filter(Photo.owner_id == owner_id, Photo.is_deleted == False) \
+     .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
      .filter(metadata.latitude.isnot(None)) \
      .filter(metadata.longitude.isnot(None)) \
      .filter(Photo.photo_time.isnot(None))
@@ -822,7 +823,7 @@ def get_trajectory_points(
         Scene, metadata.scene_id == Scene.id
     ).filter(
         Photo.owner_id == owner_id,
-        Photo.is_deleted == False,
+        Photo.is_deleted == False, visible_photo(),
         Photo.photo_time.isnot(None),
         metadata.latitude.isnot(None),
         metadata.longitude.isnot(None),
@@ -900,7 +901,7 @@ def get_location_distribution(db: Session, owner_id: UUID, level: str = 'city', 
     query = db.query(
         group_col.label('name'),
         func.count(Photo.id).label('count')
-    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False).join(
+    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()).join(
         metadata, Photo.id == metadata.photo_id
     )
 
@@ -924,7 +925,7 @@ def get_location_distribution(db: Session, owner_id: UUID, level: str = 'city', 
 def get_location_statistics(db: Session, owner_id: UUID):
     metadata = location_summary(db)
     # Filter photos by owner_id first
-    subq = db.query(Photo.id).filter(Photo.owner_id == owner_id, Photo.is_deleted == False).subquery()
+    subq = db.query(Photo.id).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()).subquery()
     
     # Query stats using the subquery
     result = db.query(
@@ -951,7 +952,7 @@ def search_locations(db: Session, owner_id: UUID, query: str, limit: int = 20):
     # 1. Search Provinces
     provinces = db.query(PhotoMetadata.province)\
         .join(Photo, Photo.id == PhotoMetadata.photo_id)\
-        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False)\
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())\
         .filter(PhotoMetadata.province.ilike(search))\
         .filter(PhotoMetadata.province.isnot(None), PhotoMetadata.province != '')\
         .distinct()\
@@ -1001,7 +1002,7 @@ def search_locations(db: Session, owner_id: UUID, query: str, limit: int = 20):
     # Match on Province OR City OR District
     districts = db.query(PhotoMetadata.province, PhotoMetadata.city, PhotoMetadata.district)\
         .join(Photo, Photo.id == PhotoMetadata.photo_id)\
-        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False)\
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())\
         .filter(
             (PhotoMetadata.province.ilike(search)) |
             (PhotoMetadata.city.ilike(search)) |

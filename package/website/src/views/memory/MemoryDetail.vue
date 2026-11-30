@@ -30,7 +30,7 @@
             <ul><li v-for="place in memory.places" :key="place.id">{{ place.name }}</li></ul>
           </div>
           <div class="memory-spread-heading-actions">
-            <button v-if="photoGroups.length" type="button" class="memory-tool memory-tool--primary" @click="jumpToTimeline"><Images />浏览 {{ memory.photo_count }} 张照片 <ArrowDown /></button>
+            <button v-if="photoGroups.length" type="button" class="ts-button ts-button-primary" @click="jumpToTimeline"><Images />浏览 {{ memory.photo_count }} 张照片 <ArrowDown /></button>
           </div>
         </div>
         <div class="memory-spread-image">
@@ -43,7 +43,7 @@
         <span><strong>待确认</strong>{{ memory.confidence_level === 'strong' ? '已有线索支持这段记忆' : '确认前可以先调整照片、标题和地点' }}</span>
         <div class="flex shrink-0 gap-2">
           <button type="button" class="memory-tool" @click="ignoreMemory">忽略</button>
-          <button type="button" class="memory-tool memory-tool--primary" @click="confirmMemory"><Check />确认记忆</button>
+          <button type="button" class="ts-button ts-button-primary" @click="confirmMemory"><Check />确认记忆</button>
         </div>
       </section>
 
@@ -381,9 +381,7 @@ onUnmounted(() => { disposed = true; if (storyPollTimer) clearTimeout(storyPollT
 .memory-tool { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--ts-color-border); border-radius: 999px; background: var(--ts-color-surface); color: var(--ts-color-text); white-space: nowrap; font-size: 13px; font-weight: 600; transition: background-color 180ms ease; }
 .memory-tool:hover, .memory-tool[aria-pressed='true'] { background: var(--ts-color-surface-muted); }
 .memory-tool:disabled { cursor: wait; opacity: .6; }
-.memory-tool--primary { background: var(--ts-journal-action); color: white; border-color: transparent; }
-.memory-tool--primary:hover { background: var(--ts-journal-action-hover); }
-.memory-tool svg { width: 16px; height: 16px; flex-shrink: 0; }
+.memory-tool svg, .ts-button-primary svg { width: 16px; height: 16px; flex-shrink: 0; }
 .memory-tool:focus-visible, .memory-story-write:focus-visible, .memory-day-nav button:focus-visible { outline: 2px solid var(--ts-journal-focus); outline-offset: 2px; }
 .memory-spread-cover, .memory-spread-skeleton { min-height: clamp(270px, 30vw, 440px); border-radius: 24px; }
 .memory-spread-skeleton { background: var(--ts-color-surface-muted); }

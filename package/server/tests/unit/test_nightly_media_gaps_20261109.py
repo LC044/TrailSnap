@@ -49,7 +49,14 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def test_get_static_thumbnail_rejects_path_outside_user_root(tmp_path):
+@pytest.fixture
+def visible_thumbnail():
+    with patch.object(media, "engine") as engine:
+        engine.connect.return_value.__enter__.return_value.scalar.return_value = uuid4()
+        yield
+
+
+def test_get_static_thumbnail_rejects_path_outside_user_root(tmp_path, visible_thumbnail):
     owner_id = uuid4()
     user_root = tmp_path / "user"
     user_root.mkdir()
@@ -59,13 +66,13 @@ def test_get_static_thumbnail_rejects_path_outside_user_root(tmp_path):
          patch.object(media.user_storage, "get_user_root", return_value=str(user_root)), \
          patch.object(media, "_get_thumbnail_path", return_value=str(outside)):
         with pytest.raises(HTTPException) as excinfo:
-            _run(media.get_static_thumbnail(owner_id, uuid4(), size="small"))
+            media.get_static_thumbnail(owner_id, uuid4(), size="small")
 
     assert excinfo.value.status_code == 404
     assert excinfo.value.detail == "Thumbnail not found"
 
 
-def test_get_static_thumbnail_handles_commonpath_value_error(tmp_path):
+def test_get_static_thumbnail_handles_commonpath_value_error(tmp_path, visible_thumbnail):
     owner_id = uuid4()
     user_root = tmp_path / "user"
     user_root.mkdir()
@@ -75,7 +82,7 @@ def test_get_static_thumbnail_handles_commonpath_value_error(tmp_path):
          patch.object(media, "_get_thumbnail_path", return_value=str(user_root / "thumb.webp")), \
          patch.object(media.os.path, "commonpath", side_effect=ValueError("different drives")):
         with pytest.raises(HTTPException) as excinfo:
-            _run(media.get_static_thumbnail(owner_id, uuid4(), size="small"))
+            media.get_static_thumbnail(owner_id, uuid4(), size="small")
 
     assert excinfo.value.status_code == 404
     assert excinfo.value.detail == "Thumbnail not found"

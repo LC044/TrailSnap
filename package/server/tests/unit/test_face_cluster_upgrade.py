@@ -100,16 +100,26 @@ def test_upgrade_initialization_tasks_are_durable_and_not_duplicated(legacy_data
     owners = [uuid4() for _ in range(6)]
     photos = [uuid4() for _ in range(6)]
     pending_id, processing_id = uuid4(), uuid4()
+    dialect = engine.dialect.name
+
+    def portable(value):
+        return str(value) if dialect == "sqlite" else value
+
     with engine.begin() as connection:
         connection.execute(insert(User.__table__), [
             {"id": owner, "username": f"owner-{i}", "hashed_password": "unused"}
             for i, owner in enumerate(owners)
         ])
-        connection.execute(insert(Photo.__table__), [
-            {"id": photo, "owner_id": owner, "filename": f"{i}.jpg", "file_path": f"/{i}.jpg",
-             "file_type": FileType.image, "is_deleted": i == 5}
-            for i, (owner, photo) in enumerate(zip(owners, photos))
-        ])
+        # Legacy schema predates the privacy columns, so seed photos with raw SQL
+        # instead of the current ORM table definition.
+        connection.execute(
+            text("INSERT INTO photos(id,owner_id,filename,file_path,file_type,is_deleted) VALUES (:id,:owner,:filename,:path,'image',:is_deleted)"),
+            [
+                {"id": portable(photo), "owner": portable(owner), "filename": f"{i}.jpg",
+                 "path": f"/{i}.jpg", "is_deleted": i == 5}
+                for i, (owner, photo) in enumerate(zip(owners, photos))
+            ],
+        )
         connection.execute(insert(Face.__table__), [
             {"photo_id": photo, "is_deleted": i == 4}
             for i, photo in enumerate(photos) if i != 3

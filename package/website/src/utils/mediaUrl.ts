@@ -17,9 +17,8 @@ function currentUserId(): string | null {
 /**
  * Build the canonical thumbnail URL.
  *
- * Owner-qualified URLs let FastAPI derive the on-disk thumbnail path without
- * querying the photos table. The legacy fallback keeps login/bootstrap and
- * older mocked responses working before user information is available.
+ * Owner-qualified URLs identify the library before media access is checked.
+ * The version bypasses thumbnails cached before privacy checks were deployed.
  */
 export function thumbnailUrl(
   photoId: string,
@@ -37,7 +36,7 @@ export function thumbnailPath(
   const route = ownerId
     ? `/api/medias/${ownerId}/${photoId}/thumbnail`
     : `/api/medias/${photoId}/thumbnail`
-  const query = size === 'small' ? '' : `?size=${size}`
+  const query = size === 'small' ? '?v=privacy' : `?v=privacy&size=${size}`
   return `${route}${query}`
 }
 

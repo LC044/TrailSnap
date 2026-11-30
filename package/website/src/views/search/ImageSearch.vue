@@ -10,7 +10,7 @@
       <div v-if="!previewUrl" class="image-search-mark" aria-hidden="true"><ScanSearch /></div>
       <p class="ts-muted text-sm">拖放图片、上传文件或从图库选择，查找相似画面。</p>
       <div class="flex flex-wrap gap-3">
-        <button class="ts-button image-search-upload" :disabled="loading" @click="fileInput?.click()"><Upload class="h-4 w-4" />上传图片</button>
+        <button class="ts-button ts-button-primary" :disabled="loading" @click="fileInput?.click()"><Upload class="h-4 w-4" />上传图片</button>
         <button class="ts-button ts-button-secondary" :disabled="loading" @click="showPicker = true"><Images class="h-4 w-4" />从图库选择</button>
         <input ref="fileInput" class="hidden" type="file" accept="image/*" aria-label="上传搜索图片" @change="selectFile" />
       </div>
@@ -205,7 +205,5 @@ onBeforeUnmount(() => {
 .image-search-source { display: grid; gap: 13px; justify-items: center; margin: 12px 0 22px; padding: clamp(24px, 5vw, 66px) 15px; border: 1px dashed var(--ts-color-border); border-radius: 21px; background: var(--ts-journal-rail); text-align: center; }
 .image-search-mark { display: grid; width: 58px; height: 58px; place-items: center; border-radius: 17px; background: var(--ts-journal-active); color: var(--ts-journal-accent-text); }
 .image-search-mark svg { width: 28px; height: 28px; }
-.image-search-upload { background: var(--ts-journal-action); color: white; }
-.image-search-upload:hover { background: var(--ts-journal-action-hover); }
 .image-search-source .flex { justify-content: center; }
 </style>

@@ -88,8 +88,8 @@ def test_get_similar_groups_groups_identical_embeddings():
     # Score desc, then time desc: p2 (score=10) before p1 (score=5)
     assert group[0]["id"] == str(p2)
     assert group[1]["id"] == str(p1)
-    # Helper URLs include the photo id
-    assert group[0]["thumbnail_path"] == f"/api/medias/{user_id}/{p2}/thumbnail"
+    # Helper URLs include the photo id and the privacy cache buster
+    assert group[0]["thumbnail_path"] == f"/api/medias/{user_id}/{p2}/thumbnail?v=privacy"
     assert group[0]["src"] == f"/api/medias/{p2}/preview"
 
 

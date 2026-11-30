@@ -5,6 +5,7 @@ from sqlalchemy import func, extract, desc
 from datetime import datetime, date, timedelta
 import colorsys
 
+from app.crud.photo_visibility import visible_photo
 from app.crud.face import get_identities_with_details
 from app.db.models.photo import Photo, FileType, ImageType
 from app.db.models.face import Face, FaceIdentity
@@ -149,7 +150,7 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
     ).join(PhotoTagRelation, PhotoTagRelation.tag_id == PhotoTag.id).join(
         Photo, Photo.id == PhotoTagRelation.photo_id
     ).filter(
-        Photo.owner_id == owner_id, Photo.is_deleted.is_(False),
+        Photo.owner_id == owner_id, Photo.is_deleted.is_(False), visible_photo(),
         PhotoTagRelation.is_deleted.is_(False), PhotoTag.is_deleted.is_(False),
         PhotoTag.tag_name.in_(['风景', '美食']),
     ).group_by(PhotoTag.tag_name).all()
@@ -321,7 +322,7 @@ def get_emotion_calendar_stats(db: Session, owner_id: UUID, year: int | None = N
     date_counts = db.query(
         date_expr.label('photo_date'),
         func.count(Photo.id).label('count'),
-    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, Photo.photo_time != None, *time_filter) \
+    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo(), Photo.photo_time != None, *time_filter) \
         .group_by(date_expr).order_by(date_expr).all()
 
     # 2. Photo IDs per date
@@ -330,7 +331,7 @@ def get_emotion_calendar_stats(db: Session, owner_id: UUID, year: int | None = N
         Photo.id.label('photo_id'),
         Photo.photo_time.label('shot_time'),
         Photo.image_type.label('image_type'),
-    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, Photo.photo_time != None, *time_filter).all()
+    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo(), Photo.photo_time != None, *time_filter).all()
 
     photo_by_date: dict = {}
     photo_meta: dict = {}
@@ -416,7 +417,7 @@ def get_emotion_calendar_stats(db: Session, owner_id: UUID, year: int | None = N
     # Available years
     years_query = db.query(
         func.extract('year', Photo.photo_time).label('year')
-    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, Photo.photo_time != None) \
+    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo(), Photo.photo_time != None) \
         .group_by(func.extract('year', Photo.photo_time)) \
         .order_by(desc('year')).all()
 

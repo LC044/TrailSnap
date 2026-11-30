@@ -3,8 +3,8 @@
 .df-button, .df-primary { display: inline-flex; align-items: center; justify-content: center; gap: var(--ts-space-2); min-height: var(--ts-control-md); border: 1px solid transparent; border-radius: var(--ts-radius-control); padding: 8px 16px; font-size: 14px; font-weight: 600; line-height: 1.4; transition: background-color var(--ts-motion-fast) ease, transform var(--ts-motion-fast) var(--ts-ease); }
 .df-button { border-color: var(--ts-color-border); background: var(--ts-color-surface); color: var(--ts-color-text); }
 .df-button:hover { background: var(--ts-color-surface-muted); }
-.df-primary { background: var(--ts-journal-action); color: white; border-radius: 999px; }
-.df-primary:hover { filter: brightness(.94); }
+.df-primary { background: var(--ts-primary-action); color: white; font-weight: 500; }
+.df-primary:is(:hover, :active):enabled { background: var(--ts-primary-action-hover); }
 .df-button:active, .df-primary:active { transform: scale(.97); }
 .df-button:disabled, .df-primary:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .df-button:focus-visible, .df-primary:focus-visible, .df-input:focus-visible { outline: 2px solid var(--theme-primary); outline-offset: 3px; }

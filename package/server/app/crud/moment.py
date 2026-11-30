@@ -2,14 +2,34 @@ from datetime import date
 from typing import List, Optional, Tuple
 from uuid import UUID
 
-from sqlalchemy import case, func
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.crud.photo_visibility import visible_photo
 from app.db.models.moment_day_caption import MomentDayCaption
 from app.db.models.photo import Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.scene import Scene
 from app.db.sql import as_date, date_only
+
+
+def _visible_caption(db: Session):
+    photos = Photo.__table__.c
+    photo_day = date_only(db, photos.photo_time)
+    day = MomentDayCaption.day
+    if db.get_bind().dialect.name == "sqlite":
+        first_day, last_day = func.date(day, "-1 day"), func.date(day, "+1 day")
+    else:
+        first_day, last_day = day - 1, day + 1
+    # Cached text has no per-photo provenance. Check adjacent UTC days to
+    # account for the timezone used by the original generation request.
+    restricted = (
+        select(photos.id).where(
+            photos.owner_id == MomentDayCaption.user_id, photos.is_deleted.is_(False),
+            ~visible_photo(photos), photo_day >= first_day, photo_day <= last_day,
+        ).correlate(MomentDayCaption).exists()
+    )
+    return or_(MomentDayCaption.source == "manual", ~restricted)
 
 
 def list_captions(
@@ -26,6 +46,7 @@ def list_captions(
         MomentDayCaption.scope_type == scope_type,
         MomentDayCaption.day >= start,
         MomentDayCaption.day <= end,
+        _visible_caption(db),
     )
     if scope_id is None:
         q = q.filter(MomentDayCaption.scope_id.is_(None))
@@ -40,6 +61,8 @@ def get_caption(
     scope_type: str,
     scope_id: Optional[str],
     day: date,
+    *,
+    visible_only: bool = True,
 ) -> Optional[MomentDayCaption]:
     q = db.query(MomentDayCaption).filter(
         MomentDayCaption.user_id == user_id,
@@ -50,6 +73,8 @@ def get_caption(
         q = q.filter(MomentDayCaption.scope_id.is_(None))
     else:
         q = q.filter(MomentDayCaption.scope_id == scope_id)
+    if visible_only:
+        q = q.filter(_visible_caption(db))
     return q.one_or_none()
 
 
@@ -64,7 +89,7 @@ def upsert_caption(
     model_name: Optional[str] = None,
     photo_count: int = 0,
 ) -> MomentDayCaption:
-    obj = get_caption(db, user_id, scope_type, scope_id, day)
+    obj = get_caption(db, user_id, scope_type, scope_id, day, visible_only=False)
     if obj is None:
         obj = MomentDayCaption(
             user_id=user_id,
@@ -96,7 +121,7 @@ def delete_caption(
     scope_id: Optional[str],
     day: date,
 ) -> bool:
-    obj = get_caption(db, user_id, scope_type, scope_id, day)
+    obj = get_caption(db, user_id, scope_type, scope_id, day, visible_only=False)
     if obj is None:
         return False
     db.delete(obj)

@@ -1,4 +1,5 @@
 from sqlalchemy.orm import Session
+from app.crud.photo_visibility import visible_photo
 from app.db.models.image_vector import ImageVector
 from app.db.models.photo import Photo
 from typing import List, Optional, Any
@@ -38,7 +39,7 @@ def search_similar_vectors(db: Session, embedding: List[float], limit: int = 10,
         if user_id:
             query = query.join(Photo, ImageVector.photo_id == Photo.id).filter(
                 Photo.owner_id == user_id,
-                Photo.is_deleted == False,
+                Photo.is_deleted == False, visible_photo(),
             )
         target = np.asarray(embedding, dtype=float)
         target_norm = np.linalg.norm(target)
@@ -58,7 +59,7 @@ def search_similar_vectors(db: Session, embedding: List[float], limit: int = 10,
     query = db.query(ImageVector, distance)
 
     if user_id:
-        query = query.join(Photo, ImageVector.photo_id == Photo.id).filter(Photo.owner_id == user_id, Photo.is_deleted == False)
+        query = query.join(Photo, ImageVector.photo_id == Photo.id).filter(Photo.owner_id == user_id, Photo.is_deleted == False, visible_photo())
 
     query = query.order_by(distance).offset(offset).limit(limit)
     

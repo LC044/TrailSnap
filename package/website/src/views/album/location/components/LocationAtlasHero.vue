@@ -192,6 +192,12 @@ function resetPointer() {
 async function loadThumbs() {
   const request = ++thumbRequest
   thumbs.value = []
+  // Switching level re-keys the hero before the new collection arrives, so the
+  // component can mount once with the previous level's leading place while
+  // `level` already points at the new one. Asking for that combination would
+  // send a stray request (a city name queried as a district); wait for the
+  // matching collection instead.
+  if (props.location.level && props.location.level !== props.level) return
   const cover = props.location.cover
   if (!cover?.width || !cover?.height) return
   try {

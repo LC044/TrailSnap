@@ -25,6 +25,7 @@ from app.db.models.memory import (
     MemoryPlace,
     MemoryStatus,
 )
+from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.scene import Scene
@@ -147,7 +148,7 @@ def region_conditions(key: str):
 class Relations:
     def __init__(self, db: Session, owner_id: UUID):
         self.db, self.owner = db, owner_id
-        self.photo_scope = and_(Photo.owner_id == owner_id, Photo.is_deleted.is_(False))
+        self.photo_scope = and_(Photo.owner_id == owner_id, Photo.is_deleted.is_(False), visible_photo())
         self.person_scope = and_(
             FaceIdentity.owner_id == owner_id,
             FaceIdentity.is_hidden.is_(False),

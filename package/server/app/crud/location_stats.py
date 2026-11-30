@@ -6,6 +6,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import func, desc, extract, case
 
+from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.scene import Scene
@@ -49,7 +50,7 @@ def _day_city_centroids(db: Session, owner_id: UUID, start_date: Optional[str], 
 
     query = db.query(*cols) \
         .join(PhotoMetadata, Photo.id == PhotoMetadata.photo_id) \
-        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False) \
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
         .filter(PhotoMetadata.latitude.isnot(None)) \
         .filter(PhotoMetadata.longitude.isnot(None)) \
         .filter(Photo.photo_time.isnot(None))
@@ -79,29 +80,29 @@ def _travel_distance(rows) -> float:
 def get_overview(db: Session, owner_id: UUID, start_date: Optional[str] = None, end_date: Optional[str] = None) -> OverviewStats:
     has_location = db.query(func.count(Photo.id)) \
         .join(PhotoMetadata, Photo.id == PhotoMetadata.photo_id) \
-        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False) \
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
         .filter(PhotoMetadata.latitude.isnot(None)) \
         .filter(Photo.photo_time.isnot(None))
     has_location = _apply_date_filter(has_location, start_date, end_date).scalar() or 0
 
     province_count = db.query(func.count(func.distinct(case((PhotoMetadata.province != '', PhotoMetadata.province), else_=None)))) \
         .join(Photo, Photo.id == PhotoMetadata.photo_id) \
-        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False)
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
     province_count = _apply_date_filter(province_count, start_date, end_date).scalar() or 0
 
     city_count = db.query(func.count(func.distinct(case((PhotoMetadata.city != '', PhotoMetadata.city), else_=None)))) \
         .join(Photo, Photo.id == PhotoMetadata.photo_id) \
-        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False)
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
     city_count = _apply_date_filter(city_count, start_date, end_date).scalar() or 0
 
     scene_count = db.query(func.count(func.distinct(PhotoMetadata.scene_id))) \
         .join(Photo, Photo.id == PhotoMetadata.photo_id) \
-        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False) \
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
         .filter(PhotoMetadata.scene_id.isnot(None))
     scene_count = _apply_date_filter(scene_count, start_date, end_date).scalar() or 0
 
     travel_days = db.query(func.count(func.distinct(date_only(db, Photo.photo_time)))) \
-        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False) \
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
         .filter(Photo.photo_time.isnot(None))
     travel_days = _apply_date_filter(travel_days, start_date, end_date).scalar() or 0
 
@@ -117,7 +118,7 @@ def get_overview(db: Session, owner_id: UUID, start_date: Optional[str] = None, 
             func.avg(PhotoMetadata.longitude).label('lng'),
             func.count(Photo.id).label('cnt'),
         ).join(Photo, Photo.id == PhotoMetadata.photo_id) \
-         .filter(Photo.owner_id == owner_id, Photo.is_deleted == False) \
+         .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
          .filter(PhotoMetadata.city.isnot(None), PhotoMetadata.city != '') \
          .filter(PhotoMetadata.latitude.isnot(None)) \
          .filter(Photo.photo_time.isnot(None))
@@ -149,7 +150,7 @@ def get_annual_trend(db: Session, owner_id: UUID, start_date: Optional[str] = No
     year_counts = db.query(
         extract('year', Photo.photo_time).label('y'),
         func.count(Photo.id).label('cnt'),
-    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False) \
+    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
      .filter(Photo.photo_time.isnot(None))
     year_counts = _apply_date_filter(year_counts, start_date, end_date) \
         .group_by(extract('year', Photo.photo_time)).order_by(extract('year', Photo.photo_time)).all()
@@ -174,7 +175,7 @@ def get_monthly_radar(db: Session, owner_id: UUID, start_date: Optional[str] = N
     month_counts = db.query(
         extract('month', Photo.photo_time).label('m'),
         func.count(Photo.id).label('cnt'),
-    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False) \
+    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
      .filter(Photo.photo_time.isnot(None))
     month_counts = _apply_date_filter(month_counts, start_date, end_date) \
         .group_by(extract('month', Photo.photo_time)).all()
@@ -209,7 +210,7 @@ def get_places(db: Session, owner_id: UUID, level: str = 'city', start_date: Opt
         group_col.label('name'),
         date_expr.label('d'),
         func.count(Photo.id).label('cnt'),
-    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False) \
+    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
      .filter(Photo.photo_time.isnot(None)) \
      .filter(group_col.isnot(None))
 
@@ -257,7 +258,7 @@ def get_heatmap_range(db: Session, owner_id: UUID, start_date: Optional[str] = N
     query = db.query(
         date_expr.label('d'),
         func.count(Photo.id).label('cnt'),
-    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False) \
+    ).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
      .filter(Photo.photo_time.isnot(None))
     query = _apply_date_filter(query, start_date, end_date)
     rows = query.group_by(date_expr).order_by(date_expr).all()
@@ -300,7 +301,7 @@ def get_person_places(db: Session, owner_id: UUID, person_id: UUID, level: str =
         raise ValueError('Unsupported location level')
     query = db.query(*columns, date_expr, func.count(Photo.id)).select_from(Photo).join(
         PhotoMetadata, Photo.id == PhotoMetadata.photo_id,
-    ).filter(Photo.owner_id == owner_id, Photo.is_deleted.is_(False), person_photo_condition(db, owner_id, person_id))
+    ).filter(Photo.owner_id == owner_id, Photo.is_deleted.is_(False), visible_photo(), person_photo_condition(db, owner_id, person_id))
     if level == 'scene':
         query = query.join(Scene, PhotoMetadata.scene_id == Scene.id).filter(or_(Scene.owner_id == owner_id, Scene.owner_id.is_(None)))
     else:
@@ -345,7 +346,7 @@ def get_top_person_places(db: Session, owner_id: UUID, level: str = 'city',
         Face, Face.face_identity_id == FaceIdentity.id,
     ).join(Photo, Photo.id == Face.photo_id).join(PhotoMetadata, PhotoMetadata.photo_id == Photo.id).filter(
         FaceIdentity.owner_id == owner_id, FaceIdentity.is_deleted.is_(False), FaceIdentity.is_hidden.is_(False),
-        Face.is_deleted.is_(False), Photo.owner_id == owner_id, Photo.is_deleted.is_(False),
+        Face.is_deleted.is_(False), Photo.owner_id == owner_id, Photo.is_deleted.is_(False), visible_photo(),
     )
     if level == 'scene':
         query = query.join(Scene, Scene.id == PhotoMetadata.scene_id).filter(or_(Scene.owner_id == owner_id, Scene.owner_id.is_(None)))

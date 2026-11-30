@@ -4,7 +4,7 @@
 import uuid
 import enum
 from datetime import datetime
-from sqlalchemy import Column, String, Text, ForeignKey, DateTime, BigInteger, Integer, Enum, Float, JSON, Boolean, Index, text
+from sqlalchemy import CheckConstraint, Computed, ForeignKeyConstraint, Column, String, Text, ForeignKey, DateTime, BigInteger, Integer, Enum, Float, JSON, Boolean, Index, text
 from app.db.types import UUID
 from sqlalchemy.orm import relationship, object_session
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -26,11 +26,34 @@ class Photo(Base):
     # do not exceed the B-tree index tuple limit. SQLite ignores the dialect
     # option and keeps its regular B-tree index.
     __table_args__ = (
+        CheckConstraint("vault_id IS NULL OR owner_id IS NOT NULL", name="ck_photos_vault_owner"),
+        ForeignKeyConstraint(
+            ["owner_id", "vault_id"], ["privacy_vaults.owner_id", "privacy_vaults.id"],
+            name="fk_photos_privacy_vault", ondelete="RESTRICT",
+        ),
         Index("ix_photos_owner_deleted_md5", "owner_id", "is_deleted", "md5", "id"),
         Index("ix_photos_owner_deleted_id", "owner_id", "is_deleted", "id"),
         Index("ix_photos_file_path", "file_path", postgresql_using="hash"),
         Index("ix_photos_storage_reference", "owner_id", "storage_root_id"),
         Index("ix_photos_owner_deleted_time_id", "owner_id", "is_deleted", "photo_time", "id"),
+        Index(
+            "ix_photos_visible_owner_time",
+            "owner_id", "is_deleted", "is_public", "photo_time", "id",
+            postgresql_where=text("is_public = true"),
+            postgresql_ops={"photo_time": "DESC NULLS LAST", "id": "DESC"},
+            sqlite_where=text("is_public = 1"),
+        ),
+        Index(
+            "ix_photos_vault_time", "vault_id", "photo_time", "id",
+            postgresql_where=text("vault_id IS NOT NULL"),
+            sqlite_where=text("vault_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_photos_legacy_hidden_time", "owner_id", "photo_time", "id",
+            postgresql_where=text("vault_id IS NULL AND is_hidden = true"),
+            postgresql_ops={"photo_time": "DESC NULLS LAST", "id": "DESC"},
+            sqlite_where=text("vault_id IS NULL AND is_hidden = true"),
+        ),
         Index("uq_photos_owner_backup_key", "owner_id", "backup_key", unique=True),
         Index(
             "ix_photos_owner_alive",
@@ -63,6 +86,7 @@ class Photo(Base):
     # Task Status Tracking: {"thumbnail": true, "metadata": true, "face": false}
     processed_tasks = Column(JSON, default={})
     owner_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), index=True)
+    vault_id = Column(UUID(as_uuid=True), nullable=True)
 
     @hybrid_property
     def file_path(self):
@@ -90,6 +114,11 @@ class Photo(Base):
     def file_path(cls):
         from app.service.storage_paths import photo_path_expression
         return photo_path_expression(cls)
+
+    is_hidden = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+
+
+    is_public = Column(Boolean, Computed("vault_id IS NULL AND NOT is_hidden"))
 
     # Soft delete fields
     is_deleted = Column(Boolean, nullable=False, default=False, index=True)

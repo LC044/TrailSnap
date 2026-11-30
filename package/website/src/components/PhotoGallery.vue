@@ -23,7 +23,7 @@
     />
 
     <PhotoBatchActionBar
-      :visible="isSelectionMode && showActionBar" :selected-ids="localSelectedIds"
+      :visible="isSelectionMode && (showActionBar || !!$slots['selection-actions'])" :action-columns="selectionActionColumns" :selected-ids="localSelectedIds"
       :is-all-selected="isAllSelected" :is-downloading="isDownloading" :delete-label="deleteLabel"
       :album-context="store?.currentContext?.type === 'album'" allow-transfer
       :remove-label="removeLabel"
@@ -37,6 +37,7 @@
       @batch-edit-location="ids => $emit('batch-edit-location', ids)"
       @transfer="(action, ids) => $emit('transfer', action, ids)"
     >
+      <template v-if="$slots['selection-actions']" #actions><slot name="selection-actions" /></template>
       <template v-if="$slots['batch-actions']" #batch-actions="scope"><slot name="batch-actions" v-bind="scope" /></template>
     </PhotoBatchActionBar>
 
@@ -106,7 +107,8 @@
                                <span class="lm-day-num lm-num">{{ String(day.day).padStart(2, '0') }}</span>
                                <span class="lm-day-copy">
                                  <span class="lm-day-month">{{ day.year }} 年 {{ day.month }} 月<template v-if="weekdayText(day)"> · {{ weekdayText(day) }}</template></span>
-                                 <span class="lm-day-sub">{{ day.count }} 帧<template v-if="dayPlace(day)"> · {{ dayPlace(day) }}</template></span>
+                                 <span class="lm-day-sub">· {{ day.count }} 帧</span>
+                                 <span v-if="dayPlace(day)" class="lm-day-place" :title="dayPlace(day)">· {{ dayPlace(day) }}</span>
                                </span>
                              </template>
                              <span v-else-if="mobileDateHeaderMode === 'month'" class="lm-day-month lm-num">
@@ -498,6 +500,8 @@ interface Props {
   store?: any
   scrollContainer?: HTMLElement | null,
   showActionBar?: boolean
+  selectionActionColumns?: number
+  loadThumbnail?: (id: string, signal: AbortSignal) => Promise<Blob>
   // moments 布局下的日文案外部注入。key 为 day.key（同 groupedPhotos 中的 dayKey 格式）
   dayCaptions?: Record<string, { caption: string; source?: string; streaming?: boolean; updated_at?: string; reasoning?: string }>
   // moments 布局下每天的位置（景区优先 → city → district → province，实时聚合不落库）。
@@ -554,7 +558,7 @@ watch(() => Array.from(localSelectedIds), () => {
 
 const photoStore = usePhotoStore()
 const userStore = useUserStore()
-const store = computed(() => props.store || photoStore)
+const store = computed(() => props.loadThumbnail ? undefined : (props.store || photoStore))
 const chapterLinks = ref<Record<string, Array<{ id: string; title: string }>>>({})
 
 // --- Image Loading Logic ---
@@ -563,14 +567,36 @@ const placeholderSrc = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAA
 
 // Assign the URL directly to <img>. The previous probe fetch did not consume
 // its body and then caused <img> to request the same thumbnail a second time.
-const loadImage = (image: AlbumImage) => {
-    loadedImages[image.id] = image.thumbnail
+const thumbnailRequests = new Map<string, AbortController>()
+const loadImage = async (image: AlbumImage) => {
+    if (!props.loadThumbnail) {
+        loadedImages[image.id] = image.thumbnail
+        return
+    }
+    if (thumbnailRequests.has(image.id)) return
+    const request = new AbortController()
+    thumbnailRequests.set(image.id, request)
+    try {
+        const blob = await props.loadThumbnail(image.id, request.signal)
+        if (!request.signal.aborted && blob.type.startsWith('image/')) {
+            loadedImages[image.id] = URL.createObjectURL(blob)
+        }
+    } catch {
+        // A missing thumbnail does not prevent opening the photo.
+    }
 }
 
 const cancelImageLoad = (imageId: string) => {
+    const request = thumbnailRequests.get(imageId)
+    if (request) {
+        request.abort()
+        thumbnailRequests.delete(imageId)
+        if (loadedImages[imageId]) URL.revokeObjectURL(loadedImages[imageId])
+    }
     delete loadedImages[imageId]
 }
 watch(() => props.photos, photos => {
+    if (props.loadThumbnail) return
     for (const photo of photos) {
         if (loadedImages[photo.id] && loadedImages[photo.id] !== photo.thumbnail) loadImage(photo)
     }
@@ -578,6 +604,7 @@ watch(() => props.photos, photos => {
 
 // Ensure cleanup on component unmount
 onUnmounted(() => {
+    for (const id of thumbnailRequests.keys()) cancelImageLoad(id)
     window.removeEventListener('resize', handleResize)
     if (resizeObserver) resizeObserver.disconnect()
     if (scrollFrame) cancelAnimationFrame(scrollFrame)
@@ -1115,16 +1142,17 @@ onMounted(() => {
 
 // --- Data Fetching Logic ---
 const checkAndLoadVisibleMonths = (refresh = false) => {
-    if (!props.active) return
-    const context = store.value.currentContext
+    const galleryStore = store.value
+    if (!props.active || !galleryStore) return
+    const context = galleryStore.currentContext
     const albumId = context.type === 'album' ? context.id : undefined
     return Promise.all(visibleBlocksList.value.map(block => {
         const key = `${block.year}-${block.month}`
         // Check if we have photos for this month
         // store uses "YYYY-MM" format in loadPhotosByMonth
         // Note: hasPhotos(key) checks props.photos. 
-        if (!hasPhotosForMonth(key) || store.value.isPartialPhotoMonth?.(block.year, block.month) || refresh) {
-             return store.value.loadPhotosByMonth(block.year, block.month, albumId, refresh)
+        if (!hasPhotosForMonth(key) || galleryStore.isPartialPhotoMonth?.(block.year, block.month) || refresh) {
+             return galleryStore.loadPhotosByMonth(block.year, block.month, albumId, refresh)
         }
     }))
 }
@@ -1310,7 +1338,8 @@ const orderedPhotoIds = computed(() => monthBlocks.value.flatMap(block =>
 
 const loadRangeMonths = (anchorId: string, targetId: string) => {
   const stats = props.timelineStats
-  if (!stats?.timeline || anchorId === targetId) return
+  const galleryStore = store.value
+  if (!galleryStore || !stats?.timeline || anchorId === targetId) return
   const monthIndex = (id: string) => {
     const photo = props.photos.find(item => item.id === id)
     if (!photo) return -1
@@ -1323,9 +1352,9 @@ const loadRangeMonths = (anchorId: string, targetId: string) => {
   const isIncomplete = (block: MonthBlock) => block.days.some(day => getPhotos(day.key).length < day.count)
   const missing = monthBlocks.value.slice(Math.min(start, end), Math.max(start, end) + 1).filter(isIncomplete)
   if (!missing.length) return
-  const context = store.value.currentContext
+  const context = galleryStore.currentContext
   const albumId = context.type === 'album' ? context.id : undefined
-  return Promise.all(missing.map(block => store.value.loadPhotosByMonth(block.year, block.month, albumId)))
+  return Promise.all(missing.map(block => galleryStore.loadPhotosByMonth(block.year, block.month, albumId)))
     .then(async () => {
       await nextTick()
       return props.active && props.timelineStats === stats && !missing.some(isIncomplete)
@@ -1517,7 +1546,7 @@ defineExpose({
   /* ======================================================================
    * Lumen 照片墙
    *
-   * 日期：不做成胶囊，而是一把「日期标尺」——大号日号 + 月份星期 + 帧数地点。
+   * 日期：单行标尺，保留玻璃底和吸顶行为。
    * 画框：圆角、薄投影、指针进入时缓慢推近；说明条从底部浮起。
    * 空白：稀疏的一天用一张日期卡补齐整行。
    * ==================================================================== */
@@ -1528,7 +1557,11 @@ defineExpose({
     margin: 0 0 8px;
     transition: opacity 200ms ease;
   }
-  .lm-day-head--day { height: 50px; }
+  .lm-day-head--day {
+    height: 50px;
+    margin-bottom: 0;
+    padding: 10px 0 4px;
+  }
   .lm-day-head--month { height: 34px; }
   .lm-day-head--year { height: 38px; }
 
@@ -1542,20 +1575,26 @@ defineExpose({
     color: var(--ts-color-text);
     transition: background-color 160ms ease;
   }
+  .lm-day-head--day .lm-day-date {
+    align-items: center;
+    gap: 8px;
+    padding: 5px 9px;
+  }
   .lm-day-date.is-selectable { cursor: pointer; }
   .lm-day-date.is-selectable:hover { background: var(--ts-color-surface-muted); }
 
   .lm-day-num {
     color: var(--ts-color-text);
     font-family: var(--lm-font-display);
-    font-size: 26px;
+    font-size: 22px;
     font-weight: 700;
     line-height: 1;
     letter-spacing: -.05em;
     font-variant-numeric: tabular-nums;
   }
 
-  .lm-day-copy { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+  .lm-day-copy { display: flex; min-width: 0; align-items: center; gap: 6px; }
+  .lm-day-copy .lm-day-month { flex-shrink: 0; letter-spacing: .04em; }
   .lm-day-month {
     color: var(--ts-color-text-secondary);
     font-size: 11px;
@@ -1563,13 +1602,18 @@ defineExpose({
     letter-spacing: .12em;
     white-space: nowrap;
   }
-  .lm-day-sub {
-    overflow: hidden;
-    color: var(--ts-color-text-tertiary);
+  .lm-day-sub, .lm-day-place {
+    color: var(--ts-color-text-secondary);
     font-size: 11px;
     font-weight: 500;
-    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .lm-day-sub { flex-shrink: 0; }
+  .lm-day-place {
+    min-width: 0;
+    max-width: 10em;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .lm-day-unknown { font-size: 13px; font-weight: 650; letter-spacing: .06em; }
   .lm-day-date--compact { padding: 2px 12px; }
@@ -1685,11 +1729,11 @@ defineExpose({
   }
 
   @media (max-width: 767px) {
-    .lm-day-head { margin-bottom: 6px; gap: 8px; }
-    .lm-day-head--day { height: 46px; }
-    .lm-day-date { gap: 8px; padding-right: 8px; }
-    .lm-day-num { font-size: 23px; }
-    .lm-day-sub { display: none; }
+    .lm-day-head { gap: 8px; }
+    .lm-day-head:not(.lm-day-head--day) { margin-bottom: 6px; }
+    .lm-day-head--day .lm-day-date { gap: 5px; padding-inline: 7px; }
+    .lm-day-copy { gap: 4px; }
+    .lm-day-num { font-size: 20px; }
     .lm-photo-info { opacity: 0; }
   }
 

@@ -39,3 +39,5 @@ from .daily_frame import DailyFrameCalendar, DailyFrame, DailyFrameWork
 from .ticket_wallet import AlbumTicket, TicketDismissal
 from .toolbox import ToolboxPlan, ToolboxPlanItem, CleanupScope, CleanupGroup, CleanupMember, CleanupSelection, CleanupHash
 from .clip_classification import ClipCategory, ClipRuleRevision, TagDecision
+
+from .privacy_vault import PrivacyVault, VaultUnlock

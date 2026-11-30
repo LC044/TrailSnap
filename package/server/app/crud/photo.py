@@ -17,6 +17,7 @@ from uuid import UUID
 from sqlalchemy import func, case
 from sqlalchemy.orm import Session, joinedload
 
+from app.crud.photo_visibility import visible_photo
 from app.crud.album import (
     get_album,
     _build_album_query,
@@ -238,7 +239,7 @@ def _write_gps_back(db: Session, photo_id: UUID, user_id: UUID, latitude, longit
 
 
 def get_photo_metadata(db: Session, photo_id: UUID, user_id: UUID = None):
-    query = db.query(PhotoMetadata).join(Photo).filter(PhotoMetadata.photo_id == photo_id)
+    query = db.query(PhotoMetadata).join(Photo).filter(PhotoMetadata.photo_id == photo_id, visible_photo())
     if user_id is not None:
         query = query.filter(Photo.owner_id == user_id)
     return query.first()
@@ -296,7 +297,7 @@ def get_photos(db: Session, album_id: UUID, skip: int = 0, limit: int = 100, sta
     if not album:
         return []
 
-    query = _build_album_query(db, album)
+    query = _build_album_query(db, album).filter(visible_photo())
 
     # Ordering
     sqlite_smart_sort = bool(
@@ -348,7 +349,7 @@ def get_photos(db: Session, album_id: UUID, skip: int = 0, limit: int = 100, sta
 
 
 def get_photos_by_time(db: Session, owner_id: UUID, skip: int = 0, limit: int = 100, start_time: Optional[datetime] = None, end_time: Optional[datetime] = None):
-    query = db.query(Photo).filter(Photo.owner_id == owner_id, Photo.is_deleted == False)
+    query = db.query(Photo).filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
     if start_time:
         query = query.filter(Photo.photo_time >= start_time)
     if end_time:
@@ -398,7 +399,7 @@ def get_filter_options(db: Session, user_id: UUID):
         Photo, Photo.id == PhotoMetadata.photo_id
     ).filter(
         Photo.owner_id == user_id,
-        Photo.is_deleted.is_(False),
+        Photo.is_deleted.is_(False), visible_photo(),
         PhotoMetadata.city.isnot(None),
         PhotoMetadata.city != '',
     ).group_by(PhotoMetadata.city).all()
@@ -425,7 +426,7 @@ def get_filter_options(db: Session, user_id: UUID):
         PhotoTag.is_deleted.is_(False),
         PhotoTagRelation.is_deleted.is_(False),
         Photo.owner_id == user_id,
-        Photo.is_deleted.is_(False),
+        Photo.is_deleted.is_(False), visible_photo(),
     ).group_by(PhotoTag.tag_name).all()
     categories = _sorted_by_usage(category_rows)
 
@@ -439,7 +440,7 @@ def get_filter_options(db: Session, user_id: UUID):
         )).label('rank'),
     ).join(Photo, Photo.id == Face.photo_id).join(
         FaceIdentity, FaceIdentity.id == Face.face_identity_id
-    ).filter(Photo.owner_id == user_id, Photo.is_deleted.is_(False),
+    ).filter(Photo.owner_id == user_id, Photo.is_deleted.is_(False), visible_photo(),
              Face.is_deleted.is_(False), FaceIdentity.owner_id == user_id,
              FaceIdentity.is_deleted.is_(False)).subquery()
     photo_count = func.coalesce(counts.c.count, 0)
@@ -519,6 +520,8 @@ def _build_photo_filter_query(
 ):
     # 先筛选 Photo，减少后续连表的数据量
     photo_query = db.query(Photo.id).filter(Photo.is_deleted == is_deleted)
+    if not is_deleted:
+        photo_query = photo_query.filter(visible_photo())
 
     if user_id is not None:
         photo_query = photo_query.filter(Photo.owner_id == user_id)
@@ -975,17 +978,6 @@ def get_timeline_stats(
 
     timeline_col = Photo.upload_time if time_field == "upload_time" else Photo.photo_time
 
-    # 总数
-    total = query.count()
-
-    if total == 0:
-        return {
-            'total_photos': 0,
-            'time_range': None,
-            'months': [],
-            'timeline': []
-        }
-
     # 按年-月-日分组
     # 使用 extract 保证跨数据库兼容性
     timeline_query = query.with_entities(
@@ -1002,6 +994,10 @@ def get_timeline_stats(
         func.extract('month', timeline_col).desc(),
         func.extract('day', timeline_col).desc()
     ).all()
+
+    total = sum(count for _, _, _, count in timeline_query)
+    if not total:
+        return {'total_photos': 0, 'time_range': None, 'months': [], 'timeline': []}
 
     timeline = []
     min_time = None
@@ -1058,10 +1054,12 @@ def get_timeline_stats(
     }
 
 
-def get_photo(db: Session, photo_id: UUID, include_deleted: bool = False):
+def get_photo(db: Session, photo_id: UUID, include_deleted: bool = False, *, visible_only: bool = False):
     query = db.query(Photo).filter(Photo.id == photo_id)
     if not include_deleted:
         query = query.filter(Photo.is_deleted == False)
+    if visible_only:
+        query = query.filter(visible_photo())
     return query.first()
 
 
@@ -1212,7 +1210,7 @@ def replace_photo_file(db: Session, db_photo: Photo, new_file_path: str, user_id
 def get_photos_by_ids(db: Session, photo_ids: List[UUID], user_id: UUID = None, include_deleted: bool = False):
     query = db.query(Photo).filter(Photo.id.in_(photo_ids))
     if not include_deleted:
-        query = query.filter(Photo.is_deleted == False)
+        query = query.filter(Photo.is_deleted == False, visible_photo())
     if user_id is not None:
         query = query.filter(Photo.owner_id == user_id)
     return query.all()
@@ -1571,7 +1569,7 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
         # 我们修改查询：只选择 Photo 对象，但是保留 outerjoin 以便排序
     ).outerjoin(ImageDescription).outerjoin(ImageVector).filter(
         Photo.owner_id == user_id,
-        Photo.is_deleted == False,
+        Photo.is_deleted == False, visible_photo(),
         func.extract('month', Photo.photo_time) == month,
         func.extract('day', Photo.photo_time) == day,
         func.extract('year', Photo.photo_time) != year,
@@ -1656,6 +1654,6 @@ def get_random_photos(db: Session, user_id: UUID, limit: int = 10):
     query = db.query(Photo).options(
         joinedload(Photo.metadata_info),
         joinedload(Photo.image_description)
-    ).filter(Photo.owner_id == user_id, Photo.is_deleted == False)
+    ).filter(Photo.owner_id == user_id, Photo.is_deleted == False, visible_photo())
     query = query.order_by(func.random())
     return query.limit(limit).all()

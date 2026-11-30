@@ -15,6 +15,7 @@ from app.db.models.chapter import LifeChapter
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.image_description import ImageDescription
 from app.db.models.memory import Memory, MemoryPhoto, MemoryStatus
+from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import FileType, ImageType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.schemas.chapter import ChapterDefinition, ChapterMerge, ChapterSplit, ChapterUpdate
@@ -23,7 +24,7 @@ from app.schemas.chapter import ChapterDefinition, ChapterMerge, ChapterSplit, C
 def _photo_query(db: Session, owner_id: UUID, start: date, end: date | None):
     query = db.query(Photo).filter(
         Photo.owner_id == owner_id,
-        Photo.is_deleted.is_(False),
+        Photo.is_deleted.is_(False), visible_photo(),
         Photo.photo_time.isnot(None),
         Photo.photo_time >= datetime.combine(start, time.min),
     )
@@ -468,7 +469,7 @@ def discover(db: Session, owner_id: UUID, max_candidates: int = 10) -> list[Life
     rows = db.query(Photo.id, Photo.photo_time, PhotoMetadata.country,
                     PhotoMetadata.province, PhotoMetadata.city).outerjoin(
         PhotoMetadata, PhotoMetadata.photo_id == Photo.id
-    ).filter(Photo.owner_id == owner_id, Photo.is_deleted.is_(False),
+    ).filter(Photo.owner_id == owner_id, Photo.is_deleted.is_(False), visible_photo(),
              Photo.photo_time.isnot(None), or_(Photo.image_type.is_(None), Photo.image_type != ImageType.SCREENSHOT)).order_by(
         Photo.photo_time.asc()).yield_per(1000)
     annual = defaultdict(lambda: {"months": set(), "photos": 0, "first": None, "last": None, "examples": {}})

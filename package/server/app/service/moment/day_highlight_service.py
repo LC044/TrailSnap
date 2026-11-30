@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models.image_description import ImageDescription
 from app.db.models.image_vector import ImageVector
+from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import Photo
 
 logger = logging.getLogger(__name__)
@@ -61,7 +62,7 @@ def _fetch_day_candidates(
         .outerjoin(ImageDescription, ImageDescription.photo_id == Photo.id)
         .where(
             Photo.owner_id == user_id,
-            Photo.is_deleted.is_(False),
+            Photo.is_deleted.is_(False), visible_photo(),
             Photo.photo_time.isnot(None),
             Photo.photo_time >= start,
             Photo.photo_time < end,
@@ -333,7 +334,7 @@ def dedup_photo_ids(
         .join(Photo, ImageVector.photo_id == Photo.id)
         .where(
             Photo.owner_id == user_id,
-            Photo.is_deleted.is_(False),
+            Photo.is_deleted.is_(False), visible_photo(),
             ImageVector.photo_id.in_(ordered_ids),
         )
     )

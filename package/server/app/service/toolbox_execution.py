@@ -154,7 +154,12 @@ def transfer(source, target, *, move):
 
 def clone_photo(db, photo, target):
     excluded = {"id", "file_path", "storage_root_id", "storage_relative_path", "filename", "backup_key", "processed_tasks"}
-    values = {column.name: getattr(photo, column.name) for column in photo.__table__.columns if column.name not in excluded}
+    # 生成列（is_public）由数据库计算，复制时必须排除，否则 SQLite 会拒绝插入。
+    values = {
+        column.name: getattr(photo, column.name)
+        for column in photo.__table__.columns
+        if column.name not in excluded and column.computed is None
+    }
     clone = Photo(id=uuid4(), file_path=target, filename=os.path.basename(target), processed_tasks={}, **values)
     db.add(clone)
     if photo.metadata_info:

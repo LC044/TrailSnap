@@ -34,6 +34,7 @@ except ImportError:  # pragma: no cover - Python < 3.9
 from app.core.config_manager import config_manager
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.image_description import ImageDescription
+from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import FileType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.scene import Scene
@@ -176,7 +177,7 @@ def _fetch_day_photos(
         db.query(Photo)
         .filter(
             Photo.owner_id == user_id,
-            Photo.is_deleted.is_(False),
+            Photo.is_deleted.is_(False), visible_photo(),
             Photo.photo_time.isnot(None),
             Photo.photo_time >= start_utc,
             Photo.photo_time < end_utc,
@@ -238,7 +239,7 @@ def _fetch_clustered_photo_ids(
         .join(ImageVector, ImageVector.photo_id == Photo.id)
         .filter(
             Photo.owner_id == user_id,
-            Photo.is_deleted.is_(False),
+            Photo.is_deleted.is_(False), visible_photo(),
             Photo.photo_time.isnot(None),
             Photo.photo_time >= start_naive,
             Photo.photo_time < end_naive,

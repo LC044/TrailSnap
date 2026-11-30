@@ -12,6 +12,7 @@ from app.db.models.face import Face, FaceIdentity
 from app.db.models.memory import Memory, MemoryPhoto, MemoryStatus
 from app.db.models.image_description import ImageDescription
 from app.db.models.person_timeline import PersonTimelineHide
+from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import Photo
 
 SOLO = UUID(int=0)
@@ -34,7 +35,7 @@ def scope(db: Session, owner_id: UUID, person_id: UUID, with_id: UUID | None):
 def photo_query(db: Session, owner_id: UUID, first: UUID, second: UUID, *, include_hidden=False):
     people = [first] + ([second] if second != SOLO else [])
     query = db.query(Photo).filter(
-        Photo.owner_id == owner_id, Photo.is_deleted.is_(False), Photo.photo_time.isnot(None),
+        Photo.owner_id == owner_id, Photo.is_deleted.is_(False), visible_photo(), Photo.photo_time.isnot(None),
     )
     for person_id in people:
         query = query.filter(exists().where(and_(

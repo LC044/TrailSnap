@@ -8,7 +8,7 @@
 @File        : server-album.py 
 @Description : 
 """
-from sqlalchemy import Column, String, DateTime, Text, Integer, ForeignKey, Index, JSON, UniqueConstraint, Float
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Column, String, DateTime, Text, Integer, ForeignKey, Index, JSON, UniqueConstraint, Float
 from sqlalchemy.orm import relationship
 import uuid
 from datetime import datetime
@@ -22,6 +22,13 @@ class Album(Base):
     相册表
     """
     __tablename__ = 'albums'
+    __table_args__ = (
+        CheckConstraint("vault_id IS NULL OR owner_id IS NOT NULL", name="ck_albums_vault_owner"),
+        ForeignKeyConstraint(
+            ["owner_id", "vault_id"], ["privacy_vaults.owner_id", "privacy_vaults.id"],
+            name="fk_albums_privacy_vault", ondelete="RESTRICT",
+        ),
+    )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String(100), nullable=False, index=True)
     create_time = Column(DateTime, default=datetime.now)
@@ -38,6 +45,7 @@ class Album(Base):
     num_photos = Column(Integer, default=0)
     threshold = Column(Float, default=0.25, nullable=True)
     owner_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), index=True)
+    vault_id = Column(UUID(as_uuid=True), nullable=True)
 
     # M:N relationship with Photo
     photos = relationship("Photo", secondary="album_photos", back_populates="albums")

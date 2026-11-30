@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
+from app.crud.photo_visibility import visible_photo
 from app.crud.album import _update_album_photo_count, trigger_conditional_albums_update
 from app.db.models.album import Album
 from app.db.models.photo import Photo
@@ -17,7 +18,7 @@ def _available_query(db: Session, owner_id: UUID):
     )
     return db.query(Photo).filter(
         Photo.owner_id == owner_id,
-        Photo.is_deleted.is_(False),
+        Photo.is_deleted.is_(False), visible_photo(),
         ~Photo.id.in_(handled_ids),
     )
 

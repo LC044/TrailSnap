@@ -1,6 +1,7 @@
 """Focused unit coverage for media thumbnail helpers and responses."""
 
 import base64
+import json
 import io
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -254,7 +255,8 @@ async def test_get_thumbnail_returns_base64_payload(tmp_path):
     with patch.object(media_api, "_get_thumbnail_path", return_value=str(thumbnail)):
         result = await media_api.get_thumbnail(photo_id, format="base64", db=db)
 
-    assert result == {"base64": base64.b64encode(b"thumbnail-bytes").decode("utf-8")}
+    assert json.loads(result.body) == {"base64": base64.b64encode(b"thumbnail-bytes").decode("utf-8")}
+    assert result.headers["cache-control"] == "private, no-store"
 
 
 @pytest.mark.asyncio
@@ -269,10 +271,16 @@ async def test_get_thumbnail_rejects_unknown_photo():
     assert exc_info.value.detail == "Photo not found"
 
 
-@pytest.mark.asyncio
-async def test_static_thumbnail_returns_file_without_database(tmp_path):
+def test_static_thumbnail_checks_visibility(tmp_path, face_sqlite_session, monkeypatch):
+    from app.db.models.photo import FileType, Photo
+
+    db = face_sqlite_session
+    monkeypatch.setattr(media_api, "engine", db.get_bind())
     owner_id = uuid4()
     photo_id = uuid4()
+    photo = Photo(id=photo_id, owner_id=owner_id, file_path="p.jpg", file_type=FileType.image)
+    db.add(photo)
+    db.commit()
     thumbnail = tmp_path / "thumb.webp"
     thumbnail.write_bytes(b"thumbnail-bytes")
 
@@ -285,15 +293,19 @@ async def test_static_thumbnail_returns_file_without_database(tmp_path):
         "get_user_root",
         return_value=str(tmp_path),
     ), patch.object(media_api, "_get_thumbnail_path", return_value=str(thumbnail)):
-        response = await media_api.get_static_thumbnail(owner_id, photo_id)
+        response = media_api.get_static_thumbnail(owner_id, photo_id)
+        photo.is_hidden = True
+        db.commit()
+        with pytest.raises(HTTPException) as rejected:
+            media_api.get_static_thumbnail(owner_id, photo_id)
+        assert rejected.value.status_code == 404
 
     assert response.path == str(thumbnail)
-    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert response.headers["cache-control"] == "private, no-store"
 
 
-@pytest.mark.asyncio
-async def test_static_thumbnail_rejects_unknown_size_before_file_lookup():
+def test_static_thumbnail_rejects_unknown_size_before_file_lookup():
     with pytest.raises(HTTPException) as exc_info:
-        await media_api.get_static_thumbnail(uuid4(), uuid4(), size="large")
+        media_api.get_static_thumbnail(uuid4(), uuid4(), size="large")
 
     assert exc_info.value.status_code == 400

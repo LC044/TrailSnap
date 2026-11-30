@@ -127,6 +127,24 @@ if ($StopServices) {
 # -Layer performance：独立性能基准，自带 services-up / 空白库 / 清理 / 报告流程。
 # 不再走下面的 unit/e2e 分支，避免两套服务生命周期叠加。
 if ($Layer -eq 'performance') {
+    if ($Scope -in 'photo_privacy', 'photo_privacy_media') {
+        $privacyPython = Join-Path $RepoRoot 'package/server/.venv/Scripts/python.exe'
+        if (-not (Test-Path $privacyPython)) {
+            $privacyPython = Join-Path $RepoRoot 'package/server/.venv/bin/python'
+        }
+        $privacyBenchmarkArgs = @()
+        if ($Level -eq 'full') {
+            $privacyBenchmarkArgs = @('--sizes', '1000000', '--samples', '20', '--rounds', '1')
+        }
+        $privacyBenchmarkScript = if ($Scope -eq 'photo_privacy_media') {
+            $privacyBenchmarkArgs = @()
+            'tests/performance/photo_privacy_media_benchmark.py'
+        } else {
+            'tests/performance/photo_privacy_benchmark.py'
+        }
+        & $privacyPython (Join-Path $RepoRoot $privacyBenchmarkScript) @privacyBenchmarkArgs
+        exit $LASTEXITCODE
+    }
     if ($Scope -eq 'import') {
         $perfPython = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } else { 'python3' }
         & $perfPython (Join-Path $RepoRoot 'tests/performance/import_benchmark.py')
