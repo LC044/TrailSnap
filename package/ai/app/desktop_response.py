@@ -1,4 +1,4 @@
-"""Response envelope for desktop-only AI endpoints."""
+"""Response envelope for AI runtime endpoints."""
 from typing import Generic, TypeVar
 from pydantic import BaseModel
 

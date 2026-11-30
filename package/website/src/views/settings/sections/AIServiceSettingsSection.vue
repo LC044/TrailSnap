@@ -27,6 +27,7 @@
         </el-form-item>
 
         <p v-if="serviceOnly && managedAI" class="ts-muted text-sm">识别服务由桌面应用管理，无需填写地址。</p>
+        <AIInferenceRuntimeStatus v-if="serviceOnly && !managedAI" />
         <SettingsFormRow v-if="!serviceOnly" label="识别档位" description="宽松更容易归为同一人，严格更倾向分开。保存后自动整理已有的未命名人物。">
           <el-select :model-value="recognitionPreset" aria-label="人脸识别档位" class="w-full max-w-sm" @change="applyRecognitionPreset">
             <el-option v-for="(preset, key) in faceRecognitionPresets" :key="key" :value="key" :label="preset.label" />
@@ -75,6 +76,7 @@ import { ElMessageBox, ElMessage } from 'element-plus'
 import { useFaceClusteringStore } from '@/stores/faceClustering'
 import SettingsFormRow from '@/components/ui/SettingsFormRow.vue'
 import SettingsSection from '@/components/ui/SettingsSection.vue'
+import AIInferenceRuntimeStatus from './AIInferenceRuntimeStatus.vue'
 import { useBasicSettingsContext } from '@/composables/settings/useBasicSettings'
 import { detectFaceRecognitionPreset, faceRecognitionPresets, type FaceRecognitionPreset } from '@/composables/settings/faceRecognitionPresets'
 import { CheckCircle2, Loader2, XCircle } from 'lucide-vue-next'

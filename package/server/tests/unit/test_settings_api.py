@@ -428,3 +428,31 @@ def test_map_key_validation_runs_from_server():
 
 
 
+
+
+@pytest.mark.parametrize("upstream_status", [200, 404])
+def test_get_ai_runtime_reads_saved_service_and_handles_older_images(upstream_status):
+    db = MagicMock()
+    user = _user()
+    config = SimpleNamespace(ai=SimpleNamespace(ai_api_url="http://ai:8001/"))
+    payload = {
+        "onnx_provider": "CPUExecutionProvider",
+        "onnx_device": None,
+        "sessions": {},
+        "llm": {"configured": "vulkan", "active": None},
+    }
+    upstream = MagicMock(status_code=upstream_status)
+    upstream.json.return_value = {"code": 0, "msg": "success", "data": payload}
+
+    with patch.object(settings_api.config_manager, "get_user_config", return_value=config) as get_config, \
+         patch.object(settings_api.requests, "get", return_value=upstream) as get:
+        result = settings_api.get_ai_runtime(db=db, current_user=user)
+
+    get_config.assert_called_once_with(user.id, db)
+    get.assert_called_once_with("http://ai:8001/runtime", timeout=5)
+    if upstream_status == 200:
+        assert result.code == 0
+        assert result.data.model_dump() == payload
+    else:
+        assert result.code == 404
+        assert result.data is None

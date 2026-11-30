@@ -5,6 +5,7 @@ import sys
 import os
 import subprocess
 import shutil
+import re
 from pathlib import Path
 import httpx
 from app.config import settings
@@ -73,6 +74,14 @@ class LLMProcessManager:
         self.lock = asyncio.Lock()
         self.active_model_id = None
         self.startup_attempts = 60
+        self.active_backend = None
+
+    def backend_status(self) -> dict:
+        running = self.process is not None and self.process.poll() is None
+        return {
+            "configured": settings.LLM_BACKEND,
+            "active": self.active_backend if running else None,
+        }
 
     def _get_resolved_model_path(self) -> tuple[str, str]:
         # If user explicitly set LLM_MODEL_PATH in env, use it directly
@@ -135,10 +144,9 @@ class LLMProcessManager:
                     raise
                 accelerator_args = ["--device", device, "--gpu-layers", "all", "--parallel", "1"]
             else:
-                executable = self._llama_server_executable()
                 env = None
                 accelerator_args = []
-            command = [executable, "-m", resolved_path, "--threads", str(threads), *accelerator_args]
+            command = ["-m", resolved_path, "--threads", str(threads)]
             logger.info("llama.cpp CPU threads: %s (available: %s)", threads, _available_cpu_count())
             if mmproj:
                 command.extend(["--mmproj", mmproj])
@@ -151,6 +159,49 @@ class LLMProcessManager:
                 "-n", "1024",
                 "--no-webui",
             ])
+            if not npu and settings.LLM_BACKEND == "vulkan":
+                try:
+                    vulkan = self._llama_vulkan_executable()
+                    vulkan_env = dict(os.environ)
+                    if sys.platform.startswith("linux"):
+                        library_dirs = [str(Path(vulkan).parent)]
+                        if vulkan_env.get("LD_LIBRARY_PATH"):
+                            library_dirs.append(vulkan_env["LD_LIBRARY_PATH"])
+                        vulkan_env["LD_LIBRARY_PATH"] = os.pathsep.join(library_dirs)
+                    device = await asyncio.to_thread(self._llama_vulkan_backend, vulkan, vulkan_env)
+                    logger.info("llama.cpp Vulkan selected: %s", device)
+                    await self._start(
+                        [vulkan, *command, "--device", device, "--gpu-layers", "all",
+                         "--parallel", "1", "--mmproj-offload", "--verbosity", "4"],
+                        vulkan_env, selected_model_id, fail_fast=True,
+                    )
+                    self.active_backend = "vulkan"
+                    return
+                except Exception as error:
+                    logger.warning("llama.cpp Vulkan startup failed; using CPU: %s", error)
+                    accelerator_args = ["--device", "none", "--gpu-layers", "0", "--no-mmproj-offload"]
+            backend = "openvino" if npu else settings.LLM_BACKEND
+            try:
+                if not npu:
+                    executable = self._llama_server_executable()
+                    if backend == "cpu":
+                        accelerator_args = ["--device", "none", "--gpu-layers", "0", "--no-mmproj-offload"]
+                    elif backend == "vulkan":
+                        backend = "cpu"
+                    elif backend == "cuda":
+                        backend = await asyncio.to_thread(self._llama_cuda_backend, executable)
+                await self._start([executable, *command, *accelerator_args], env, selected_model_id, npu=npu)
+            except Exception as error:
+                if npu:
+                    record_session(resolved_path, [], str(error))
+                raise
+            self.active_backend = backend
+            if npu:
+                record_session(resolved_path, ["llama.cpp OpenVINO NPU"])
+
+    async def _start(self, command, env, selected_model_id, *, npu=None, fail_fast=False):
+        self.startup_attempts = 240 if npu else 60
+        try:
             self.process = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
@@ -159,16 +210,52 @@ class LLMProcessManager:
                 **({"env": env} if env is not None else {}),
                 **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}),
             )
-            self.active_model_id = selected_model_id
-            self.startup_attempts = 240 if npu else 60
-            try:
+            if fail_fast:
+                await self._wait_for_ready(fail_fast=True)
+            else:
                 await self._wait_for_ready()
-            except Exception as error:
-                if npu:
-                    record_session(resolved_path, [], str(error))
-                raise
-            if npu:
-                record_session(resolved_path, ["llama.cpp OpenVINO NPU"])
+        except (Exception, asyncio.CancelledError):
+            if self.process is not None:
+                await self._stop_unlocked()
+            raise
+        self.active_model_id = selected_model_id
+
+    @classmethod
+    def _llama_vulkan_executable(cls):
+        configured = Path(settings.LLAMA_VULKAN_SERVER_PATH)
+        return str(configured.resolve()) if configured.is_file() else cls._llama_server_executable()
+
+    @staticmethod
+    def _llama_devices(executable, env=None):
+        result = subprocess.run(
+            [executable, "--list-devices"],
+            env=env, capture_output=True, timeout=15, text=True, encoding="utf-8", errors="replace",
+            **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}),
+        )
+        if result.returncode != 0:
+            raise RuntimeError("llama.cpp device listing failed")
+        return [line.strip().partition(":") for line in (result.stdout + "\n" + result.stderr).splitlines()]
+
+    @classmethod
+    def _llama_vulkan_backend(cls, executable, env):
+        for device, _, description in cls._llama_devices(executable, env):
+            if re.fullmatch(r"Vulkan\d+", device) and not re.search(
+                r"llvmpipe|lavapipe|swiftshader|software rasterizer", description, re.I
+            ):
+                return device
+        raise RuntimeError("llama.cpp did not report a hardware Vulkan device")
+
+    @classmethod
+    def _llama_cuda_backend(cls, executable):
+        requested = os.getenv("LLAMA_ARG_DEVICE", "").strip()
+        if requested == "none":
+            return "cpu"
+        try:
+            devices = {device for device, _, _ in cls._llama_devices(executable) if re.fullmatch(r"CUDA\d+", device)}
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            return "default"
+        selected = {item.strip() for item in requested.split(",")} if requested else devices
+        return "cuda" if devices & selected else "cpu"
 
     @classmethod
     def _llama_npu_executable(cls):
@@ -224,7 +311,7 @@ class LLMProcessManager:
             "本地推理环境尚未准备完成，请重试；独立部署请按照 AI 服务文档安装 llama.cpp。"
         )
 
-    async def _wait_for_ready(self):
+    async def _wait_for_ready(self, *, fail_fast=False):
         # Wait until the server is responsive
         async with httpx.AsyncClient() as client:
             for _ in range(self.startup_attempts):
@@ -235,10 +322,11 @@ class LLMProcessManager:
                         return
                 except httpx.RequestError:
                     pass
-                if self.startup_attempts > 60 and self.process is not None and self.process.poll() is not None:
+                if (fail_fast or self.startup_attempts > 60) and self.process is not None and self.process.poll() is not None:
                     exit_code = self.process.returncode
                     await self._stop_unlocked()
-                    raise RuntimeError(f"llama.cpp NPU 进程在模型启动时退出，退出码 {exit_code}")
+                    backend = "Vulkan" if fail_fast else "NPU"
+                    raise RuntimeError(f"llama.cpp {backend} 进程在模型启动时退出，退出码 {exit_code}")
                 await asyncio.sleep(1)
                 
         logger.error("Timeout waiting for llama.cpp server to start.")
@@ -267,6 +355,7 @@ class LLMProcessManager:
                 self.process.wait()
         self.process = None
         self.active_model_id = None
+        self.active_backend = None
         logger.info("llama.cpp server stopped successfully.")
 
     async def idle_checker(self):

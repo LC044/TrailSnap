@@ -104,6 +104,35 @@ TrailSnap 内置 AI 连接使用 MiniCPM-V-4_7-Q4_K_M 多模态模型，需要�
 TrailSnap 桌面版在首次下载或使用本地大模型时自动准备 llama-server，Docker 镜像内置
 CPU 版 llama-server。两处托管版本均为 llama.cpp b12651。以下安装步骤适用于独立部署。
 
+### Linux x86-64 Docker（NVIDIA CUDA）
+
+`Dockerfile.gpu` 在 x86-64 上内置 llama.cpp b12651 CUDA 12.8 版，复用镜像的 CUDA 12 库。
+在 Compose 的 AI 服务上启用 `gpus: all`，或为 `docker run` 添加 `--gpus all`，并保留已有模型卷。
+llama.cpp 会自动使用可见的 CUDA 设备，并按可用显存决定卸载层数。可用
+`LLAMA_ARG_N_GPU_LAYERS` 指定层数，用 `LLAMA_ARG_DEVICE` 指定设备。
+容器内可用 `llama-server --list-devices` 检查设备。ARM64 变体的 llama.cpp 使用 CPU 运行时。
+
+### Linux x86-64 Docker（Vulkan）
+
+发布镜像使用 `siyuan044/trailsnap-ai:latest-vulkan`，也可在 `package/ai` 本地构建。ONNX 模型使用镜像的 CPU 后端。
+
+```bash
+docker build --build-arg WITH_LLAMA_VULKAN=1 -t trailsnap-ai:vulkan .
+```
+
+在 Compose 的 AI 服务上使用该镜像，保留原有模型卷，映射宿主机的渲染设备。
+
+```yaml
+image: trailsnap-ai:vulkan
+devices:
+  - /dev/dri/renderD128:/dev/dri/renderD128
+```
+
+宿主机的 render 节点编号以实际设备为准。独立部署也可设置
+`LLAMA_VULKAN_SERVER_PATH` 指向已安装的 Vulkan 版 llama-server。
+启动时会探测硬件 Vulkan 设备。探测或模型启动失败时回退到 CPU，
+llama.cpp 日志会记录实际的模型层卸载及视觉编码器后端。
+
 ### Windows
 
 1. 下载 llama.cpp 预编译版本：
@@ -268,4 +297,4 @@ docker run -d -p 8001:8001 --name trailsnap-ai \
   trailsnap-ai
 ```
 
-CI（`.github/workflows/docker-build-push-ai.yml`）会在 `v*.*.*` tag 推送或提交信息包含 `构建ai` / `构建AI` 时，分别构建 CPU / GPU / OpenVINO 三个变体并推送至 Docker Hub，对应镜像 tag 后缀为空 / `-gpu` / `-openvino`（如 `trailsnap-ai:0.6.0`、`trailsnap-ai:0.6.0-gpu`、`trailsnap-ai:0.6.0-openvino`）。OpenVINO 变体仅在 `linux/amd64` 构建（`onnxruntime-openvino` / `openvino` 官方 wheel 主要面向 x86_64）。
+CI（`.github/workflows/docker-build-push-ai.yml`）会在 `v*.*.*` tag 推送或提交信息包含 `构建ai` / `构建AI` 时，构建并推送 CPU / CUDA / OpenVINO / Vulkan 四种镜像，标签后缀分别为 `-cpu`、`-gpu`、`-openvino` 和 `-vulkan`，无后缀标签也对应 CPU。CUDA、OpenVINO 和 Vulkan 变体均为 `linux/amd64`。
