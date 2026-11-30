@@ -51,6 +51,7 @@ def _make_settings(model_path, llm_model_path="", llm_idle_timeout=300, port=800
         (),
         {
             "LLM_MODEL_PATH": llm_model_path,
+            "LLM_BACKEND": "default",
             "MODEL_PATH": model_path,
             "LLM_SERVER_PORT": port,
             "LLM_IDLE_TIMEOUT": llm_idle_timeout,
@@ -190,6 +191,37 @@ def test_start_llama_without_console_or_interactive_stdin(monkeypatch, tmp_path,
     else:
         assert "creationflags" not in options
     manager._wait_for_ready.assert_awaited_once()
+
+
+@pytest.mark.parametrize("fail_stage", [None, "probe", "startup"])
+def test_vulkan_selects_projector_offload_and_falls_back_to_cpu(monkeypatch, tmp_path, fail_stage):
+    from app.services import llm_manager as lm
+
+    settings = _make_settings(str(tmp_path))
+    settings.LLM_BACKEND = "vulkan"
+    manager = _make_manager(monkeypatch, settings)
+    monkeypatch.setattr(lm, "desktop_npu_device", lambda: None)
+    monkeypatch.setattr(manager, "_llama_vulkan_executable", lambda: "/runtime-vulkan/llama-server")
+    monkeypatch.setattr(manager, "_llama_server_executable", lambda: "/runtime-cpu/llama-server")
+    probe = MagicMock(return_value="Vulkan0", side_effect=RuntimeError("probe failed") if fail_stage == "probe" else None)
+    monkeypatch.setattr(manager, "_llama_vulkan_backend", probe)
+    start = AsyncMock(side_effect=[RuntimeError("startup failed"), None] if fail_stage == "startup" else None)
+    monkeypatch.setattr(manager, "_start", start)
+
+    asyncio.run(manager.ensure_running())
+
+    if fail_stage != "probe":
+        vulkan_command = start.await_args_list[0].args[0]
+        assert vulkan_command[0] == "/runtime-vulkan/llama-server"
+        assert vulkan_command[vulkan_command.index("--device") + 1] == "Vulkan0"
+        assert "--mmproj-offload" in vulkan_command
+        assert "--mmproj" in vulkan_command
+    if fail_stage:
+        cpu_command = start.await_args.args[0]
+        assert cpu_command[0] == "/runtime-cpu/llama-server"
+        assert cpu_command[cpu_command.index("--device") + 1] == "none"
+        assert "--no-mmproj-offload" in cpu_command
+    assert start.await_count == (2 if fail_stage == "startup" else 1)
 
 
 def test_wait_for_ready_terminates_and_raises(monkeypatch, tmp_path):

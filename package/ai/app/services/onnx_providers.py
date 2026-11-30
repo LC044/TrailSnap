@@ -154,9 +154,11 @@ def _make_session(model_path, sess_options, providers, provider_options):
     """sess_options 为 None 时不传该 kwarg，保持 ORT 默认行为。"""
     import onnxruntime as ort
     session_kwargs = {"sess_options": sess_options} if sess_options is not None else {}
+    from app.services.desktop_device import record_onnx_session, record_session
     if "TS_AI_BACKEND" not in os.environ:
-        return ort.InferenceSession(model_path, providers=providers, provider_options=provider_options, **session_kwargs)
-    from app.services.desktop_device import record_session
+        session = ort.InferenceSession(model_path, providers=providers, provider_options=provider_options, **session_kwargs)
+        record_onnx_session(model_path, session)
+        return session
     # Keep the InferenceSession type required by RapidOCR, while retaining a
     # private CPU session after a device-side execution error (e.g. CUDA OOM).
     class DesktopInferenceSession(ort.InferenceSession):

@@ -1,4 +1,5 @@
 import os
+from typing import Literal
 from pydantic_settings import BaseSettings
 
 
@@ -16,6 +17,10 @@ class Settings(BaseSettings):
     # AI Models Configuration
     MODEL_PATH: str = os.getenv("MODEL_PATH", os.path.expanduser("data/models"))
     LLM_MODEL_PATH: str = os.getenv("LLM_MODEL_PATH", "")
+    LLM_BACKEND: Literal["default", "cpu", "cuda", "vulkan"] = {
+        "0": "cpu", "1": "vulkan",
+    }.get(os.getenv("WITH_LLAMA_VULKAN", ""), "default")
+    LLAMA_VULKAN_SERVER_PATH: str = "/usr/local/llama-vulkan/llama-server"
     LLM_SERVER_PORT: int = os.getenv("LLM_SERVER_PORT", 8002)
     LLM_IDLE_TIMEOUT: int = os.getenv("LLM_IDLE_TIMEOUT", 300) # 5 minutes idle timeout for LLM subprocess
     # Memory Management
