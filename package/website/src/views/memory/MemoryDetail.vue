@@ -286,7 +286,16 @@ async function saveEdit() {
   } finally { saving.value = false }
 }
 async function confirmMemory() { if (memory.value) { memory.value = await memoryApi.confirm(memory.value.id); ElMessage.success('已保存为我的记忆') } }
-async function ignoreMemory() { if (memory.value) { await memoryApi.ignore(memory.value.id); ElMessage.success('已忽略'); router.replace('/memories') } }
+function returnToMemoryList() {
+  const previous = window.history.state?.back
+  if (typeof previous === 'string' && router.resolve(previous).name === 'MemoryList') {
+    router.back()
+  } else {
+    void router.replace('/memories')
+  }
+}
+
+async function ignoreMemory() { if (memory.value) { await memoryApi.ignore(memory.value.id); ElMessage.success('已忽略'); returnToMemoryList() } }
 function toggleSelectionMode() {
   selectionMode.value = !selectionMode.value
   if (!selectionMode.value) selectedPhotoIds.value = []
@@ -358,7 +367,7 @@ async function deleteMemory() {
   await ElMessageBox.confirm('只会删除记忆及故事，原始照片和票据不会被删除。', '删除记忆', { type: 'warning', confirmButtonText: '删除' })
   await memoryApi.remove(memory.value.id)
   ElMessage.success('记忆已删除')
-  router.replace('/memories')
+  returnToMemoryList()
 }
 
 onMounted(load)

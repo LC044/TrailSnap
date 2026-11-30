@@ -1,7 +1,7 @@
 <template>
   <div class="journal-neutral-page min-h-full px-4 pb-28 pt-5 md:px-8 md:py-7">
     <div class="mx-auto max-w-6xl">
-      <div class="flex items-center justify-between gap-3"><RouterLink to="/chapters" class="text-sm text-primary-600 dark:text-primary-400">← 人生章节</RouterLink><div v-if="chapter" class="flex gap-2"><RouterLink :to="`/chapters/${chapter.id}/edit${chapter.is_hidden ? '?manage=1' : ''}`" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800">编辑</RouterLink><button class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800" @click="menuVisible = true">更多</button></div></div>
+      <div class="flex items-center justify-between gap-3"><button type="button" class="text-sm text-primary-600 dark:text-primary-400" @click="returnToChapterSource">← 返回</button><div v-if="chapter" class="flex gap-2"><RouterLink :to="`/chapters/${chapter.id}/edit${chapter.is_hidden ? '?manage=1' : ''}`" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800">编辑</RouterLink><button class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800" @click="menuVisible = true">更多</button></div></div>
       <div v-if="loading" class="py-24 text-center text-gray-500 dark:text-gray-400">正在打开章节…</div>
       <template v-else-if="chapter">
         <div v-if="chapter.status === 'candidate'" class="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/30"><strong class="text-amber-800 dark:text-amber-200">系统建议 · 待你确认</strong><p class="mt-1 text-sm text-amber-800 dark:text-amber-200">照片只能提供时间和地点线索，章节的意义由你定义。</p><div v-for="(e, index) in chapter.evidence" :key="index" class="mt-3 text-sm text-gray-700 dark:text-gray-300"><p>• {{ e.summary }}</p><div v-if="e.photo_ids?.length" class="mt-2 flex gap-2 overflow-x-auto" aria-label="建议依据照片"><img v-for="id in e.photo_ids" :key="id" :src="thumbnailUrl(id, 'small')" alt="建议依据照片" class="h-16 w-16 shrink-0 rounded object-cover" loading="lazy" /></div></div><div class="mt-4 flex gap-2"><button class="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-600" @click="perform('ignore')">忽略</button><RouterLink :to="`/chapters/${chapter.id}/edit`" class="rounded-lg border border-primary-300 px-4 py-2 text-sm text-primary-600 dark:border-primary-700 dark:text-primary-400">调整名称与时间</RouterLink><button class="rounded-lg bg-primary-500 px-4 py-2 text-sm text-white" @click="perform('confirm')">确认并保存</button></div></div>
@@ -64,6 +64,16 @@ import ChapterDiaryComposer from '@/components/chapter/ChapterDiaryComposer.vue'
 
 const route = useRoute()
 const router = useRouter()
+
+function returnToChapterSource() {
+  const previous = window.history.state?.back
+  const source = typeof previous === 'string' ? router.resolve(previous).name : undefined
+  if (source === 'MemoryList' || source === 'ChapterList') {
+    router.back()
+  } else {
+    void router.push('/chapters')
+  }
+}
 const chapter = ref<ChapterDetail | null>(null)
 const loading = ref(true)
 const readerView = ref<'days' | 'book'>(route.query.view === 'book' || route.query.year ? 'book' : 'days')

@@ -10,6 +10,9 @@ export const useMemoryStore = defineStore('memory', () => {
   const counts = ref({ candidate: 0, confirmed: 0, ignored: 0 })
   const loading = ref(false)
   const listError = ref(false)
+  const loadingMore = ref(false)
+  const loadMoreError = ref(false)
+  const refreshing = ref(false)
   const discovering = ref(false)
   const total = ref(0)
   const page = ref(1)
@@ -17,6 +20,7 @@ export const useMemoryStore = defineStore('memory', () => {
   let listRequest = 0
 
   const candidateCount = computed(() => counts.value.candidate)
+  const hasMore = computed(() => page.value * pageSize.value < total.value)
 
   async function fetchCounts() {
     counts.value = await memoryApi.counts()
@@ -26,22 +30,52 @@ export const useMemoryStore = defineStore('memory', () => {
     const request = ++listRequest
     const keepVisible = background && !loading.value && status === activeStatus.value && targetPage === page.value
     activeStatus.value = status
-    page.value = targetPage
     loading.value = !keepVisible
+    refreshing.value = keepVisible
     listError.value = false
+    loadingMore.value = false
+    loadMoreError.value = false
     try {
-      const data = await memoryApi.list(status, (targetPage - 1) * pageSize.value, pageSize.value)
-      if (request !== listRequest) return
-      items.value = data.items
-      total.value = data.total
-      const lastPage = Math.max(1, Math.ceil(total.value / pageSize.value))
-      if (targetPage > lastPage) return fetchList(status, lastPage)
+      const loaded = new Map<string, MemoryItem>()
+      for (let batch = 1; batch <= targetPage; batch++) {
+        const data = await memoryApi.list(status, (batch - 1) * pageSize.value, pageSize.value)
+        if (request !== listRequest) return
+        for (const item of data.items) loaded.set(item.id, item)
+        if (batch === targetPage || batch * pageSize.value >= data.total) {
+          items.value = [...loaded.values()]
+          total.value = data.total
+          page.value = batch
+          break
+        }
+      }
     } catch (error) {
       if (request !== listRequest) return
       listError.value = true
       throw error
     } finally {
-      if (request === listRequest) loading.value = false
+      if (request === listRequest) {
+        loading.value = false
+        refreshing.value = false
+      }
+    }
+  }
+
+  async function loadMore() {
+    if (loading.value || refreshing.value || loadingMore.value || listError.value || !hasMore.value) return
+    const request = ++listRequest
+    loadingMore.value = true
+    loadMoreError.value = false
+    try {
+      const data = await memoryApi.list(activeStatus.value, page.value * pageSize.value, pageSize.value)
+      if (request !== listRequest) return
+      const known = new Set(items.value.map(item => item.id))
+      items.value = [...items.value, ...data.items.filter(item => !known.has(item.id))]
+      total.value = data.total
+      page.value++
+    } catch {
+      if (request === listRequest) loadMoreError.value = true
+    } finally {
+      if (request === listRequest) loadingMore.value = false
     }
   }
 
@@ -50,7 +84,7 @@ export const useMemoryStore = defineStore('memory', () => {
     try {
       const result = await memoryApi.discover()
       await Promise.allSettled([
-        activeStatus.value === 'candidate' ? fetchList('candidate', 1, true) : Promise.resolve(),
+        activeStatus.value === 'candidate' ? fetchList('candidate', page.value, true) : Promise.resolve(),
         fetchCounts(),
       ])
       return result.created
@@ -79,7 +113,7 @@ export const useMemoryStore = defineStore('memory', () => {
   }
 
   return {
-    activeStatus, items, counts, candidateCount, loading, listError, discovering, total, page, pageSize,
-    fetchCounts, fetchList, discover, confirm, ignore, restore,
+    activeStatus, items, counts, candidateCount, loading, listError, loadingMore, loadMoreError, hasMore, refreshing,
+    discovering, page, fetchCounts, fetchList, loadMore, discover, confirm, ignore, restore,
   }
 })
