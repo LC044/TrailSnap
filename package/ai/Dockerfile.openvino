@@ -53,7 +53,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=llama /usr/local/llama /usr/local/llama
 ENV LD_LIBRARY_PATH="/usr/local/llama:/usr/local/llama/lib64"
 ENV PATH="/usr/local/llama:/app/.venv/bin:${PATH}"
-ENV LLM_BACKEND=cpu
 RUN ldconfig
 
 COPY --from=builder /app/.venv /app/.venv

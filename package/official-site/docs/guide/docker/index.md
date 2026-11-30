@@ -143,78 +143,71 @@ docker-compose up -d
 
 - TrailSnap：`http://<NAS_IP>:3180`
 
-## AI 推理加速（可选）
+## GPU 加速支持 (可选)
 
-选择与宿主机硬件及任务匹配的 AI 镜像。保留原 Compose 中 `ai` 服务的 `volumes`、网络和健康检查，仅合并下面对应示例中的字段。示例使用 Docker Hub，使用阿里云镜像仓库时，保留原仓库前缀并更换标签即可。固定版本也支持相同后缀，例如 `<版本>-vulkan`。
+如果您拥有 NVIDIA 显卡，可以启用 GPU 加速来提升 AI 处理速度。
 
-| 镜像标签 | 适用硬件 | TrailSnap 加速范围 |
-| --- | --- | --- |
-| `latest` / `latest-cpu` | x86-64、ARM64 CPU | 默认 CPU 推理，适合通用部署 |
-| `latest-openvino` | Linux x86-64，优先用于 Intel CPU | 人脸、分类、向量、票据检测等 ONNX 模型及 RapidOCR；内置大模型使用 CPU |
-| `latest-vulkan` | 原生 Linux x86-64，例如带兼容驱动的 AMD 核显或独显、Intel 核显或 Arc | llama.cpp 内置大模型，包括支持卸载的视觉编码器；人脸、OCR、分类和向量仍使用 CPU |
-| `latest-gpu` | Linux x86-64 或 Windows 上使用 WSL 2 的 Docker Desktop，需 NVIDIA GPU | ONNX Runtime CUDA、RapidOCR 和 llama.cpp CUDA |
+### 前置条件
 
-### OpenVINO（Intel）
+1. 宿主机已安装 NVIDIA 显卡驱动。
+2. 已安装 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)。
 
-Intel CPU 可以直接使用，无需映射设备。合并到 Compose 的 `services.ai`：
+**【Windows 安装步骤】**（其他系统请自行搜索教程）：
+
+**步骤 1**：打开 WSL 2 的 Linux 终端
+在 Windows 开始菜单中找到你安装的 Linux 发行版（比如 Ubuntu），打开其终端（不是 Windows 的 PowerShell）。
+
+**步骤 2**：在 WSL 2 中安装 nvidia-docker2
+以 Ubuntu 为例，执行以下命令：
+
+```bash
+sudo apt update
+sudo apt install -y lsb-release curl gpg
+# 1. 设置NVIDIA软件源
+distribution=$(. /etc/os-release;echo $ID$VERSION_ID)
+curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | sudo apt-key add -
+curl -s -L https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list | sudo tee /etc/apt/sources.list.d/nvidia-docker.list
+
+# 2. 更新软件源并安装nvidia-docker2
+sudo apt-get update
+sudo apt-get install -y nvidia-docker2
+
+# 3. 重启Docker服务
+sudo systemctl restart docker
+```
+
+### 修改 docker-compose.yml
+
+请对 `ai` 服务进行如下修改：
+
+1. 将镜像标签修改为 `-gpu` 后缀（例如 `latest-gpu`）。
+2. 添加 `deploy` 节点以请求 GPU 资源。
 
 ```yaml
-image: siyuan044/trailsnap-ai:latest-openvino
-environment:
-  OPENVINO_DEVICE: CPU
+  ai:
+    image: crpi-d7wuvvdylhqugyu2.cn-hangzhou.personal.cr.aliyuncs.com/siyuan044/trailsnap-ai:latest-gpu
+    restart: always
+    stop_grace_period: 15s
+    expose: [ "8001" ]
+    networks: [ app-network ]
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health-check', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 ```
-
-`OPENVINO_DEVICE` 只选择 ONNX Runtime 的 OpenVINO 设备，RapidOCR 使用 OpenVINO CPU。省略时，服务会优先尝试 OpenVINO 能发现的 NPU，否则选 CPU。切换到 `GPU` 或 `NPU` 需要兼容的 Intel 硬件、宿主机驱动、容器内设备运行时和设备权限。Intel GPU 通常需要传入 `/dev/dri/renderD*` 并在容器中提供 Intel 计算运行时，Intel NPU 则需要相应的 NPU 驱动和设备节点。可用下面的命令确认容器实际能看到的设备。官方镜像的 CPU 配置可直接使用，GPU 和 NPU 需要按宿主机补齐依赖。参见 [Intel GPU 配置](https://docs.openvino.ai/2025/get-started/install-openvino/configurations/configurations-intel-gpu.html)和 [Intel NPU 配置](https://docs.openvino.ai/nightly/get-started/install-openvino/configurations/configurations-intel-npu.html)。
-
-```bash
-docker compose exec ai python -c 'from openvino import Core; print(Core().available_devices)'
-```
-
-### Vulkan（AMD 或 Intel GPU）
-
-在原生 Linux 或 NAS 上先运行 `ls -l /dev/dri/renderD*`，找到要传入容器的 GPU 渲染节点。镜像内置 Mesa Vulkan 驱动。在多显卡主机上，映射目标 GPU 对应的节点，下面的 `renderD128` 仅为示例。容器进程需要该节点的访问权限。
-
-```yaml
-image: siyuan044/trailsnap-ai:latest-vulkan
-devices:
-  - /dev/dri/renderD128:/dev/dri/renderD128
-```
-
-该镜像默认启用 `LLM_BACKEND=vulkan`。没有可用的硬件 Vulkan 设备或模型启动失败时，内置大模型会回退到 CPU。可用下列命令检查设备，运行一次内置大模型后，再从服务日志核对模型实际卸载情况。核显的可用共享内存会影响可加载的模型和效果。
-
-```bash
-docker compose exec ai sh -c 'LD_LIBRARY_PATH=/usr/local/llama-vulkan:$LD_LIBRARY_PATH /usr/local/llama-vulkan/llama-server --list-devices'
-docker compose logs ai
-```
-
-### CUDA（NVIDIA GPU）
-
-原生 Linux Docker Engine 需要安装 NVIDIA 驱动并按 [NVIDIA Container Toolkit 文档](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)配置 Docker。Windows Docker Desktop 需要 Windows NVIDIA 驱动及 WSL 2 后端，参见 [Docker Desktop GPU 支持](https://docs.docker.com/desktop/features/gpu/)。
-
-```yaml
-image: siyuan044/trailsnap-ai:latest-gpu
-deploy:
-  resources:
-    reservations:
-      devices:
-        - driver: nvidia
-          count: all
-          capabilities: [gpu]
-```
-
-```bash
-docker compose exec ai nvidia-smi
-docker compose exec ai llama-server --list-devices
-```
-
-### 应用修改并查看后端
-
-```bash
-docker compose pull ai
-docker compose up -d --no-deps ai
-```
-
-打开 **设置 → 本地识别模型 → AI 识别服务连接 → 当前推理后端**。页面会分别显示识别模型的首选后端、已经初始化过的模型会话和内置大模型状态。模型按需加载，运行一次对应功能后点击刷新。CUDA 镜像的 llama.cpp 默认自动选择设备及卸载量，实际卸载详情见 AI 容器日志。
 
 ## NAS 场景常见问题
 

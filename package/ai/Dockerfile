@@ -9,7 +9,6 @@
 # 根据 CPU 架构 (arm64 或 x86_64) 下载对应的 ubuntu 包。
 FROM python:3.12.12-slim AS llama
 ARG TARGETARCH
-ARG WITH_LLAMA_VULKAN=0
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates tar && \
     rm -rf /var/lib/apt/lists/* && \
     if [ "$TARGETARCH" = "arm64" ]; then \
@@ -21,15 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     fi && \
     mkdir -p /usr/local/llama && \
     tar -xzf llama.tar.gz -C /usr/local/llama --strip-components=1 && \
-    rm llama.tar.gz && \
-    mkdir -p /usr/local/llama-vulkan && \
-    if [ "$WITH_LLAMA_VULKAN" = "1" ]; then \
-        test "$TARGETARCH" = "amd64" && \
-        curl -fsSL -o llama-vulkan.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b12651/llama-b12651-bin-ubuntu-vulkan-x64.tar.gz && \
-        echo "0bbcf2093f15c64c8a9bf54b809c9b2c812b982992dc2fbc9b36720c1d32cf13  llama-vulkan.tar.gz" | sha256sum -c - && \
-        tar -xzf llama-vulkan.tar.gz -C /usr/local/llama-vulkan --strip-components=1 && \
-        rm llama-vulkan.tar.gz; \
-    fi
+    rm llama.tar.gz
 
 # ============ stage 2: builder —— 编译 insightface C++ 扩展 + uv sync ============
 FROM python:3.12.12-slim AS builder
@@ -50,9 +41,6 @@ RUN uv sync --extra cpu --no-dev --no-cache
 
 # ============ stage 3: runtime —— 只含运行时依赖 ============
 FROM python:3.12.12-slim AS runtime
-ARG WITH_LLAMA_VULKAN=0
-# The same build option selects the bundled runtime and its default LLM backend.
-ENV WITH_LLAMA_VULKAN=${WITH_LLAMA_VULKAN}
 WORKDIR /app
 # OpenCV 核心运行依赖。python:3.12-slim 自带 libstdc++6，满足 insightface 编译产物链接需求。
 # libgomp1：llama-server（预编译 llama.cpp 二进制）依赖 OpenMP 运行库 libgomp.so.1。
@@ -65,12 +53,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsm6 \
     libxext6 \
     libgomp1 \
-    $(if [ "$WITH_LLAMA_VULKAN" = "1" ]; then echo libvulkan1 mesa-vulkan-drivers; fi) \
     && rm -rf /var/lib/apt/lists/*
 
 # llama-server 二进制及其动态库，并注册到库搜索路径
 COPY --from=llama /usr/local/llama /usr/local/llama
-COPY --from=llama /usr/local/llama-vulkan /usr/local/llama-vulkan
 ENV LD_LIBRARY_PATH="/usr/local/llama:/usr/local/llama/lib64"
 ENV PATH="/usr/local/llama:/app/.venv/bin:${PATH}"
 RUN ldconfig

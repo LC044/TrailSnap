@@ -8,11 +8,9 @@ which the tests have historically skipped.
 """
 
 import base64
-import io
 from unittest.mock import MagicMock, patch
 
 import pytest
-from PIL import Image
 
 pytestmark = [pytest.mark.smoke]
 
@@ -76,37 +74,6 @@ def test_classify_yolo_raises_when_general_model_not_ready(service):
         downloader.is_ready.return_value = False
         with pytest.raises(Exception, match="General model is not ready"):
             service.classify_yolo(["aGVsbG8="])  # any base64
-
-
-@pytest.mark.parametrize("category_input_size, resize_count", [(224, 1), (192, 2)])
-def test_classify_yolo_reuses_preprocessing_only_for_matching_input(service, monkeypatch, category_input_size, resize_count):
-    from app.services import image_classification_service as ics
-
-    def wrapper(size, label):
-        model = ics.ONNXModelWrapper.__new__(ics.ONNXModelWrapper)
-        model.input_size = size
-        model.input_name = "images"
-        model.output_name = "scores"
-        model._supports_batch = False
-        model.names = {0: label}
-        model.session = MagicMock()
-        model.session.run.return_value = [[[0.99]]]
-        return model
-
-    general = wrapper(224, "scenery")
-    category = wrapper(category_input_size, "night")
-    monkeypatch.setattr(service, "_register_available_category_models", lambda: None)
-    monkeypatch.setattr(ics.ai_model_manager, "is_ready", lambda _: True)
-    monkeypatch.setattr(ics.model_manager, "get_model", lambda key: general if key.endswith("general") else category)
-    photo = io.BytesIO()
-    Image.new("RGB", (320, 240)).save(photo, format="PNG")
-    image = base64.b64encode(photo.getvalue()).decode("ascii")
-
-    with patch.object(Image.Image, "resize", autospec=True, side_effect=Image.Image.resize) as resize:
-        result = service.classify_yolo([image])
-
-    assert resize.call_count == resize_count
-    assert result == [{"status": "success", "predictions": [{"label": "夜景", "confidence": 0.99}]}]
 
 
 def test_classify_yolo_marks_invalid_base64_as_error(service):

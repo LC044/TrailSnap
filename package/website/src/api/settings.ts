@@ -1,12 +1,5 @@
 import request from '@/utils/request';
 
-export type AIInferenceRuntime = {
-  onnx_provider: string
-  onnx_device: string | null
-  sessions: Record<string, string[]>
-  llm: { configured: string; active: string | null }
-}
-
 export type GalleryRemoval = {
   id: string
   path: string
@@ -178,10 +171,6 @@ export const settingsApi = {
   },
   async verifyAIService(apiUrl: string) {
     const { data } = await request.post('/api/settings/verify-ai-service', { api_url: apiUrl })
-    return data
-  },
-  async getAIInferenceRuntime(): Promise<AIInferenceRuntime> {
-    const { data } = await request.get('/api/settings/ai-runtime', { silentError: true, retry: false })
     return data
   },
   async getAIModels() {

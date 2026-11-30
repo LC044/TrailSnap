@@ -50,10 +50,6 @@ def load_insightface_model():
                 else:
                     model.session = create_inference_session(model.model_file)
         app.prepare(ctx_id=0, det_size=_FACE_DET_SIZE)
-        if not desktop:
-            from app.services.desktop_device import record_onnx_session
-            for model in app.models.values():
-                record_onnx_session(model.model_file, model.session)
         logging.info("InsightFace model initialized successfully.")
         return app
     except Exception as e:

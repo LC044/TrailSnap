@@ -111,26 +111,10 @@ def desktop_device() -> dict:
 
 def record_session(model: str, providers: list[str], error: str | None = None):
     if "TS_AI_BACKEND" in os.environ:
-        record_runtime_session(model, providers, error)
-
-
-def record_onnx_session(model: str, session):
-    get_providers = getattr(session, "get_providers", None)
-    if callable(get_providers):
-        providers = get_providers()
-        if isinstance(providers, list) and providers:
-            record_runtime_session(model, providers)
-
-
-def record_runtime_session(model: str, providers: list[str], error: str | None = None):
-    with _lock:
-        _sessions[os.path.basename(str(model))] = {"providers": providers, "error": error}
-
-
-def recorded_sessions() -> dict:
-    with _lock:
-        return dict(_sessions)
+        with _lock:
+            _sessions[os.path.basename(str(model))] = {"providers": providers, "error": error}
 
 
 def runtime_status() -> dict:
-    return {**desktop_device(), "models": recorded_sessions()}
+    with _lock:
+        return {**desktop_device(), "models": dict(_sessions)}

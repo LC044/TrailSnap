@@ -1,7 +1,9 @@
 """Unit tests for the AI service system router (app/routers/system.py).
 
-Tests mount only the system router. Runtime observations are injected
-without loading models or accessing the database.
+The router exposes two read-only endpoints (health-check + version) and
+only depends on ``app.config.settings``.  Tests build a stripped FastAPI
+app that mounts only this router, so no models / databases / downloads
+are touched.
 """
 
 import pytest
@@ -58,23 +60,3 @@ def test_endpoints_remain_independent_no_shared_state_leak(ai_system_client):
 
     assert health1 == health2
     assert version1 == version2
-
-
-def test_runtime_reports_requested_and_observed_backends_separately(ai_system_client, monkeypatch):
-    monkeypatch.setattr(ai_system, "get_onnx_providers", lambda: (
-        ["OpenVINOExecutionProvider", "CPUExecutionProvider"], [{"device_type": "NPU"}, {}],
-    ))
-    monkeypatch.setattr(ai_system, "recorded_sessions", lambda: {
-        "example.onnx": {"providers": ["CPUExecutionProvider"], "error": "private error"},
-    })
-    monkeypatch.setattr(ai_system.llm_manager, "backend_status", lambda: {"configured": "vulkan", "active": "cpu"})
-
-    response = ai_system_client.get("/runtime")
-    assert response.status_code == 200
-    assert response.json()["code"] == 0
-    assert response.json()["data"] == {
-        "onnx_provider": "OpenVINOExecutionProvider",
-        "onnx_device": "NPU",
-        "sessions": {"example.onnx": ["CPUExecutionProvider"]},
-        "llm": {"configured": "vulkan", "active": "cpu"},
-    }

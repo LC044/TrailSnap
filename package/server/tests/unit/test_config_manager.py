@@ -381,16 +381,3 @@ def test_face_default_parameters_and_legacy_custom_thresholds():
     assert custom.face_cluster_merge_threshold == .05
     assert custom.face_identity_match_threshold == .18
     assert custom.face_identity_merge_threshold == .06
-
-
-def test_merge_visual_prompt_updates_exact_legacy_default_only(monkeypatch):
-    import hashlib
-    from importlib import import_module
-
-    module = import_module("app.core.config_manager")
-    legacy = "旧版默认提示词"
-    monkeypatch.setattr(module, "_LEGACY_VISUAL_PROMPT_HASHES", {hashlib.sha256(legacy.encode()).hexdigest()})
-    for stored, expected in ((legacy, module.DEFAULT_EVALUATION_PROMPT), (legacy + "（自定义）", legacy + "（自定义）")):
-        user_settings = {"ai": {"visual_evaluation_prompt": stored}}
-        assert config_manager.merge_user_settings(user_settings).ai.visual_evaluation_prompt == expected
-        assert user_settings["ai"]["visual_evaluation_prompt"] == stored

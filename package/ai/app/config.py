@@ -1,5 +1,4 @@
 import os
-from typing import Literal
 from pydantic_settings import BaseSettings
 
 
@@ -17,10 +16,6 @@ class Settings(BaseSettings):
     # AI Models Configuration
     MODEL_PATH: str = os.getenv("MODEL_PATH", os.path.expanduser("data/models"))
     LLM_MODEL_PATH: str = os.getenv("LLM_MODEL_PATH", "")
-    LLM_BACKEND: Literal["default", "cpu", "cuda", "vulkan"] = {
-        "0": "cpu", "1": "vulkan",
-    }.get(os.getenv("WITH_LLAMA_VULKAN", ""), "default")
-    LLAMA_VULKAN_SERVER_PATH: str = "/usr/local/llama-vulkan/llama-server"
     LLM_SERVER_PORT: int = os.getenv("LLM_SERVER_PORT", 8002)
     LLM_IDLE_TIMEOUT: int = os.getenv("LLM_IDLE_TIMEOUT", 300) # 5 minutes idle timeout for LLM subprocess
     # Memory Management
@@ -29,7 +24,6 @@ class Settings(BaseSettings):
     AI_ADMISSION_QUEUE: int = int(os.getenv("AI_ADMISSION_QUEUE", "2"))
     AI_ADMISSION_WAIT_SECONDS: float = float(os.getenv("AI_ADMISSION_WAIT_SECONDS", "10"))
     AI_SINGLE_MODEL_FAMILY: bool = os.getenv("AI_SINGLE_MODEL_FAMILY", "true").lower() in {"1", "true", "yes", "on"}
-    AI_LOG_INFERENCE_TIMINGS: bool = False
     AI_OCR_CONCURRENCY: int = int(os.getenv("AI_OCR_CONCURRENCY", "2" if (os.cpu_count() or 1) >= 8 else "1"))
     AI_CLASSIFICATION_CONCURRENCY: int = int(os.getenv("AI_CLASSIFICATION_CONCURRENCY", "2" if (os.cpu_count() or 1) >= 8 else "1"))
     AI_FACE_CONCURRENCY: int = int(os.getenv("AI_FACE_CONCURRENCY", "2" if (os.cpu_count() or 1) >= 8 else "1"))
