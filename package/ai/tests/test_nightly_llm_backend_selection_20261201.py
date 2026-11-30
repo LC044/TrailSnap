@@ -141,7 +141,7 @@ def test_cuda_backend_selects_the_requested_device(monkeypatch):
     """A requested CUDA device that exists enables the CUDA backend."""
     from app.services import llm_manager as lm
 
-    monkeypatch.setenv("LLAMA_ARG_DEVICE", "1")
+    monkeypatch.setenv("LLAMA_ARG_DEVICE", "CUDA1")
     _stub_devices(
         monkeypatch,
         [("CUDA0", ":", " NVIDIA GeForce RTX 4090"), ("CUDA1", ":", " NVIDIA GeForce RTX 5090")],
@@ -154,7 +154,7 @@ def test_cuda_backend_falls_back_to_cpu_for_an_unknown_device(monkeypatch):
     """A requested device that is absent keeps the process on the CPU."""
     from app.services import llm_manager as lm
 
-    monkeypatch.setenv("LLAMA_ARG_DEVICE", "3")
+    monkeypatch.setenv("LLAMA_ARG_DEVICE", "CUDA9")
     _stub_devices(monkeypatch, [("CUDA0", ":", " NVIDIA GeForce RTX 4090")])
 
     assert lm.LLMProcessManager._llama_cuda_backend("llama-server") == "cpu"
