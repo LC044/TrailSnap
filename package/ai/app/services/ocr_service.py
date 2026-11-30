@@ -91,9 +91,17 @@ def load_paddleocr_model():
             _ocr_engine_is_openvino = True
         except ImportError:
             pass
-        ocr = RapidOCR(
-            params=params,
-        )
+        ocr = RapidOCR(params=params)
+        if "TS_AI_BACKEND" not in os.environ:
+            from app.services.desktop_device import record_onnx_session, record_runtime_session
+            for stage, component_name in (("Det", "text_det"), ("Cls", "text_cls"), ("Rec", "text_rec")):
+                model_path = params[f"{stage}.model_path"]
+                if _ocr_engine_is_openvino:
+                    record_runtime_session(model_path, ["OpenVINO CPU"])
+                else:
+                    component = getattr(ocr, component_name, None)
+                    engine = getattr(component, "session", None)
+                    record_onnx_session(model_path, getattr(engine, "session", None))
         logging.info(
             "PaddleOCR model initialized successfully. "
             f"openvino_backend={_ocr_engine_is_openvino}"

@@ -1,7 +1,7 @@
 <template>
   <div class="ts-settings-page">
     <SettingsPageHeader title="外部图库" description="接入已有照片文件夹，TrailSnap 会为照片建立索引，不会移动或修改源文件。" />
-<BasicSettings category="gallery" embedded class="mb-6" />
+
 
     <div class="ts-surface ts-settings-panel min-w-0">
     <el-tabs v-model="activeTab" class="demo-tabs">
@@ -75,7 +75,6 @@
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="font-medium text-gray-900 dark:text-gray-200">添加照片目录</h3>
-              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">自动发现服务端已挂载的照片文件夹，也可以手动指定路径。</p>
             </div>
             <div class="flex gap-2">
               <el-button size="small" @click="showDockerGuide = true">{{ fnosMode ? '飞牛添加说明' : 'Docker 挂载说明' }}</el-button>
@@ -156,7 +155,6 @@
               >
                 添加选中的 {{ selectedPaths.length }} 个图库并扫描
               </el-button>
-              <span class="text-xs text-gray-400 dark:text-gray-500">添加后会自动在后台扫描，无需再手动点扫描</span>
             </div>
           </div>
         </div>
@@ -307,9 +305,11 @@
           </div>
         </el-form>
       </el-tab-pane>
+      <el-tab-pane label="扫描设置" name="scan_schedule">
+        <BasicSettings category="gallery" embedded class="mb-6" />
+      </el-tab-pane>
     </el-tabs>
     </div>
-
     <!-- 按服务端运行环境显示目录接入指引 -->
     <el-dialog v-model="showDockerGuide" :title="fnosMode ? '飞牛添加照片文件夹' : 'Docker 挂载配置'" width="min(640px, calc(100vw - 32px))">
       <div v-if="fnosMode" class="text-sm leading-7 ts-muted">

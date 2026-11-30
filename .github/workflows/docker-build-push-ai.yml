@@ -16,7 +16,7 @@ on:
       - '.github/workflows/docker-build-push-ai.yml'
       - '!package/ai/tests/**'
   schedule:
-    # 凌晨 4 点（北京时间，UTC+8）= UTC 20:00；每日构建并推送 AI 镜像（cpu/gpu/openvino）
+    # 凌晨 4 点（北京时间，UTC+8）= UTC 20:00；每日构建并推送 AI 镜像（cpu/gpu/openvino/vulkan）
     - cron: '0 20 * * *'
   workflow_dispatch:
 
@@ -45,6 +45,11 @@ jobs:
             dockerfile: Dockerfile.openvino
             platforms: linux/amd64
             tag_suffix: "-openvino"
+          - type: vulkan
+            dockerfile: Dockerfile
+            platforms: linux/amd64
+            tag_suffix: "-vulkan"
+            build_args: WITH_LLAMA_VULKAN=1
     # PR previews only build the CPU image; release/manual/scheduled builds keep the full matrix.
     steps:
       - name: Checkout code
@@ -118,6 +123,7 @@ jobs:
           context: ./package/ai
           file: ./package/ai/${{ matrix.dockerfile }}
           platforms: ${{ matrix.platforms }}
+          build-args: ${{ matrix.build_args }}
           push: true
           # ACR currently rejects BuildKit's OCI attestation manifest
           # (application/vnd.oci.empty.v1+json). Push the same plain image

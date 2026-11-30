@@ -8,6 +8,7 @@ from collections import OrderedDict
 from typing import List
 from PIL import Image
 
+from app.core.inference_timing import InferenceTiming
 from app.services.model_manager import model_manager
 from app.services.unified_model_manager import ai_model_manager
 from app.services.onnx_providers import create_inference_session, create_session_options, desktop_npu_device, get_onnx_providers
@@ -105,18 +106,17 @@ class ONNXCLIPImageWrapper:
         vision_model_path = os.path.join(model_dir, "visual.onnx")
         self.vision_session = create_inference_session(vision_model_path)
 
-    def encode_image(self, images: List[Image.Image]):
+    def encode_image(self, images: List[Image.Image], *, timing=None):
         import numpy as np
-        inputs = self.processor(images=images, return_tensors="np")
-        ort_inputs = {
-            self.vision_session.get_inputs()[0].name: inputs["pixel_values"]
-        }
-        outputs = self.vision_session.run(None, ort_inputs)
-        embeddings = outputs[0]
-        # Normalize
-        norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
-        normalized = embeddings / np.maximum(norms, 1e-12)
-        return normalized
+        timing = timing or InferenceTiming()
+        with timing.stage("preprocess"):
+            inputs = self.processor(images=images, return_tensors="np")
+            ort_inputs = {self.vision_session.get_inputs()[0].name: inputs["pixel_values"]}
+        with timing.stage("inference"):
+            embeddings = self.vision_session.run(None, ort_inputs)[0]
+        with timing.stage("postprocess"):
+            norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+            return embeddings / np.maximum(norms, 1e-12)
 
 class EmbeddingService:
     def __init__(self):
@@ -184,15 +184,18 @@ class EmbeddingService:
     async def embed_images(self, images_base64: List[str]) -> List[List[float]]:
         if not ai_model_manager.is_ready("clip_image"):
             raise Exception("Models are not ready yet. Please try again later.")
-        wrapper = model_manager.get_model("clip_image")
+        timing = InferenceTiming()
+        with timing.stage("model_load"):
+            wrapper = model_manager.get_model("clip_image")
         try:
             images = []
             positions = []
             first_decode_error = None
             for index, b64 in enumerate(images_base64):
                 try:
-                    image_data = base64.b64decode(b64.split(',', 1)[-1])
-                    image = Image.open(io.BytesIO(image_data)).convert("RGB")
+                    with timing.stage("decode"):
+                        image_data = base64.b64decode(b64.split(',', 1)[-1])
+                        image = Image.open(io.BytesIO(image_data)).convert("RGB")
                 except (ValueError, OSError,
                         Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
                     logging.warning("Cannot decode image embedding input %d: %s", index, exc)
@@ -205,13 +208,17 @@ class EmbeddingService:
             if first_decode_error is not None and not images:
                 raise first_decode_error
 
-            image_embs = await asyncio.to_thread(wrapper.encode_image, images)
-            embeddings = [[] for _ in images_base64]
-            for index, embedding in zip(positions, image_embs.tolist(), strict=True):
-                embeddings[index] = embedding
+            timing_kwargs = {"timing": timing} if isinstance(wrapper, ONNXCLIPImageWrapper) else {}
+            image_embs = await asyncio.to_thread(wrapper.encode_image, images, **timing_kwargs)
+            with timing.stage("postprocess"):
+                embeddings = [[] for _ in images_base64]
+                for index, embedding in zip(positions, image_embs.tolist(), strict=True):
+                    embeddings[index] = embedding
             return embeddings
         except Exception as e:
             logging.error(f"Error in image embedding: {e}\n{traceback.format_exc()}")
             raise e
+        finally:
+            timing.log("image_embedding", len(images_base64), decoded=len(images))
 
 embedding_service = EmbeddingService()

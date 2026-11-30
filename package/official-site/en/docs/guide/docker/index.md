@@ -108,60 +108,78 @@ TrailSnap has one user-facing address after startup:
 
 The browser, mobile app, PWA, and CLI all use this same address. Server, AI, and PostgreSQL remain private on the Compose network.
 
-## 4. GPU Acceleration Support (Optional)
+## 4. AI Inference Acceleration (Optional)
 
-If you have an NVIDIA GPU, you can enable GPU acceleration to speed up AI processing.
+Choose an image for your host hardware and workload. Merge the relevant fields below into `services.ai` in your existing Compose file and keep its volumes, network, and health check. These examples use Docker Hub. For the Aliyun registry, keep your original registry prefix and change the tag. Versioned tags use the same suffix, such as `<version>-vulkan`.
 
-### Prerequisites
+| Image tag | Hardware | TrailSnap workloads |
+| --- | --- | --- |
+| `latest` / `latest-cpu` | x86-64 and ARM64 CPUs | General-purpose CPU inference |
+| `latest-openvino` | Linux x86-64, primarily Intel CPUs | ONNX models for faces, classification, embeddings and ticket detection, plus RapidOCR. The built-in LLM uses CPU. |
+| `latest-vulkan` | Native Linux x86-64 with a compatible AMD or Intel GPU and driver | Built-in llama.cpp LLM, including supported vision encoder offload. Faces, OCR, classification, and embeddings use CPU. |
+| `latest-gpu` | NVIDIA GPU on Linux x86-64 or Windows Docker Desktop with WSL 2 | CUDA for ONNX Runtime, RapidOCR, and llama.cpp |
 
-1. NVIDIA graphics driver installed on the host.
-2. [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed.
+### OpenVINO (Intel)
 
-**[Windows Installation Steps]** (for other systems, please search for tutorials):
-
-**Step 1**: Open a WSL 2 Linux terminal
-Find your installed Linux distribution (e.g. Ubuntu) in the Windows Start Menu and open its terminal (not Windows PowerShell).
-
-**Step 2**: Install nvidia-docker2 in WSL 2
-For Ubuntu, run:
-
-```bash
-# 1. Set up NVIDIA software source
-distribution=$(. /etc/os-release;echo $ID$VERSION_ID)
-curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | sudo apt-key add -
-curl -s -L https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list | sudo tee /etc/apt/sources.list.d/nvidia-docker.list
-
-# 2. Update and install nvidia-docker2
-sudo apt-get update
-sudo apt-get install -y nvidia-docker2
-
-# 3. Restart Docker
-sudo systemctl restart docker
-```
-
-### Modify docker-compose.yml
-
-Make the following changes to the `ai` service:
-
-1. Change the image tag to the `-gpu` suffix (e.g. `latest-gpu`).
-2. Add a `deploy` section to request GPU resources.
+On Intel CPU hosts, this setup needs no device mapping. Merge into `services.ai`:
 
 ```yaml
-  ai:
-    image: crpi-d7wuvvdylhqugyu2.cn-hangzhou.personal.cr.aliyuncs.com/siyuan044/trailsnap-ai:latest-gpu
-    restart: always
-    expose: [ "8001" ]
-    networks: [ app-network ]
-    volumes:
-      - ./data:/app/data
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
+image: siyuan044/trailsnap-ai:latest-openvino
+environment:
+  OPENVINO_DEVICE: CPU
 ```
+
+`OPENVINO_DEVICE` selects the ONNX Runtime OpenVINO device. RapidOCR uses OpenVINO on CPU. When the variable is omitted, the service prefers a discoverable NPU, then CPU. Using `GPU` or `NPU` requires compatible hardware, a host driver, the device runtime inside the container, and device permissions. Intel GPUs typically need a `/dev/dri/renderD*` mapping and Intel compute runtime in the container. Intel NPUs need their own driver and device nodes. The packaged image supports CPU directly. See the [Intel GPU configuration guide](https://docs.openvino.ai/2025/get-started/install-openvino/configurations/configurations-intel-gpu.html) and [Intel NPU documentation](https://docs.openvino.ai/nightly/get-started/install-openvino/configurations/configurations-intel-npu.html) for device setup.
+
+```bash
+docker compose exec ai python -c 'from openvino import Core; print(Core().available_devices)'
+```
+
+### Vulkan (AMD or Intel GPU)
+
+On a native Linux or NAS host, use `ls -l /dev/dri/renderD*` to identify the target GPU. The image includes Mesa Vulkan drivers. Map that GPU's render node and give the container process access to it. Replace `renderD128` if your host uses a different node.
+
+```yaml
+image: siyuan044/trailsnap-ai:latest-vulkan
+devices:
+  - /dev/dri/renderD128:/dev/dri/renderD128
+```
+
+The image sets `LLM_BACKEND=vulkan` by default. The built-in LLM falls back to CPU if a hardware Vulkan device is unavailable or model startup fails. List the devices with the command below, then run a built-in LLM request and review the container logs for offload details. Available shared memory on an integrated GPU affects which models fit and how they perform.
+
+```bash
+docker compose exec ai sh -c 'LD_LIBRARY_PATH=/usr/local/llama-vulkan:$LD_LIBRARY_PATH /usr/local/llama-vulkan/llama-server --list-devices'
+docker compose logs ai
+```
+
+### CUDA (NVIDIA GPU)
+
+On native Linux Docker Engine, install the host NVIDIA driver and configure Docker using the [NVIDIA Container Toolkit guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). On Windows, use the Windows NVIDIA driver and the WSL 2 backend as described in [Docker Desktop GPU support](https://docs.docker.com/desktop/features/gpu/).
+
+```yaml
+image: siyuan044/trailsnap-ai:latest-gpu
+deploy:
+  resources:
+    reservations:
+      devices:
+        - driver: nvidia
+          count: all
+          capabilities: [gpu]
+```
+
+```bash
+docker compose exec ai nvidia-smi
+docker compose exec ai llama-server --list-devices
+```
+
+### Apply and verify
+
+```bash
+docker compose pull ai
+docker compose up -d --no-deps ai
+```
+
+Open **Settings → Local Recognition Models → AI Service Connection → Current inference backend**. It shows the preferred recognition backend, providers for model sessions that have initialized, and the built-in LLM status. Models load on demand. Run the relevant feature once and refresh the status. The CUDA image lets llama.cpp pick devices and offload amounts automatically. Check the AI container logs for offload details.
 
 ## 5. NAS Scenario FAQ
 

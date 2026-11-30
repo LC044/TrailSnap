@@ -288,6 +288,41 @@ def _ai_model_request(method: str, path: str, current_user: User, db: Session, j
         return BaseResponse.fail(code=503, msg="暂时无法准备 AI 模型，请稍后重试或重启行影集")
 
 
+class LlamaRuntimeStatus(BaseModel):
+    configured: str
+    active: str | None
+
+
+class AIInferenceRuntime(BaseModel):
+    onnx_provider: str
+    onnx_device: str | None = None
+    sessions: dict[str, list[str]]
+    llm: LlamaRuntimeStatus
+
+
+@router.get('/ai-runtime', response_model=BaseResponse[AIInferenceRuntime])
+def get_ai_runtime(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    config = config_manager.get_user_config(current_user.id, db)
+    api_url = config.ai.ai_api_url.rstrip('/')
+    try:
+        response = requests.get(f"{api_url}/runtime", timeout=5)
+        if response.status_code == 404:
+            return BaseResponse.fail(code=404, msg="当前 AI 服务版本未提供推理后端状态")
+        response.raise_for_status()
+    except requests.RequestException:
+        return BaseResponse.fail(code=503, msg="无法读取 AI 服务状态，请检查服务连接")
+    try:
+        body = response.json()
+        if not isinstance(body, dict) or body.get("code") != 0:
+            raise ValueError("Invalid AI runtime response envelope")
+        return BaseResponse.success(data=AIInferenceRuntime.model_validate(body.get("data")))
+    except ValueError:
+        return BaseResponse.fail(code=502, msg="AI 服务返回了无法识别的后端状态")
+
+
 @router.get('/ai-models', response_model=BaseResponse)
 def get_ai_models(
     db: Session = Depends(get_db),

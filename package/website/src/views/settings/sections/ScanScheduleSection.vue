@@ -19,7 +19,7 @@
             <el-checkbox v-for="(day, index) in ['周一', '周二', '周三', '周四', '周五', '周六', '周日']" :key="index" :value="index" class="!mr-0">{{ day }}</el-checkbox>
           </el-checkbox-group>
         </SettingsFormRow>
-        <SettingsFormRow label="执行时间" description="按服务器时区执行，建议选择空闲时段。" label-id="scan-time-label">
+        <SettingsFormRow label="执行时间" description="建议选择空闲时段。" label-id="scan-time-label">
           <UnifiedDatePicker v-model="scanScheduleForm.time" type="time" start="00:00" step="00:30" end="23:30" placeholder="选择时间" aria-labelledby="scan-time-label" />
         </SettingsFormRow>
       </template>

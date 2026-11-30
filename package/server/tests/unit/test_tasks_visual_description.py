@@ -193,8 +193,7 @@ async def test_multi_image_request_saves_results_by_number_and_isolates_missing_
         for i in range(1, 4)
     ]
     settings = AISettings(analysis_connection_id="external", analysis_images_per_request=4)
-    sample = {"description": "第一张", "tags": [], "memory_score": 50,
-              "beauty_score": 60, "reason": "清晰", "narrative": "记忆"}
+    sample = _dimension_sample(description="第一张")
     response = SimpleNamespace(content=json.dumps({
         "3": {**sample, "description": "第三张"}, "1": sample,
     }))
@@ -270,6 +269,150 @@ async def test_visual_request_timeout_does_not_trigger_format_fallback(monkeypat
     assert len(results) == (1 if connection == "builtin" else 2)
     assert all(result["status"] == "failed" and result["error"] == INFERENCE_TIMEOUT_PREFIX
                and not result.get("retry_as_single") for result in results)
+
+
+def _dimension_breakdown():
+    return {
+        "memory_dimensions": {
+            "subject": {"reason": "记录水边的桥", "score": 53.2},
+            "story": {"reason": "看不出具体事件", "score": 32},
+            "uniqueness": {"reason": "暖光与桥影同框", "score": 85},
+        },
+        "beauty_dimensions": {
+            "composition": {"reason": "桥面引导视线", "score": 80},
+            "light_color": {"reason": "暖色铺开但局部过曝", "score": 75},
+            "clarity": {"reason": "桥影边缘清楚", "score": 90},
+        },
+    }
+
+
+def _dimension_sample(**overrides):
+    return {
+        "description": "低空有太阳", "tags": ["风景"],
+        **{
+            f"{group.split('_')[0]}_{key}_{kind}": value
+            for group, entries in _dimension_breakdown().items()
+            for key, entry in entries.items()
+            for kind, value in entry.items()
+        },
+        "narrative": "沿着水面看过去",
+        **overrides,
+    }
+
+
+def test_visual_prompts_request_reason_before_scores():
+    from app.core.config_manager import DEFAULT_EVALUATION_PROMPT
+    from app.service.tasks.visual_description import (
+        VISUAL_OUTPUT_CONSTRAINT,
+        VISUAL_RESULT_SCHEMA,
+        VISUAL_SCORE_ORDER,
+        _batch_prompt,
+    )
+
+    def assert_reason_before_scores(example):
+        assert list(example) == list(_dimension_sample())
+        assert all(example[key] is None for key in example if key.endswith('_score'))
+
+    assert '_score"' not in DEFAULT_EVALUATION_PROMPT
+    assert_reason_before_scores(json.loads(VISUAL_RESULT_SCHEMA))
+    assert VISUAL_SCORE_ORDER in VISUAL_OUTPUT_CONSTRAINT
+
+    batch = _batch_prompt(DEFAULT_EVALUATION_PROMPT, ["1", "2"])
+    assert VISUAL_SCORE_ORDER in batch
+    examples = json.loads(batch.split("输出结构示例：\n", 1)[1])
+    assert list(examples) == ["1", "2"]
+    for example in examples.values():
+        assert_reason_before_scores(example)
+
+
+def test_visual_dimensions_aggregate_independently_and_ignore_model_totals():
+    from app.service.tasks.visual_description import parse_visual_result
+
+    payload = _dimension_sample(memory_score=100, beauty_score=0, reason="应忽略")
+    result = parse_visual_result(json.dumps(payload), require_dimensions=True)
+    assert result["memory_score"] == 56.7
+    assert result["beauty_score"] == 81.7
+    for group, entries in _dimension_breakdown().items():
+        assert result[group] == entries
+        for entry in entries.values():
+            assert f'{entry["reason"]}（{entry["score"]:g} 分）' in result["reason"]
+    assert '应忽略' not in result["reason"]
+
+
+@pytest.mark.parametrize("value", [True, "75", None, -0.1, 100.1, float("nan"), float("inf")])
+def test_visual_dimensions_reject_bad_scores(value):
+    from app.service.tasks.visual_description import VisualDescriptionFormatError, parse_visual_result
+
+    payload = _dimension_sample()
+    payload["memory_story_score"] = value
+    with pytest.raises(VisualDescriptionFormatError, match="memory_story_score"):
+        parse_visual_result(json.dumps(payload))
+
+
+@pytest.mark.parametrize("missing_field", ["beauty_clarity_reason", "beauty_clarity_score"])
+def test_visual_dimensions_reject_incomplete_data_without_falling_back(missing_field):
+    from app.service.tasks.visual_description import VisualDescriptionFormatError, parse_visual_result
+
+    payload = _dimension_sample(memory_score=50, beauty_score=60, reason="旧结果")
+    del payload[missing_field]
+    with pytest.raises(VisualDescriptionFormatError, match=missing_field):
+        parse_visual_result(json.dumps(payload))
+
+
+def test_visual_dimensions_require_nonempty_reason():
+    from app.service.tasks.visual_description import VisualDescriptionFormatError, parse_visual_result
+
+    with pytest.raises(VisualDescriptionFormatError, match="beauty_clarity_reason"):
+        parse_visual_result(json.dumps(_dimension_sample(beauty_clarity_reason=" ")))
+
+
+@pytest.mark.asyncio
+async def test_visual_dimension_repair_keeps_the_same_schema():
+    from app.service.tasks.visual_description import (
+        VISUAL_RESULT_SCHEMA, VISUAL_SCORE_ORDER, parse_visual_result_with_repair,
+    )
+
+    valid = json.dumps(_dimension_sample())
+    malformed = valid.replace('"memory_subject_score": 53.2', '"memory_subject_score": 53.2,', 1)
+    client = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(content=valid)))
+    result = await parse_visual_result_with_repair(client, malformed, "photo", require_dimensions=True)
+    client.ainvoke.assert_awaited_once()
+    repair_prompt = client.ainvoke.await_args.args[0][1]["content"]
+    assert VISUAL_RESULT_SCHEMA in repair_prompt
+    assert VISUAL_SCORE_ORDER in repair_prompt
+    assert result["memory_score"] == 56.7
+
+
+@pytest.mark.asyncio
+async def test_visual_dimension_repair_does_not_invent_missing_scores():
+    from app.service.tasks.visual_description import VisualDescriptionFormatError, parse_visual_result_with_repair
+
+    payload = _dimension_sample(beauty_clarity_score=None)
+    response = f'```json\n{json.dumps(payload)}\n```'
+    client = SimpleNamespace(ainvoke=AsyncMock())
+    with pytest.raises(VisualDescriptionFormatError, match="beauty_clarity_score"):
+        await parse_visual_result_with_repair(client, response, "photo", require_dimensions=True)
+    client.ainvoke.assert_not_awaited()
+
+
+def test_visual_result_combines_split_reasons_for_existing_storage():
+    from app.service.tasks.visual_description import parse_visual_result
+
+    payload = {
+        "description": "低空有太阳", "tags": ["风景"], "narrative": "沿着水面看过去",
+        "memory_reason": "光线难得", "memory_score": 80,
+        "beauty_reason": "桥梁剪影清晰", "beauty_score": 85,
+    }
+    assert parse_visual_result(json.dumps(payload)) == {
+        **payload, "reason": "回忆价值：光线难得；美观程度：桥梁剪影清晰",
+    }
+
+    from app.service.tasks.visual_description import VisualDescriptionFormatError
+
+    del payload["beauty_reason"]
+    payload["reason"] = "旧版综合理由"
+    with pytest.raises(VisualDescriptionFormatError, match="beauty_reason"):
+        parse_visual_result(json.dumps(payload))
 
 
 def test_batch_prompt_keeps_analysis_criteria_in_the_shared_prefix():
