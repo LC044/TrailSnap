@@ -86,4 +86,40 @@ test.describe('Nightly view coverage — chapter & memory @views-coverage', () =
     await expect(page.getByRole('heading', { name: '记忆', level: 1 })).toBeVisible({ timeout: 10_000 })
     await expect(page.getByRole('link', { name: /新建记忆/ }).first()).toBeVisible()
   })
+
+  test('MemoryList appends the next batch and restores the visible card after returning', async ({ page }) => {
+    await useFakeSession(page)
+    const items = Array.from({ length: 40 }, (_, index) => ({
+      id: `memory-${index + 1}`, title: `测试记忆 ${index + 1}`, status: 'confirmed',
+      start_time: null, end_time: null, story: '', places: [], people: [], evidence: [], photo_ids: [],
+    }))
+    await page.route('**/api/memories/counts**', route => route.fulfill({
+      json: response({ candidate: 0, confirmed: items.length, ignored: 0 }),
+    }))
+    await page.route('**/api/chapters**', route => route.fulfill({
+      json: response({ total: 0, items: [] }),
+    }))
+    await page.route(/\/api\/memories\?/, route => {
+      const query = new URL(route.request().url()).searchParams
+      const skip = Number(query.get('skip'))
+      const limit = Number(query.get('limit'))
+      return route.fulfill({ json: response({ total: items.length, items: items.slice(skip, skip + limit) }) })
+    })
+    await page.route('**/api/memories/memory-24', route => route.fulfill({ status: 404, json: {} }))
+    await page.goto('/memories')
+    const scroller = page.locator('.ts-main-scroll')
+    const cards = page.locator('[data-memory-id]')
+    await expect(cards).toHaveCount(20)
+    await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+    await expect(cards).toHaveCount(40)
+    const card = page.getByRole('link', { name: '测试记忆 24', exact: true })
+    await card.scrollIntoViewIfNeeded()
+    const top = await scroller.evaluate(element => element.scrollTop)
+    expect(top).toBeGreaterThan(0)
+    await card.click()
+    await expect(page).toHaveURL(/\/memories\/memory-24$/)
+    await page.getByRole('button', { name: '返回', exact: true }).click()
+    await expect(cards).toHaveCount(40)
+    await expect.poll(() => scroller.evaluate((element, savedTop) => Math.abs(element.scrollTop - savedTop), top)).toBeLessThan(5)
+  })
 })
