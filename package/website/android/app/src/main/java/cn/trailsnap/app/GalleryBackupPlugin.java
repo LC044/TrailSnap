@@ -39,8 +39,10 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -191,9 +193,10 @@ public class GalleryBackupPlugin extends Plugin {
             List<Asset> probedVideos = videoPermissionGranted() && !initializeCompanionCursor
                 ? query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video", 0L, companionVideoId, limit, sourcePaths, true)
                 : new ArrayList<>();
-            for (Asset asset : images) asset.liveCompanion = findLiveCompanion(asset);
-            for (Asset asset : regularVideos) asset.liveCompanion = findLiveCompanion(asset);
-            for (Asset asset : probedVideos) asset.liveCompanion = findLiveCompanion(asset);
+            List<Asset> companionProbes = new ArrayList<>(images);
+            companionProbes.addAll(regularVideos);
+            companionProbes.addAll(probedVideos);
+            attachLiveCompanions(companionProbes);
 
             Set<Long> currentImageIds = new HashSet<>();
             for (Asset image : images) currentImageIds.add(image.id);
@@ -627,7 +630,67 @@ public class GalleryBackupPlugin extends Plugin {
         return slash >= 0 ? normalized.substring(slash + 1) : normalized;
     }
 
-    private Asset findLiveCompanion(Asset asset) {
+    // SQLite's bind-variable limit is 999 on older devices; a page of assets
+    // with up to four candidate names each stays well below it per query.
+    private static final int COMPANION_NAME_CHUNK = 300;
+
+    private void attachLiveCompanions(List<Asset> assets) {
+        // One ContentResolver round-trip per collection for the whole page
+        // instead of one per asset. Every query crosses into MediaProvider, and
+        // dozens of them at each page boundary stalled the backup for seconds.
+        Map<Uri, List<Asset>> pending = new LinkedHashMap<>();
+        for (Asset asset : assets) {
+            if (asset.mediaDirectory == null || asset.mediaDirectory.isEmpty()) continue;
+            CompanionSpec spec = companionSpec(asset);
+            if (spec == null) continue;
+            List<Asset> group = pending.get(spec.collection);
+            if (group == null) {
+                group = new ArrayList<>();
+                pending.put(spec.collection, group);
+            }
+            group.add(asset);
+        }
+        for (Map.Entry<Uri, List<Asset>> entry : pending.entrySet()) {
+            List<Asset> group = entry.getValue();
+            String kind = companionSpec(group.get(0)).kind;
+            Set<String> names = new LinkedHashSet<>();
+            Set<String> directories = new LinkedHashSet<>();
+            for (Asset asset : group) {
+                names.addAll(companionSpec(asset).names);
+                directories.add(asset.mediaDirectory);
+            }
+            List<String> nameList = new ArrayList<>(names);
+            List<String> directoryList = new ArrayList<>(directories);
+            Map<String, Asset> found = new HashMap<>();
+            for (int start = 0; start < nameList.size(); start += COMPANION_NAME_CHUNK) {
+                found.putAll(queryAssetsByNames(entry.getKey(), kind,
+                    nameList.subList(start, Math.min(nameList.size(), start + COMPANION_NAME_CHUNK)), directoryList));
+            }
+            for (Asset asset : group) {
+                Asset companion = null;
+                for (String name : companionSpec(asset).names) {
+                    companion = found.get(companionKey(asset.mediaDirectory, name));
+                    if (companion != null) break;
+                }
+                if (companion == null) continue;
+                // MediaStore.DATE_TAKEN is not comparable across all vendors:
+                // imported iPhone clips, cloud restores and edited files may use
+                // different time zones or fallback timestamps. Same directory +
+                // exact stem + a valid image/video extension pair is the stable
+                // identity available here.
+                asset.liveCompanion = "image".equals(asset.kind)
+                    ? (isSupportedLivePairName(asset.name, companion.name) ? companion : null)
+                    : (isSupportedLivePairName(companion.name, asset.name) ? companion : null);
+            }
+        }
+    }
+
+    private static String companionKey(String directory, String lowerName) {
+        return (directory == null ? "" : directory) + "\n" + lowerName;
+    }
+
+    /** Candidate companion file names for an asset, or null when it cannot be part of a live photo. */
+    private static CompanionSpec companionSpec(Asset asset) {
         String lowerName = asset.name.toLowerCase(Locale.ROOT);
         int dot = lowerName.lastIndexOf('.');
         if (dot <= 0) return null;
@@ -661,15 +724,7 @@ public class GalleryBackupPlugin extends Plugin {
             collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
             kind = "image";
         }
-        Asset companion = findAssetByNames(collection, kind, names, asset.mediaDirectory);
-        if (companion == null) return null;
-        // MediaStore.DATE_TAKEN is not comparable across all vendors: imported
-        // iPhone clips, cloud restores and edited files may use different time
-        // zones or fallback timestamps. Same directory + exact stem + a valid
-        // image/video extension pair is the stable identity available here.
-        return "image".equals(asset.kind)
-            ? (isSupportedLivePairName(asset.name, companion.name) ? companion : null)
-            : (isSupportedLivePairName(companion.name, asset.name) ? companion : null);
+        return new CompanionSpec(collection, kind, names);
     }
 
     static boolean isSupportedLivePairName(String imageName, String videoName) {
@@ -691,8 +746,10 @@ public class GalleryBackupPlugin extends Plugin {
         return false;
     }
 
-    private Asset findAssetByNames(Uri collection, String kind, List<String> names, String mediaDirectory) {
-        if (mediaDirectory == null || mediaDirectory.isEmpty() || names.isEmpty()) return null;
+    /** Finds every asset named in {@code names} inside {@code directories}, keyed by {@link #companionKey}. */
+    private Map<String, Asset> queryAssetsByNames(Uri collection, String kind, List<String> names, List<String> directories) {
+        Map<String, Asset> result = new HashMap<>();
+        if (names.isEmpty() || directories.isEmpty()) return result;
         boolean modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
         String pathColumn = modern ? MediaStore.MediaColumns.RELATIVE_PATH : MediaStore.MediaColumns.DATA;
         String takenColumnName = "video".equals(kind)
@@ -711,36 +768,54 @@ public class GalleryBackupPlugin extends Plugin {
             args.add(names.get(index));
         }
         if (modern) {
-            selection.append(") AND ").append(MediaStore.MediaColumns.RELATIVE_PATH).append(" = ?");
-            args.add(normalizeRelativePath(mediaDirectory));
+            selection.append(") AND ").append(MediaStore.MediaColumns.RELATIVE_PATH).append(" IN (");
+            for (int index = 0; index < directories.size(); index++) {
+                if (index > 0) selection.append(',');
+                selection.append('?');
+                args.add(normalizeRelativePath(directories.get(index)));
+            }
+            selection.append(')');
         } else {
-            selection.append(") AND ").append(MediaStore.MediaColumns.DATA).append(" LIKE ?");
-            args.add(mediaDirectory + File.separator + "%");
+            selection.append(") AND (");
+            for (int index = 0; index < directories.size(); index++) {
+                if (index > 0) selection.append(" OR ");
+                selection.append(MediaStore.MediaColumns.DATA).append(" LIKE ?");
+                args.add(directories.get(index) + File.separator + "%");
+            }
+            selection.append(')');
         }
         try (Cursor cursor = getContext().getContentResolver().query(
             collection, projection, selection.toString(), args.toArray(new String[0]), null
         )) {
-            if (cursor == null || !cursor.moveToFirst()) return null;
-            long id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID));
-            String rawPath = cursor.getString(cursor.getColumnIndexOrThrow(pathColumn));
-            String relativePath = modern ? normalizeRelativePath(rawPath) : normalizeLegacyAssetPath(rawPath);
-            String directory = modern ? normalizeRelativePath(rawPath) : new File(rawPath).getParent();
-            int takenIndex = cursor.getColumnIndex(takenColumnName);
-            int addedIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED);
-            return new Asset(
-                id, kind,
-                cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)),
-                cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)),
-                cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)),
-                cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)) * 1000L,
-                chooseTakenMs(takenIndex >= 0 ? cursor.getLong(takenIndex) : 0L, cursor.getLong(addedIndex)),
-                relativePath, directory, Uri.withAppendedPath(collection, String.valueOf(id))
-            );
+            if (cursor == null) return result;
+            int idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
+            int nameColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
+            int mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE);
+            int sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);
+            int modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED);
+            int takenColumn = cursor.getColumnIndex(takenColumnName);
+            int addedColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED);
+            int pathIndex = cursor.getColumnIndexOrThrow(pathColumn);
+            while (cursor.moveToNext()) {
+                long id = cursor.getLong(idColumn);
+                String rawPath = cursor.getString(pathIndex);
+                String relativePath = modern ? normalizeRelativePath(rawPath) : normalizeLegacyAssetPath(rawPath);
+                String directory = modern ? normalizeRelativePath(rawPath) : new File(rawPath).getParent();
+                String name = cursor.getString(nameColumn);
+                if (name == null) continue;
+                Asset asset = new Asset(
+                    id, kind, name, cursor.getString(mimeColumn), cursor.getLong(sizeColumn),
+                    cursor.getLong(modifiedColumn) * 1000L,
+                    chooseTakenMs(takenColumn >= 0 ? cursor.getLong(takenColumn) : 0L, cursor.getLong(addedColumn)),
+                    relativePath, directory, Uri.withAppendedPath(collection, String.valueOf(id))
+                );
+                result.putIfAbsent(companionKey(directory, name.toLowerCase(Locale.ROOT)), asset);
+            }
         } catch (SecurityException ignored) {
             // The user may grant image access but deny video access. In that
             // case the still image remains a normal backup item.
-            return null;
         }
+        return result;
     }
 
     @PluginMethod
@@ -890,6 +965,18 @@ public class GalleryBackupPlugin extends Plugin {
         SelectionSpec(String where, String[] args) {
             this.where = where;
             this.args = args;
+        }
+    }
+
+    private static class CompanionSpec {
+        final Uri collection;
+        final String kind;
+        final List<String> names;
+
+        CompanionSpec(Uri collection, String kind, List<String> names) {
+            this.collection = collection;
+            this.kind = kind;
+            this.names = names;
         }
     }
 

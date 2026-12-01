@@ -169,26 +169,30 @@ export function takeTransferBatch<T extends { size: number }>(items: T[], tuning
   return batch
 }
 
-/** Bounded preparation overlaps transfer; free slots immediately take ready files. */
+/** Bounded preparation overlaps transfer; free slots immediately take ready files.
+ *  `items` may be an async iterable, letting a producer keep feeding the pipeline
+ *  across pages without the transfer slots draining between them. */
 export async function transferPipeline<T, R extends { size: number }>(
-  items: readonly T[], preparationConcurrency: number,
+  items: readonly T[] | AsyncIterable<T>, preparationConcurrency: number,
   tuning: () => Pick<TransferTuning, 'mediaConcurrency' | 'maxInFlightBytes'>,
   prepare: (item: T) => Promise<R | null>, transfer: (item: R) => Promise<void>,
 ) {
+  const source: AsyncIterable<T> = Symbol.asyncIterator in items
+    ? items
+    : (async function* () { yield* items })()
   const ready: R[] = []
   const active = new Set<Promise<void>>()
-  let next = 0, producers = Math.min(items.length, Math.max(1, preparationConcurrency)), bytes = 0
+  let producers = Math.max(1, preparationConcurrency), bytes = 0
   let failure: unknown
   const waiters = new Set<() => void>()
   const wait = () => new Promise<void>(resolve => { waiters.add(resolve) })
   const notify = () => { const pending = [...waiters]; waiters.clear(); pending.forEach(resolve => resolve()) }
   const producerTasks = Array.from({ length: producers }, async () => {
     try {
-      while (!failure) {
-        const index = next++
-        if (index >= items.length) break
-        const item = await prepare(items[index]!)
-        if (item && !failure) ready.push(item)
+      for await (const item of source) {
+        if (failure) break
+        const prepared = await prepare(item)
+        if (prepared && !failure) ready.push(prepared)
         notify()
         while (!failure && ready.length >= Math.max(1, tuning().mediaConcurrency) * 2) {
           await wait()
