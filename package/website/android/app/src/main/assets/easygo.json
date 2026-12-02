@@ -1,0 +1,28 @@
+{
+  "easyGoVersion": "1.0",
+  "client": "cn.trailsnap.app",
+  "logicEntities": [
+    {
+      "head": {
+        "function": "magicwindow",
+        "required": "true"
+      },
+      "body": {
+        "mode": "1",
+        "excludeDevice": "PAD|FOLD",
+        "activityPairs": [],
+        "transActivities": [],
+        "Activities": [
+          {
+            "name": "cn.trailsnap.app.MainActivity",
+            "defaultFullScreen": "true"
+          }
+        ],
+        "UX": {
+          "supportRotationUxCompat": "false",
+          "isDraggable": "false"
+        }
+      }
+    }
+  ]
+}

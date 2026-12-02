@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+
+    <!-- 112x112dp rounded-square badge (rx=26dp) centered in 288x288dp SplashScreen safe zone -->
+    <path android:pathData="M114,88 L174,88 A26,26 0 0 1 200,114 L200,174 A26,26 0 0 1 174,200 L114,200 A26,26 0 0 1 88,174 L88,114 A26,26 0 0 1 114,88 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="88"
+                android:startY="88"
+                android:endX="200"
+                android:endY="200"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF3246B4" />
+                <item android:offset="1" android:color="#FF48C7A0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#0DFFFFFF"
+        android:pathData="M114,88 L174,88 A26,26 0 0 1 200,114 L200,174 A26,26 0 0 1 174,200 L114,200 A26,26 0 0 1 88,174 L88,114 A26,26 0 0 1 114,88 Z" />
+
+    <!-- Location pin rings -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M138.4,109.28 A12.32,12.32 0 1 0 138.4,133.92 A12.32,12.32 0 1 0 138.4,109.28 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.08" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M138.4,117.68 A3.92,3.92 0 1 0 138.4,125.52 A3.92,3.92 0 1 0 138.4,117.68 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.08" />
+
+    <!-- Winding trail -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M138.4,133.92 C138.4,149.6 163.6,141.2 163.6,155.2 C163.6,163.6 149.6,172.0 141.2,174.8 C132.8,177.6 127.2,174.8 121.6,172.0 C116.0,169.2 118.8,160.8 127.2,155.2 C135.6,149.6 149.6,155.2 155.2,160.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.08" />
+
+    <!-- Dotted arc -->
+    <path
+        android:fillColor="#B3FFFFFF"
+        android:pathData="M144.0,143.16 A0.84,0.84 0 1 0 144.0,144.84 A0.84,0.84 0 1 0 144.0,143.16 Z M147.65,144.5 A0.84,0.84 0 1 0 147.65,146.18 A0.84,0.84 0 1 0 147.65,144.5 Z M151.71,145.18 A0.84,0.84 0 1 0 151.71,146.86 A0.84,0.84 0 1 0 151.71,145.18 Z M155.89,145.18 A0.84,0.84 0 1 0 155.89,146.86 A0.84,0.84 0 1 0 155.89,145.18 Z M159.95,144.5 A0.84,0.84 0 1 0 159.95,146.18 A0.84,0.84 0 1 0 159.95,144.5 Z M163.6,143.16 A0.84,0.84 0 1 0 163.6,144.84 A0.84,0.84 0 1 0 163.6,143.16 Z" />
+
+    <!-- Stacked photo cards -->
+    <path
+        android:fillColor="#4DFFFFFF"
+        android:pathData="M157.3,167.13 L174.04,153.77 C175.09,152.93 176.63,153.11 177.46,154.17 L186.29,165.51 C187.11,166.57 186.92,168.09 185.86,168.91 L169.12,182.27 C168.07,183.11 166.53,182.93 165.7,181.87 L156.87,170.53 C156.05,169.47 156.24,167.95 157.3,167.13 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M157.39,165.9 L175.23,154.05 C176.35,153.31 177.87,153.62 178.6,154.75 L186.41,166.81 C187.14,167.94 186.81,169.44 185.68,170.16 L167.84,182.01 C166.72,182.76 165.2,182.44 164.47,181.32 L156.66,169.25 C155.93,168.12 156.26,166.62 157.39,165.9 Z" />
+
+    <!-- Photo card landscape details -->
+    <path
+        android:fillColor="#9948C7A0"
+        android:pathData="M166.59,179.46 L166.62,169.37 L174.38,170.95 L174.41,160.85 L185.26,167.1 Z" />
+    <path
+        android:fillColor="#FFFFB74D"
+        android:pathData="M172.87,156.28 A2.24,2.24 0 1 0 172.87,160.76 A2.24,2.24 0 1 0 172.87,156.28 Z" />
+    <path
+        android:fillColor="#663246B4"
+        android:pathData="M168.13,181.8 L179.81,174.07 L180.42,175.01 L168.75,182.73 Z" />
+    <path
+        android:fillColor="#663246B4"
+        android:pathData="M169.68,184.13 L176.68,179.5 L177.3,180.43 L170.29,185.07 Z" />
+</vector>
