@@ -72,6 +72,15 @@ export function useVirtualLayout(options: UseVirtualLayoutOptions) {
       ?? getPhotoColumns(containerWidth.value || window.innerWidth, viewSize.value)
   }
 
+  const sortedTimelineItems = computed<TimelineItem[]>(() => {
+    if (!timelineStats.value?.timeline) return []
+    return [...timelineStats.value.timeline].sort((a, b) => {
+      if (a.year !== b.year) return b.year - a.year
+      if (a.month !== b.month) return b.month - a.month
+      return b.day - a.day
+    })
+  })
+
   const recalculateLayout = () => {
     // If no timeline, check if we have photos to show in a flat list
     if (!timelineStats.value?.timeline && photos.value.length === 0) {
@@ -81,13 +90,7 @@ export function useVirtualLayout(options: UseVirtualLayoutOptions) {
     }
 
     // Prepare timeline data
-    let timeline = timelineStats.value?.timeline 
-      ? [...timelineStats.value.timeline].sort((a, b) => {
-          if (a.year !== b.year) return b.year - a.year
-          if (a.month !== b.month) return b.month - a.month
-          return b.day - a.day
-        })
-      : []
+    let timeline = sortedTimelineItems.value
 
     // If no timeline data but we have photos, create a dummy timeline item
     if (timeline.length === 0 && photos.value.length > 0) {
@@ -315,8 +318,8 @@ export function useVirtualLayout(options: UseVirtualLayoutOptions) {
       () => options.columnCount?.value,
       () => options.gridGap?.value,
       () => options.dateHeaderMode?.value,
-      () => photos.value,
-      () => photos.value.length,
+      () => (!timelineStats.value?.timeline?.length || layoutMode.value === 'waterfall' || layoutMode.value === 'moments') ? photos.value : null,
+      () => (!timelineStats.value?.timeline?.length || layoutMode.value === 'waterfall' || layoutMode.value === 'moments') ? photos.value.length : 0,
       () => JSON.stringify(options.dayHighlights?.value),
       () => options.expandedDays?.value.size,
       () => {

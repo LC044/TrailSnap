@@ -252,6 +252,7 @@ const handlePhotoUpdate = (event: { id: string; filename?: string; photo_time?: 
     if (photoStore.timeField === 'photo_time') image.timestamp = event.photo_time ? new Date(event.photo_time).getTime() : NaN
     photoStore.markDataStale('EXTRACT_METADATA')
   }
+  if (image) photoStore.images = [...photoStore.images]
 }
 
 const refreshPhotoData = async () => {

@@ -905,7 +905,11 @@ watch(() => userStore.userInfo?.id, () => {
 })
 watch(() => props.photos, (photos, previous) => {
   const anchor = timeAnchor.value
-  if (!props.enableTimeBrowse || !anchor || !previous.some(item => item.id === anchor.id) || photos.some(item => item.id === anchor.id)) return
+  if (!props.enableTimeBrowse || !anchor) return
+  const stillPresent = store.value?.hasLoadedPhoto
+    ? store.value.hasLoadedPhoto(anchor.id)
+    : photos.some(item => item.id === anchor.id)
+  if (stillPresent || !previous.some(item => item.id === anchor.id)) return
   timeAnchor.value = nearestTimelinePhoto(photos, anchor)
 })
 watch(layoutMode, mode => {

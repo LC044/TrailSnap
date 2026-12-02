@@ -168,3 +168,13 @@ test('legacy cancel tokens also cancel backoff; canceled requests never display 
   await assert.rejects(canceled.service.get('/storage'));
   assert.equal(canceled.messages.length, 0);
 });
+
+test('paramsSerializer preserves URLSearchParams entries without serializing prototype methods', async () => {
+  const h = harness(['ok']);
+  const params = new URLSearchParams();
+  params.append('years', '2025');
+  params.append('years', '2026');
+  await h.service.get('/api/chapters/year-links', { params });
+  const serialized = h.service.getUri({ url: '/api/chapters/year-links', params });
+  assert.equal(serialized, '/api/chapters/year-links?years=2025&years=2026');
+});
