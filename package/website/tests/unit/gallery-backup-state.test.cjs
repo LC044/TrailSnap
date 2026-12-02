@@ -150,6 +150,69 @@ test('a provider repeating the same page stops with a retryable error', async ()
   assert.match(backup.lastError.value, /图库扫描未能进入下一批/)
 })
 
+const pageAssets = [1, 2, 3].map(id => ({ kind: 'image', name: `${id}.jpg`, uri: String(id), backupKey: `key-${id}`, size: 5, modifiedMs: id, takenMs: 0, relativePath: '' }))
+const pageOf = ids => ({ assets: ids.map(id => pageAssets[id - 1]), imageModified: Math.max(...ids), imageId: Math.max(...ids), videoModified: 0, videoId: 0, companionVideoId: 0, hasMore: Math.max(...ids) < 3 })
+const cursorSaved = (saved, imageId) => [...saved.values()].some(value => { try { return JSON.parse(value).imageId === imageId } catch { return false } })
+
+function mockTwoPageRun(native, album, uploadPhoto) {
+  native.countAssets = async () => ({ count: 3, bytes: 15 })
+  const scans = []
+  native.listAssets = async cursor => { scans.push(cursor.imageId); return pageOf(cursor.imageId ? [3] : [1, 2]) }
+  native.calculateAssetMd5 = async ({ uri }) => ({ md5: uri.repeat(32) })
+  native.exportAsset = async () => ({ path: 'data:application/octet-stream;base64,YWJjZGU=' })
+  native.releaseAsset = async () => {}
+  album.checkBackupKeys = async () => ({ existing: new Set(), complete: new Set(), livePhotos: new Set(), hashes: new Set() })
+  album.uploadPhoto = uploadPhoto
+  return scans
+}
+
+test('the next page is scanned while the current page uploads and the cursor advances only through settled pages', async () => {
+  const { backup, native, album, saved } = loadBackup()
+  let releaseFirst, reportFirst
+  const firstStarted = new Promise(resolve => { reportFirst = resolve })
+  const firstBlocked = new Promise(resolve => { releaseFirst = resolve })
+  const uploaded = []
+  const scans = mockTwoPageRun(native, album, async file => {
+    if (file.name === '1.jpg') { reportFirst(); await firstBlocked }
+    uploaded.push(file.name)
+  })
+  const run = backup.runBackup({ manual: true })
+  await firstStarted
+  await new Promise(resolve => setTimeout(resolve, 20))
+  // Page 2 was scanned while page 1 is still uploading, but nothing is checkpointed yet.
+  assert.deepEqual(scans, [0, 2])
+  assert.equal(uploaded.includes('3.jpg'), true)
+  assert.equal(cursorSaved(saved, 2), false)
+  assert.equal(cursorSaved(saved, 3), false)
+  releaseFirst()
+  await run
+  assert.equal(backup.status.value, 'idle')
+  assert.deepEqual(uploaded.sort(), ['1.jpg', '2.jpg', '3.jpg'])
+  assert.equal(cursorSaved(saved, 3), true)
+})
+
+test('a failure in an earlier page blocks the checkpoint of a later page that finished first', async () => {
+  const { backup, native, album, saved } = loadBackup()
+  let releaseFirst, reportFirst
+  const firstStarted = new Promise(resolve => { reportFirst = resolve })
+  const firstBlocked = new Promise(resolve => { releaseFirst = resolve })
+  const uploaded = []
+  mockTwoPageRun(native, album, async file => {
+    if (file.name === '1.jpg') { reportFirst(); await firstBlocked; throw Object.assign(new Error('bad file'), { response: { status: 400 } }) }
+    uploaded.push(file.name)
+  })
+  const run = backup.runBackup({ manual: true })
+  await firstStarted
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(uploaded.sort(), ['2.jpg', '3.jpg'])
+  releaseFirst()
+  await run
+  assert.equal(backup.status.value, 'error')
+  assert.equal(backup.failedItems.value, 1)
+  assert.equal(backup.backedUp.value, 2)
+  assert.equal([...saved.values()].some(value => { try { return JSON.parse(value).imageId > 0 } catch { return false } }), false)
+})
+
 for (const part of ['complete', 'image', 'video', 'both']) {
   test(`live preflight ${part} sends only missing parts`, async () => {
     const { backup, native, album } = loadBackup()
