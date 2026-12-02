@@ -1,4 +1,5 @@
 """LLM 用量统计：供应商上报口径、缓存命中与按日聚合。"""
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
@@ -32,6 +33,18 @@ def owner(db):
     db.add(user)
     db.commit()
     return user
+
+
+class SessionFactory:
+    """替代 sessionmaker：只暴露 begin()，事务提交与生产代码保持一致。"""
+
+    def __init__(self, session):
+        self.session = session
+
+    @contextmanager
+    def begin(self):
+        yield self.session
+        self.session.commit()
 
 
 def test_llm_output_usage_wins_but_the_message_supplies_the_model_and_cache():
@@ -128,11 +141,10 @@ def test_the_report_aggregates_the_window_and_ignores_other_owners(face_sqlite_s
 def test_the_callback_records_one_day_and_never_breaks_the_caller(face_sqlite_session, monkeypatch):
     db = face_sqlite_session
     user = owner(db)
-    monkeypatch.setattr(llm_usage, "SessionLocal", db)
+    monkeypatch.setattr(llm_usage, "SessionLocal", SessionFactory(db))
     callback = LLMUsageCallback(user.id, "chat", "conn-1", "model-a")
     callback.on_llm_end(result(llm_output={"model_name": "model-a", "token_usage": {
         "prompt_tokens": 12, "completion_tokens": 3}}), generations=[[message()]])
-    db.commit()
     row = db.query(LLMUsageDaily).filter(LLMUsageDaily.owner_id == user.id).one()
     assert (row.requests, row.input_tokens, row.output_tokens) == (1, 12, 3)
     assert row.day == datetime.now(timezone.utc).date()
@@ -142,5 +154,3 @@ def test_the_callback_records_one_day_and_never_breaks_the_caller(face_sqlite_se
 
     monkeypatch.setattr(llm_usage, "SessionLocal", broken)
     callback.on_llm_end(result(llm_output={"token_usage": {"prompt_tokens": 1, "completion_tokens": 1}}))
-
-
