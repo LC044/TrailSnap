@@ -40,6 +40,7 @@ type BackupStatus = 'idle' | 'scanning' | 'uploading' | 'pausing' | 'paused' | '
 type PauseReason = 'user' | 'network' | null
 type UploadProgress = (loaded: number, total: number) => void
 type LivePair = { image: GalleryAsset; video: GalleryAsset }
+type GalleryPage = GalleryCursor & { assets: GalleryAsset[]; hasMore: boolean }
 
 interface BackupOperation {
   key: string
@@ -52,6 +53,8 @@ interface BackupOperation {
   replaceExisting: boolean
   md5?: string
   livePresence?: LiveBackupPresence
+  pageIndex: number
+  settled?: boolean
 }
 
 interface ActiveUpload {
@@ -70,6 +73,7 @@ const DEFAULT_SETTINGS: GalleryBackupSettings = {
   organizeMode: 'year_month',
 }
 const EMPTY_CURSOR: GalleryCursor = { imageModified: 0, imageId: 0, videoModified: 0, videoId: 0, companionVideoId: 0 }
+const PAGE_SIZE = 40
 const settings = ref<GalleryBackupSettings>({ ...DEFAULT_SETTINGS })
 const running = ref(false)
 const status = ref<BackupStatus>('idle')
@@ -231,6 +235,13 @@ async function waitIfPaused() {
   pauseReason.value = null
   status.value = currentFile.value ? 'uploading' : 'scanning'
   await syncNotification(true, 'running')
+}
+
+// The page scanner waits on the same resume signal without publishing the
+// paused state itself, so a pause still yields exactly one notification.
+function waitForResume() {
+  if (!pauseRequested.value) return Promise.resolve()
+  return new Promise<void>(resolve => resumeWaiters.push(resolve))
 }
 
 function pauseBackup() {
@@ -584,6 +595,7 @@ async function runBackup(options: { manual?: boolean } = {}) {
   pauseReason.value = startPaused ? 'user' : null
   resetRunProgress()
   lastError.value = ''
+  let checkpointWrites: Promise<void> = Promise.resolve()
   try {
     const network = await galleryBackupNative.getNetworkStatus()
     if (!network.connected || (runSettings.wifiOnly && !network.unmetered)) {
@@ -619,139 +631,172 @@ async function runBackup(options: { manual?: boolean } = {}) {
     const completedLivePairs = new Set<string>()
     const seenAssetKeys = new Set<string>()
     const seenContentHashes = new Set<string>()
-    let checkpointBlocked = false
     const failures: string[] = []
-
-    while (true) {
-      await waitIfPaused()
-      const page = await galleryBackupNative.listAssets({ ...cursor, limit: 40, includeVideos: runSettings.includeVideos, sourcePaths })
-      if (page.hasMore && (Object.keys(EMPTY_CURSOR) as Array<keyof GalleryCursor>)
-        .every(key => page[key] === cursor[key])) {
-        throw new Error('图库扫描未能进入下一批，请重试备份或更新 App')
+    // Pages are scanned ahead of the transfer queue, so MediaStore and the
+    // presence check overlap with uploads instead of stalling after every page.
+    // Native scanning may consume non-live videos as companion probes without
+    // returning them, so the durable cursor only advances through contiguous
+    // pages whose every returned asset has settled; a failed upload blocks all
+    // later checkpoints and is retried on the next run.
+    const checkpoints: Array<{ remaining: number; cursor: GalleryCursor }> = []
+    let checkpointPage = -1
+    let checkpointBlocked = false
+    checkpointWrites = Promise.resolve()
+    const pageCursor = (page: GalleryPage): GalleryCursor => ({
+      imageModified: page.imageModified, imageId: page.imageId, videoModified: page.videoModified,
+      videoId: page.videoId, companionVideoId: page.companionVideoId,
+    })
+    const persistCheckpoints = () => {
+      while (!checkpointBlocked && checkpointPage + 1 < checkpoints.length && !checkpoints[checkpointPage + 1]!.remaining) {
+        const settled = checkpoints[++checkpointPage]!
+        checkpointWrites = checkpointWrites.then(() => saveCursor(settled.cursor, runCursorKey))
       }
-      if (!page.assets.length) {
-        cursor.imageModified = page.imageModified
-        cursor.imageId = page.imageId
-        cursor.videoModified = page.videoModified
-        cursor.videoId = page.videoId
-        cursor.companionVideoId = page.companionVideoId
-        if (!checkpointBlocked) await saveCursor(cursor, runCursorKey)
-        if (page.hasMore) continue
-        break
-      }
-      const freshAssets = page.assets.filter(asset => {
-        if (seenAssetKeys.has(asset.backupKey)) return false
-        seenAssetKeys.add(asset.backupKey)
-        return true
-      })
-      if (!freshAssets.length) {
-        cursor.imageModified = page.imageModified
-        cursor.imageId = page.imageId
-        cursor.videoModified = page.videoModified
-        cursor.videoId = page.videoId
-        cursor.companionVideoId = page.companionVideoId
-        if (!checkpointBlocked) await saveCursor(cursor, runCursorKey)
-        if (page.hasMore) continue
-        break
-      }
-      if (!runSettings.includeVideos) {
-        // A returned video is a late companion for an image that was already
-        // scanned, so it was not included in countAssets' image-only total.
-        totalItems.value += freshAssets.filter(asset => asset.kind === 'video').length
-        const companionBytes = new Map<string, number>()
-        for (const asset of freshAssets) {
-          const pair = livePhotoPair(asset)
-          if (pair) companionBytes.set(pair.video.backupKey, pair.video.size)
+      return checkpointWrites
+    }
+    const settleOperation = (operation: BackupOperation) => {
+      if (operation.settled) return
+      operation.settled = true
+      const page = checkpoints[operation.pageIndex]
+      if (page && --page.remaining <= 0) void persistCheckpoints().catch(() => undefined)
+    }
+    const registerPage = (page: GalleryPage, remaining: number) => {
+      checkpoints.push({ remaining, cursor: pageCursor(page) })
+      cursor.imageModified = page.imageModified
+      cursor.imageId = page.imageId
+      cursor.videoModified = page.videoModified
+      cursor.videoId = page.videoId
+      cursor.companionVideoId = page.companionVideoId
+      if (!remaining) void persistCheckpoints().catch(() => undefined)
+    }
+    const failOperation = (operation: BackupOperation, error: unknown) => {
+      checkpointBlocked = true
+      failedItems.value++
+      updateQueueStatus(operation.key, 'error')
+      failures.push(`${operation.name}: ${error instanceof Error ? error.message : String(error)}`)
+      settleOperation(operation)
+    }
+    const skipOperation = (operation: BackupOperation) => {
+      updateQueueStatus(operation.key, 'skipped')
+      skipped.value++
+      processedItems.value += operation.coveredAssets.length
+      processedBytes.value += operation.coveredAssets.reduce((sum, asset) => sum + Math.max(0, asset.size), 0)
+      settleOperation(operation)
+    }
+    async function* scanPages(): AsyncGenerator<BackupOperation, void, undefined> {
+      while (true) {
+        await waitForResume()
+        if (!pauseRequested.value && !activeUploads.size) status.value = 'scanning'
+        const page = await galleryBackupNative.listAssets({ ...cursor, limit: PAGE_SIZE, includeVideos: runSettings.includeVideos, sourcePaths })
+        if (page.hasMore && (Object.keys(EMPTY_CURSOR) as Array<keyof GalleryCursor>)
+          .every(key => page[key] === cursor[key])) {
+          throw new Error('图库扫描未能进入下一批，请重试备份或更新 App')
         }
-        totalBytes.value += [...companionBytes.values()].reduce((sum, size) => sum + Math.max(0, size), 0)
-      }
-      // Late live-photo companions and media added during this run can exceed
-      // the initial MediaStore count. Keep the denominator aligned with work.
-      totalItems.value = Math.max(totalItems.value, processedItems.value + freshAssets.length)
-      const operations = new Map<string, BackupOperation>()
-      for (const asset of freshAssets) {
-        const pair = livePhotoPair(asset)
-        const key = pair?.image.backupKey || asset.backupKey
-        const existingOperation = operations.get(key)
-        if (existingOperation) {
-          if (!existingOperation.coveredAssets.some(candidate => candidate.backupKey === asset.backupKey)) {
-            existingOperation.coveredAssets.push(asset)
-          }
+        const freshAssets = page.assets.filter(asset => {
+          if (seenAssetKeys.has(asset.backupKey)) return false
+          seenAssetKeys.add(asset.backupKey)
+          return true
+        })
+        if (!freshAssets.length) {
+          registerPage(page, 0)
+          if (!page.hasMore) return
           continue
         }
-        operations.set(key, {
-          key,
-          name: pair ? `${pair.image.name} · 实况照片` : asset.name,
-          size: pair ? pair.image.size + pair.video.size : asset.size,
-          relativePath: pair?.image.relativePath || asset.relativePath,
-          asset,
-          pair,
-          coveredAssets: [asset],
-          replaceExisting: false,
+        if (!runSettings.includeVideos) {
+          // A returned video is a late companion for an image that was already
+          // scanned, so it was not included in countAssets' image-only total.
+          totalItems.value += freshAssets.filter(asset => asset.kind === 'video').length
+          const companionBytes = new Map<string, number>()
+          for (const asset of freshAssets) {
+            const pair = livePhotoPair(asset)
+            if (pair) companionBytes.set(pair.video.backupKey, pair.video.size)
+          }
+          totalBytes.value += [...companionBytes.values()].reduce((sum, size) => sum + Math.max(0, size), 0)
+        }
+        // Late live-photo companions and media added during this run can exceed
+        // the initial MediaStore count. Keep the denominator aligned with work.
+        totalItems.value = Math.max(totalItems.value, processedItems.value + freshAssets.length)
+        const pageIndex = checkpoints.length
+        const operations = new Map<string, BackupOperation>()
+        for (const asset of freshAssets) {
+          const pair = livePhotoPair(asset)
+          const key = pair?.image.backupKey || asset.backupKey
+          const existingOperation = operations.get(key)
+          if (existingOperation) {
+            if (!existingOperation.coveredAssets.some(candidate => candidate.backupKey === asset.backupKey)) {
+              existingOperation.coveredAssets.push(asset)
+            }
+            continue
+          }
+          operations.set(key, {
+            key,
+            name: pair ? `${pair.image.name} · 实况照片` : asset.name,
+            size: pair ? pair.image.size + pair.video.size : asset.size,
+            relativePath: pair?.image.relativePath || asset.relativePath,
+            asset,
+            pair,
+            coveredAssets: [asset],
+            replaceExisting: false,
+            pageIndex,
+          })
+        }
+        registerPage(page, operations.size)
+        // Earlier pages may still be uploading; keep their unfinished items
+        // and errors visible beside the new batch.
+        queueItems.value = [
+          ...queueItems.value.filter(item => item.status !== 'uploaded' && item.status !== 'skipped'),
+          ...[...operations.values()].map(operation => ({
+            backupKey: operation.key,
+            name: operation.name,
+            size: operation.size,
+            relativePath: operation.relativePath,
+            status: 'pending' as const,
+          })),
+        ]
+        const keysToCheck = new Set(freshAssets.map(asset => asset.backupKey))
+        freshAssets.forEach(asset => {
+          const pair = livePhotoPair(asset)
+          if (pair) {
+            keysToCheck.add(pair.image.backupKey)
+            keysToCheck.add(pair.video.backupKey)
+          }
         })
-      }
-      queueItems.value = [...queueItems.value.filter(item => item.status === 'error'), ...[...operations.values()].map(operation => ({
-        backupKey: operation.key,
-        name: operation.name,
-        size: operation.size,
-        relativePath: operation.relativePath,
-        status: 'pending' as const,
-      }))]
-      const keysToCheck = new Set(freshAssets.map(asset => asset.backupKey))
-      freshAssets.forEach(asset => {
-        const pair = livePhotoPair(asset)
-        if (pair) {
-          keysToCheck.add(pair.image.backupKey)
-          keysToCheck.add(pair.video.backupKey)
+        const sourceTimes = Object.fromEntries(freshAssets.flatMap(asset => {
+          const values: Array<[string, string]> = []
+          const ownTime = sourcePhotoTime(asset)
+          if (ownTime) values.push([asset.backupKey, ownTime])
+          const pair = livePhotoPair(asset)
+          const imageTime = pair ? sourcePhotoTime(pair.image) : undefined
+          if (pair && imageTime) values.push([pair.image.backupKey, imageTime])
+          return values
+        }))
+        const presence = await albumService.checkBackupKeys([...keysToCheck], [], sourceTimes)
+        const pending: BackupOperation[] = []
+        for (const operation of operations.values()) {
+          // A live clip can change independently of its image. Check both hashes
+          // even if this image's stable key already has some companion on server.
+          const action = operation.pair
+            ? (presence.existing.has(operation.key) && !presence.complete.has(operation.key) ? 'replace' : 'upload')
+            : backupUploadAction(operation.key, false, presence)
+          operation.replaceExisting = action === 'replace'
+          if (action === 'skip') {
+            skipOperation(operation)
+            if (operation.pair) completedLivePairs.add(operation.key)
+          } else {
+            pending.push(operation)
+          }
         }
-      })
-      const sourceTimes = Object.fromEntries(freshAssets.flatMap(asset => {
-        const values: Array<[string, string]> = []
-        const ownTime = sourcePhotoTime(asset)
-        if (ownTime) values.push([asset.backupKey, ownTime])
-        const pair = livePhotoPair(asset)
-        const imageTime = pair ? sourcePhotoTime(pair.image) : undefined
-        if (pair && imageTime) values.push([pair.image.backupKey, imageTime])
-        return values
-      }))
-      const presence = await albumService.checkBackupKeys([...keysToCheck], [], sourceTimes)
-      const remaining: BackupOperation[] = []
-      for (const operation of operations.values()) {
-        // A live clip can change independently of its image. Check both hashes
-        // even if this image's stable key already has some companion on server.
-        const action = operation.pair
-          ? (presence.existing.has(operation.key) && !presence.complete.has(operation.key) ? 'replace' : 'upload')
-          : backupUploadAction(operation.key, false, presence)
-        operation.replaceExisting = action === 'replace'
-        if (action === 'skip') {
-          updateQueueStatus(operation.key, 'skipped')
-          skipped.value++
-          processedItems.value += operation.coveredAssets.length
-          processedBytes.value += operation.coveredAssets.reduce((sum, asset) => sum + Math.max(0, asset.size), 0)
-          if (operation.pair) completedLivePairs.add(operation.key)
-        } else {
-          remaining.push(operation)
-        }
+        yield* pending
+        if (!page.hasMore) return
       }
-      // Stable MediaStore ids are the fast path. For assets not known by id,
-      // hash the original bytes locally and ask the server before transferring
-      // them. This also catches the same file appearing in multiple phone
-      // folders or under a changed MediaStore id.
-      const failOperation = (operation: BackupOperation, error: unknown) => {
-        checkpointBlocked = true
-        failedItems.value++
-        updateQueueStatus(operation.key, 'error')
-        failures.push(`${operation.name}: ${error instanceof Error ? error.message : String(error)}`)
-      }
-      const skipOperation = (operation: BackupOperation) => {
-        updateQueueStatus(operation.key, 'skipped')
-        skipped.value++
-        processedItems.value += operation.coveredAssets.length
-        processedBytes.value += operation.coveredAssets.reduce((sum, asset) => sum + Math.max(0, asset.size), 0)
-      }
-      // Preparation workers feed the bounded transfer queue immediately. A slow
-      // hash or large video no longer holds every other file in the page.
-      await transferPipeline(remaining, transferTuning?.hashConcurrency || 1, currentTransferTuning,
+    }
+    // Stable MediaStore ids are the fast path. For assets not known by id,
+    // hash the original bytes locally and ask the server before transferring
+    // them. This also catches the same file appearing in multiple phone
+    // folders or under a changed MediaStore id.
+    // Preparation workers feed the bounded transfer queue immediately. A slow
+    // hash or large video no longer holds every other file in the page, and the
+    // next page is already being scanned while the current one uploads.
+    await transferPipeline(scanPages(), transferTuning?.hashConcurrency || 1, currentTransferTuning,
         async operation => {
           try {
             await waitIfPaused()
@@ -830,19 +875,9 @@ async function runBackup(options: { manual?: boolean } = {}) {
           await syncNotification()
 
           } catch (error) { failOperation(operation, error) }
+          finally { settleOperation(operation) }
         })
-      // Native scanning may consume non-live videos as companion probes without
-      // returning them. Persist the page cursors only after every returned asset
-      // has completed, so a failed upload is still retried on the next run.
-      cursor.imageModified = page.imageModified
-      cursor.imageId = page.imageId
-      cursor.videoModified = page.videoModified
-      cursor.videoId = page.videoId
-      cursor.companionVideoId = page.companionVideoId
-      if (!checkpointBlocked) await saveCursor(cursor, runCursorKey)
-      status.value = 'scanning'
-      if (!page.hasMore) break
-    }
+    await checkpointWrites
     if (failures.length) throw new Error(`${failures.length} 个文件未备份，其余文件已继续处理。${failures.slice(0, 3).join('；')}`)
     lastRunAt.value = Date.now()
     await Preferences.set({ key: storageKey('last_run'), value: String(lastRunAt.value) })
@@ -852,6 +887,8 @@ async function runBackup(options: { manual?: boolean } = {}) {
     await galleryBackupNative.cancelBackupNotification().catch(() => undefined)
     notificationShown = false
   } catch (error) {
+    // Pages that settled before the error keep their checkpoint.
+    await checkpointWrites.catch(() => undefined)
     lastError.value = error instanceof Error ? error.message : String(error)
     status.value = 'error'
     speedBytesPerSecond.value = 0

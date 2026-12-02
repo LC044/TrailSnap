@@ -51,6 +51,31 @@ test('pipeline obeys byte budget and drains all active jobs on preparation failu
   assert.equal(finished, true)
 })
 
+test('pipeline drains an async source across pages within the slot budget', async () => {
+  const events = []
+  let active = 0, peak = 0, pulled = 0
+  async function* pages() {
+    for (let page = 0; page < 3; page++) {
+      await new Promise(resolve => setTimeout(resolve, 3)) // scanning the next page
+      for (let id = 0; id < 3; id++) { pulled++; yield { page, id, size: 5 } }
+    }
+  }
+  await backup.transferPipeline(pages(), 2, () => ({ mediaConcurrency: 2, maxInFlightBytes: 100 }),
+    async item => item,
+    async item => {
+      events.push(item.page * 10 + item.id); active++; peak = Math.max(peak, active)
+      await new Promise(resolve => setTimeout(resolve, 4)); active--
+    })
+  assert.equal(pulled, 9)
+  assert.deepEqual(events, events.slice().sort((a, b) => a - b))
+  assert.ok(peak <= 2)
+  let drained = false
+  await assert.rejects(backup.transferPipeline((async function* () { yield 0; throw new Error('scan failed') })(), 1,
+    () => ({ mediaConcurrency: 1, maxInFlightBytes: 10 }), async id => ({ size: id + 1 }),
+    async () => { await new Promise(resolve => setTimeout(resolve, 8)); drained = true }), /scan failed/)
+  assert.equal(drained, true)
+})
+
 test('streaming worker overlaps hashing and transfer with bounded credits and exact integrity', async () => {
   const originalWorker = global.Worker
   const source = fs.readFileSync(path.resolve(__dirname, '../../src/workers/uploadHash.worker.ts'), 'utf8')
