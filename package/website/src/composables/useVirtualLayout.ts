@@ -312,6 +312,8 @@ export function useVirtualLayout(options: UseVirtualLayoutOptions) {
   // Added photos to watch list; 朋友圈日文案变化也需要重算布局（不同 caption 高度不同）
   watch([
       () => timelineStats.value,
+      () => timelineStats.value?.timeline,
+      () => timelineStats.value?.timeline?.length,
       containerWidth,
       layoutMode,
       viewSize,

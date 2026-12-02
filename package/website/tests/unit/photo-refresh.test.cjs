@@ -364,3 +364,16 @@ test('LRU month pruning evicts oldest non-visible months when cached photo budge
   assert.equal(store.isMonthLoaded(2026, 3), true)
   assert.ok(store.images.value.length <= 6000)
 })
+
+test('PhotoGallery only uses store dayPhotosMap and month loading when props.photos matches store.images', () => {
+  const gallerySource = fs.readFileSync(
+    path.resolve(__dirname, '../../src/components/PhotoGallery.vue'),
+    'utf8',
+  )
+  assert.match(
+    gallerySource,
+    /const usesStoreDataset = computed\(\(\) =>\s*Boolean\(store\.value && toRaw\(store\.value\.images\) === toRaw\(props\.photos\)\)/,
+  )
+  assert.match(gallerySource, /if \(!props\.active \|\| !usesStoreDataset\.value \|\| !galleryStore\) return/)
+  assert.match(gallerySource, /if \(usesStoreDataset\.value && props\.timelineStats\?\.timeline && store\.value\?\.dayPhotosMap\)/)
+})

@@ -455,7 +455,7 @@
 
 <script setup lang="ts">
 import {
-  ref, computed, watch, onMounted, onUnmounted, nextTick, toRef, reactive
+  ref, computed, watch, onMounted, onUnmounted, nextTick, toRef, toRaw, reactive
 } from 'vue'
 import { CalendarDays, PlayCircle, Image as ImageIcon, MapPin, Check, Loader2, MoreHorizontal, Sparkles, Pencil, RotateCcw, Brain, ChevronDown } from 'lucide-vue-next'
 import { format } from 'date-fns'
@@ -563,6 +563,11 @@ watch(() => Array.from(localSelectedIds), () => {
 const photoStore = usePhotoStore()
 const userStore = useUserStore()
 const store = computed(() => props.loadThumbnail ? undefined : (props.store || photoStore))
+// 仅当外部传入的 photos 就是当前 store.images 时（如全部照片、普通相册、条件搜索、照片选择器），
+// 才启用 store 的按月懒加载、离屏取消与 dayPhotosMap 索引；位置详情、人物详情、智能分类等自持列表页直接渲染 props.photos。
+const usesStoreDataset = computed(() =>
+  Boolean(store.value && toRaw(store.value.images) === toRaw(props.photos)),
+)
 const chapterLinks = ref<Record<string, Array<{ id: string; title: string }>>>({})
 
 // --- Image Loading Logic ---
@@ -1130,7 +1135,7 @@ const updateScrollViewport = () => {
         scrollSettleTimer = setTimeout(flushSettledVisibleMonths, 80)
     }
     updateVisibleBlocks()
-    if (store.value?.cancelViewportLoadsOutside && visibleBlocksList.value.length > 0) {
+    if (usesStoreDataset.value && store.value?.cancelViewportLoadsOutside && visibleBlocksList.value.length > 0) {
         const keepKeys = new Set(visibleBlocksList.value.map(b => `${b.year}-${String(b.month).padStart(2, '0')}`))
         store.value.cancelViewportLoadsOutside(keepKeys)
     }
@@ -1194,7 +1199,7 @@ const checkAndLoadVisibleMonths = (refresh = false) => {
     }
     isFastScrollPending = false
     const galleryStore = store.value
-    if (!props.active || !galleryStore) return
+    if (!props.active || !usesStoreDataset.value || !galleryStore) return
     const context = galleryStore.currentContext
     const albumId = context.type === 'album' ? context.id : undefined
     const keepKeys = new Set(visibleBlocksList.value.map(b => `${b.year}-${String(b.month).padStart(2, '0')}`))
@@ -1251,7 +1256,7 @@ const hasPhotosForMonth = (monthKey: string) => {
     
     const block = monthBlocks.value.find(b => b.key === monthKey)
     if (!block || block.count === 0) return true // No need to load
-    if (store.value?.isMonthLoaded) {
+    if (usesStoreDataset.value && store.value?.isMonthLoaded) {
         return store.value.isMonthLoaded(block.year, block.month)
     }
     // Check if we have at least one photo for this month
@@ -1262,8 +1267,17 @@ const hasPhotosForMonth = (monthKey: string) => {
 }
 
 const getPhotos = (dayKey: string): AlbumImage[] => {
-    if (props.timelineStats?.timeline && store.value?.dayPhotosMap) {
-        return store.value.dayPhotosMap.get(dayKey) || EMPTY_PHOTOS
+    if (usesStoreDataset.value && props.timelineStats?.timeline && store.value?.dayPhotosMap) {
+        const indexed = store.value.dayPhotosMap.get(dayKey)
+        if (indexed) return indexed
+        const dashIdx = dayKey.lastIndexOf('-')
+        const mParts = dashIdx > 0 ? dayKey.slice(0, dashIdx).split('-') : null
+        if (mParts && store.value.isMonthLoaded?.(Number(mParts[0]), Number(mParts[1]))) {
+            return EMPTY_PHOTOS
+        }
+        if (!store.value.photoChunks || store.value.photoChunks.size === 0) {
+            return EMPTY_PHOTOS
+        }
     }
     return groupedPhotos.value.get(dayKey) || EMPTY_PHOTOS
 }
@@ -1404,7 +1418,7 @@ const orderedPhotoIds = computed(() => monthBlocks.value.flatMap(block =>
 const loadRangeMonths = (anchorId: string, targetId: string) => {
   const stats = props.timelineStats
   const galleryStore = store.value
-  if (!galleryStore || !stats?.timeline || anchorId === targetId) return
+  if (!usesStoreDataset.value || !galleryStore || !stats?.timeline || anchorId === targetId) return
   const monthIndex = (id: string) => {
     const photo = props.photos.find(item => item.id === id)
     if (!photo) return -1
