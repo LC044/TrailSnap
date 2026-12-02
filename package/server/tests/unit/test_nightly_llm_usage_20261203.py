@@ -128,7 +128,7 @@ def test_the_report_aggregates_the_window_and_ignores_other_owners(face_sqlite_s
 def test_the_callback_records_one_day_and_never_breaks_the_caller(face_sqlite_session, monkeypatch):
     db = face_sqlite_session
     user = owner(db)
-    monkeypatch.setattr(llm_usage, "SessionLocal", lambda: db)
+    monkeypatch.setattr(llm_usage, "SessionLocal", db)
     callback = LLMUsageCallback(user.id, "chat", "conn-1", "model-a")
     callback.on_llm_end(result(llm_output={"model_name": "model-a", "token_usage": {
         "prompt_tokens": 12, "completion_tokens": 3}}), generations=[[message()]])
@@ -142,4 +142,5 @@ def test_the_callback_records_one_day_and_never_breaks_the_caller(face_sqlite_se
 
     monkeypatch.setattr(llm_usage, "SessionLocal", broken)
     callback.on_llm_end(result(llm_output={"token_usage": {"prompt_tokens": 1, "completion_tokens": 1}}))
+
 
