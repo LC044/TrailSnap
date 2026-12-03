@@ -9,6 +9,10 @@ description: TrailSnap 行影集官方博客：AI 相册产品思路、功能演
 
 ## 产品与功能
 
+- [不止以文搜图：用组合筛选和条件相册，让几万张家庭照片自己归位](/docs/blog/conditional-search-and-auto-albums)（2026-12-03）
+- [相机 RAW、手机实况图和 360° 全景混在一起：一趟旅行回来的原片怎么理](/docs/blog/raw-livephoto-panorama-culling-workflow)（2026-12-03）
+- [12 月了，把这一年的火车票、机票和旅行照喂给相册，月底直出年度报告](/docs/blog/year-end-ticket-footprint-report-prep)（2026-12-03）
+- [没买 NAS 也能装私人相册：在 Windows 电脑上跑起显卡和 NPU 加速的行影集](/docs/blog/windows-desktop-gpu-npu-acceleration)（2026-12-03）
 - [照片越存越多，越删越乱：行影集工具箱一次把图库理顺](/docs/blog/library-cleanup-toolbox)（2026-11-27）
 - [行影集 0.21.1 → 0.21.3：界面全部换新，相机 RAW 也能直接看了](/docs/blog/trailsnap-0-21-1-to-0-21-3-ui-and-raw)（2026-11-26）
 - [Immich、PhotoPrism 还是行影集？2026 自托管开源相册选型对比](/docs/blog/immich-photoprism-trailsnap-comparison)（2026-11-18）
@@ -29,12 +33,15 @@ description: TrailSnap 行影集官方博客：AI 相册产品思路、功能演
 
 ## AI 与 Agent 实践
 
+- [把私人相册接进 Claude Code 和终端：用命令行查图，顺手把 Token 账算明白](/docs/blog/claude-code-cli-mcp-and-token-usage)（2026-12-03）
 - [一句话，让 WorkBuddy 帮你把 7 万张照片整理成电子相册](/docs/blog/workbuddy-organizes-70k-photos)（2026-11-03）
 - [相册·SKILL，把你的相册接入OpenClaw，一句话生成旅游日记](/docs/blog/album-skill-openclaw-travel-diary)（2026-04-28）
 - [我用Qwen3.5分析了4万张照片，用AI让沉睡的记忆重现](/docs/blog/qwen35-analyzes-40k-photos)（2026-03-11）
 
 ## 部署与 NAS
 
+- [自托管相册最怕只备了一半：行影集的照片与数据库双备份和 AI 隐私边界](/docs/blog/self-hosted-album-backup-and-privacy-guide)（2026-12-03）
+- [绿联、极空间与通用 NAS 部署行影集：不动原目录挂载几万张家庭老照片](/docs/blog/nas-docker-mount-existing-photos-guide)（2026-12-03）
 - [给飞牛 NAS 装个 AI 相册：行影集 TrailSnap 的 .fpk 安装实录](/docs/blog/fnos-fpk-install-guide)（2026-11-19）
 - [为什么我推荐你拥有一台 NAS：从私人云盘、家庭微服务器到个人 AI Agent 中枢](/docs/blog/why-own-a-nas)（2026-11-04）
 
