@@ -78,7 +78,7 @@ def test_update_scene_photos_only_assigns_the_owners_photos_inside_the_polygon(s
     other = _user(scene_session, "scene-other")
     inside, inside_meta = _photo(scene_session, owner, "inside.jpg", 5.0, 5.0)
     outside, outside_meta = _photo(scene_session, owner, "outside.jpg", 5.0, 20.0)
-    _, foreign_meta = _photo(scene_session, other, "foreign.jpg", 5.0, 5.0)
+    foreign, foreign_meta = _photo(scene_session, other, "foreign.jpg", 5.0, 5.0)
 
     scene = scene_crud.create_scene(
         scene_session,
@@ -91,6 +91,7 @@ def test_update_scene_photos_only_assigns_the_owners_photos_inside_the_polygon(s
     # 多边形外的照片与他人照片都不应被归属
     assert _metadata(scene_session, outside.id).scene_id is None
     assert _metadata(scene_session, foreign.id).scene_id is None
+    assert foreign_meta.scene_id is None
     assert inside_meta.scene_id == scene.id
     assert outside_meta.scene_id is None
 
@@ -157,5 +158,7 @@ def test_delete_scene_clears_photo_links_but_refuses_system_scenes(scene_session
     # 本人删除后照片的场景归属被清空
     scene_crud.delete_scene(scene_session, scene.id, owner_id=owner.id)
     assert _metadata(scene_session, photo.id).scene_id is None
+
+
 
 
