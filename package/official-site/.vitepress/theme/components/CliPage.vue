@@ -1,6 +1,6 @@
 <template>
-  <div class="trailsnap-home trailsnap-subpage cli-page" :class="{ 'is-en': isEn }">
-    <SiteChrome current="cli" />
+  <div class="trailsnap-home trailsnap-subpage cli-page nh-sub" :class="{ 'is-en': isEn }">
+    <NightChrome current="cli" />
 
     <main class="subpage-main cli-main">
       <section class="sub-wrap cli-hero">
@@ -97,9 +97,10 @@
 import { computed, ref } from 'vue'
 import { useData } from 'vitepress'
 import ContactFooter from './ContactFooter.vue'
-import SiteChrome from './SiteChrome.vue'
+import NightChrome from './night/NightChrome.vue'
 import '../landing/home.css'
 import '../landing/subpage.css'
+import './night/night-sub.css'
 
 const { lang } = useData()
 const isEn = computed(() => lang.value === 'en-US')

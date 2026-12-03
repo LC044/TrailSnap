@@ -1,0 +1,116 @@
+/* ==========================================================================
+   Night Voyage skin for the download & CLI sub-pages.
+   The pages keep their markup and logic; this file re-themes them so they
+   read as one product with the home page.
+   ========================================================================== */
+
+.trailsnap-home.trailsnap-subpage.nh-sub {
+  --bg: #07070a;
+  --bg-soft: #0c0c10;
+  --surface: #111116;
+  --surface-2: #16161c;
+  --paper: #111116;
+  --ink: #f4efe8;
+  --ink-soft: rgba(244, 239, 232, 0.86);
+  --muted: rgba(244, 239, 232, 0.6);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --accent: #ffb061;
+  --accent-soft: #ffcf94;
+  --accent-rgb: 255, 176, 97;
+  --teal: #7fe9dc;
+  --glass: rgba(14, 14, 18, 0.7);
+  --shadow-soft: 0 40px 90px -40px rgba(0, 0, 0, 0.9);
+  --shadow-deep: 0 60px 130px -40px rgba(0, 0, 0, 0.95);
+  --serif: 'TS Display', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif;
+  --sans: 'Inter', 'HarmonyOS Sans SC', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
+  --grad: linear-gradient(100deg, #ffe2a8 0%, #ffb061 38%, #ff6b47 100%);
+  background: #07070a;
+  color: var(--ink);
+}
+html:has(.nh-sub) { background: #07070a; color-scheme: dark; }
+html:has(.nh-sub) body { background: #07070a; }
+.custom-download-page .VPNav, .custom-cli-page .VPNav, .custom-download-page .VPFooter, .custom-cli-page .VPFooter { display: none !important; }
+.custom-download-page .VPContent, .custom-cli-page .VPContent { padding-top: 0 !important; }
+
+.nh-sub .subpage-main { position: relative; padding-top: 0; }
+.nh-sub .subpage-main::before {
+  content: ''; position: absolute; left: 50%; top: -10vh; width: 120vw; height: 90vh; transform: translateX(-50%); pointer-events: none;
+  background: radial-gradient(ellipse 50% 60% at 70% 30%, rgba(255, 140, 70, 0.13), transparent 70%), radial-gradient(ellipse 40% 50% at 20% 10%, rgba(127, 233, 220, 0.05), transparent 70%);
+}
+.nh-sub .subpage-hero, .nh-sub .cli-hero { padding-top: clamp(130px, 16vw, 190px) !important; }
+.nh-sub .subpage-hero::before { display: none; }
+
+/* typography */
+.nh-sub .kicker { font-family: var(--mono); letter-spacing: 0.22em; color: var(--muted); }
+.nh-sub .kicker span { color: var(--accent); }
+.nh-sub .subpage-title, .nh-sub .cli-power h2, .nh-sub .agent-inner h2, .nh-sub .cli-cta h2 { font-family: var(--serif); font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
+.nh-sub .title-accent { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.nh-sub .title-accent::after, .nh-sub .title-accent::before { display: none; }
+.nh-sub .subpage-lead { color: var(--muted); }
+
+/* glass cards */
+.nh-sub .release-card, .nh-sub .install-tabs, .nh-sub .cli-install-card,
+.nh-sub .download-card, .nh-sub .secondary-card, .nh-sub .cli-card, .nh-sub .mobile-card, .nh-sub .mobile-notice,
+.nh-sub .download-help, .nh-sub .install-prompt, .nh-sub .fnos-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015)) !important;
+  border: 1px solid var(--line) !important;
+  box-shadow: 0 50px 100px -50px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  color: var(--ink);
+}
+.nh-sub .featured-card { border-color: rgba(var(--accent-rgb), 0.28) !important; }
+.nh-sub .featured-card::before { background: radial-gradient(ellipse 60% 80% at 100% 0%, rgba(255, 140, 70, 0.14), transparent 70%) !important; opacity: 1; }
+.nh-sub .secondary-card:hover, .nh-sub .cli-card:hover { border-color: var(--line-strong) !important; transform: translateY(-3px); }
+.nh-sub .release-card strong { font-family: var(--serif); color: var(--ink); }
+.nh-sub .release-card span, .nh-sub .release-card small { color: var(--muted); }
+
+/* tabs */
+.nh-sub .install-tabs button, .nh-sub .cli-install-tabs button { color: var(--muted); border-radius: 999px; }
+.nh-sub .install-tabs button[aria-selected='true'], .nh-sub .cli-install-tabs button[aria-selected='true'] { background: var(--accent) !important; color: #1a0d03 !important; box-shadow: 0 8px 24px -8px rgba(255, 140, 70, 0.6); }
+.nh-sub .install-tabs button:hover:not([aria-selected='true']) { color: var(--ink); background: rgba(255, 255, 255, 0.06); }
+
+/* icons & tags */
+.nh-sub .platform-icon { background: rgba(var(--accent-rgb), 0.1) !important; color: var(--accent) !important; border: 1px solid rgba(var(--accent-rgb), 0.25); }
+.nh-sub .platform-heading h2, .nh-sub .secondary-card h3, .nh-sub .cli-card h3 { font-family: var(--serif); color: var(--ink); }
+.nh-sub .format-tags span, .nh-sub .cli-package { background: rgba(255, 255, 255, 0.04) !important; border: 1px solid var(--line) !important; color: var(--muted); }
+.nh-sub .cli-package strong, .nh-sub .cli-package code { color: var(--ink); }
+.nh-sub .device-badge { background: rgba(127, 233, 220, 0.1) !important; color: var(--teal) !important; border: 1px solid rgba(127, 233, 220, 0.25); }
+.nh-sub .cli-index, .nh-sub .deployment-steps .step-number { color: var(--accent); font-family: var(--mono); }
+
+/* buttons */
+.nh-sub .primary-action, .nh-sub .agent-inner .btn, .nh-sub .btn-primary {
+  background: var(--grad) !important; color: #1a0d03 !important; border: 0 !important; border-radius: 999px !important; font-weight: 600;
+  box-shadow: 0 14px 40px -12px rgba(255, 120, 60, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.5) !important;
+  transition: transform .5s cubic-bezier(.22, 1, .36, 1), box-shadow .5s;
+}
+.nh-sub .primary-action:hover, .nh-sub .agent-inner .btn:hover { transform: translateY(-2px); box-shadow: 0 20px 50px -12px rgba(255, 120, 60, 0.85) !important; }
+.nh-sub .btn-ghost, .nh-sub .copy-btn, .nh-sub .install-prompt .copy-button, .nh-sub .inline-command, .nh-sub .notice-links a {
+  background: rgba(255, 255, 255, 0.04) !important; color: var(--ink) !important; border: 1px solid var(--line-strong) !important;
+}
+.nh-sub .copy-btn:hover, .nh-sub .install-prompt .copy-button:hover, .nh-sub .notice-links a:hover { background: rgba(255, 255, 255, 0.09) !important; }
+.nh-sub .accel-options a, .nh-sub .mirror-download a, .nh-sub .release-row a, .nh-sub .all-assets a, .nh-sub .preflight-link a,
+.nh-sub .text-action, .nh-sub .portable-download a, .nh-sub .download-help a { color: var(--accent) !important; }
+
+/* terminals */
+.nh-sub .terminal, .nh-sub .cli-command, .nh-sub .install-prompt pre { background: #08080b !important; border: 1px solid var(--line-strong) !important; border-radius: 14px; }
+.nh-sub .terminal-bar { background: #0f0f14 !important; border-bottom: 1px solid var(--line) !important; }
+.nh-sub .cli-command .dollar, .nh-sub .inline-command .dollar { color: var(--accent); }
+.nh-sub .cli-command code, .nh-sub .install-prompt code { color: var(--ink); }
+
+/* agent & cta bands */
+.nh-sub .cli-agent, .nh-sub .cli-cta { background: transparent !important; border-color: var(--line) !important; }
+.nh-sub .cli-agent::before { background: radial-gradient(ellipse 50% 70% at 50% 50%, rgba(255, 140, 70, 0.14), transparent 70%) !important; }
+.nh-sub .cli-cta-mark { background: rgba(var(--accent-rgb), 0.12) !important; color: var(--accent) !important; border: 1px solid rgba(var(--accent-rgb), 0.3); }
+.nh-sub .agent-inner p, .nh-sub .cli-cta p, .nh-sub .cli-power .section-note, .nh-sub .cli-card > p { color: var(--muted); }
+
+/* misc */
+.nh-sub .apk-qr img { background: #fff; border-radius: 12px; padding: 8px; }
+.nh-sub .api-warning { background: rgba(255, 107, 71, 0.08) !important; border-color: rgba(255, 107, 71, 0.3) !important; color: #ffb3a0 !important; }
+.nh-sub .grain { display: none; }
+
+/* footer */
+.nh-sub .contact-footer { background: #050507; border-top-color: var(--line); }
+.nh-sub .contact-footer .social-trigger { background: rgba(255, 255, 255, 0.04); border-radius: 12px; }
+.nh-sub .contact-footer .social-trigger img { opacity: 1; }
