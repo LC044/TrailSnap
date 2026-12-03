@@ -1,6 +1,6 @@
 <template>
-  <div class="trailsnap-home trailsnap-subpage" :class="{ 'is-en': isEnglish }">
-    <SiteChrome current="download" />
+  <div class="trailsnap-home trailsnap-subpage nh-sub" :class="{ 'is-en': isEnglish }">
+    <NightChrome current="download" />
     <main class="subpage-main download-page">
       <section class="subpage-hero">
         <div class="sub-wrap">
@@ -153,10 +153,11 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useData } from 'vitepress'
 import InstallPrompt from './InstallPrompt.vue'
 import ContactFooter from './ContactFooter.vue'
-import SiteChrome from './SiteChrome.vue'
+import NightChrome from './night/NightChrome.vue'
 import { ArrowRight, ArrowUpRight, Download, Server, Smartphone } from 'lucide-vue-next'
 import '../landing/home.css'
 import '../landing/subpage.css'
+import './night/night-sub.css'
 
 type PlatformKey = 'windows' | 'macos' | 'linux'
 type InstallMode = 'nas' | 'desktop' | 'mobile'
