@@ -93,9 +93,10 @@ export const albumService = {
   },
 
   // Photos
-  async getAllPhotos(skip: number = 0, limit: number = 100, filters?: any) {
+  async getAllPhotos(skip: number = 0, limit: number = 100, filters?: any, options?: { signal?: AbortSignal }) {
     const data = await request.get<Photo[]>('/api/photos', {
-      params: { skip, limit, ...filters }
+      params: { skip, limit, ...filters },
+      signal: options?.signal,
     });
     return data.data;
   },
@@ -118,9 +119,10 @@ export const albumService = {
     return results.flat();
   },
 
-  async getPhotos(albumId: string, skip: number = 0, limit: number = 100, filters?: { start_time?: string, end_time?: string }) {
+  async getPhotos(albumId: string, skip: number = 0, limit: number = 100, filters?: { start_time?: string, end_time?: string }, options?: { signal?: AbortSignal }) {
     const data = await request.get<Photo[]>(`/api/albums/${albumId}/photos`, {
-      params: { skip, limit, ...filters }
+      params: { skip, limit, ...filters },
+      signal: options?.signal,
     });
     return data.data;
   },
