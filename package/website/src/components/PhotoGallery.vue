@@ -252,13 +252,15 @@
                                          :style="(expandedDays.has(day.key) ? getPhotos(day.key).length : getMomentPhotos(day.key).length) === 1 ? singlePhotoBoxStyle(img) : {}"
                                          @click="handlePhotoClick(img, $event)"
                                          @contextmenu="openContextMenu(img, $event)"
-                                         @vue:mounted="loadImage(img)"
-                                         @vue:unmounted="cancelImageLoad(img.id)"
+                                         @vue:mounted="handleCardMount(img)"
+                                         @vue:unmounted="(vnode: any) => handleCardUnmount(img.id, vnode?.el)"
                                      >
                                          <img
-                                              :src="loadedImages[img.id] || placeholderSrc"
+                                              :src="resolveCardSrc(img)"
+                                              loading="lazy"
+                                              decoding="async"
                                               class="w-full h-full transition-opacity duration-300"
-                                              :class="[(expandedDays.has(day.key) ? getPhotos(day.key).length : getMomentPhotos(day.key).length) === 1 ? 'object-contain object-left' : 'object-cover', loadedImages[img.id] ? 'is-developed' : '']"
+                                              :class="[(expandedDays.has(day.key) ? getPhotos(day.key).length : getMomentPhotos(day.key).length) === 1 ? 'object-contain object-left' : 'object-cover', isCardDeveloped(img) ? 'is-developed' : '']"
                                               :alt="img.filename"
                                           />
                                           
@@ -367,13 +369,15 @@
                                 } : {}"
                                 @click="handlePhotoClick(img, $event)"
                                 @contextmenu="openContextMenu(img, $event)"
-                                @vue:mounted="loadImage(img)"
-                                @vue:unmounted="cancelImageLoad(img.id)"
+                                @vue:mounted="handleCardMount(img)"
+                                @vue:unmounted="(vnode: any) => handleCardUnmount(img.id, vnode?.el)"
                             >
                                 <img
-                                    :src="loadedImages[img.id] || placeholderSrc"
+                                    :src="resolveCardSrc(img)"
+                                    loading="lazy"
+                                    decoding="async"
                                     class="lm-photo-img w-full h-full object-cover"
-                                    :class="loadedImages[img.id] ? 'is-developed' : ''"
+                                    :class="isCardDeveloped(img) ? 'is-developed' : ''"
                                     :alt="img.filename"
                                 />
                                 
@@ -451,7 +455,7 @@
 
 <script setup lang="ts">
 import {
-  ref, computed, watch, onMounted, onUnmounted, nextTick, toRef, reactive
+  ref, computed, watch, onMounted, onUnmounted, nextTick, toRef, toRaw, reactive
 } from 'vue'
 import { CalendarDays, PlayCircle, Image as ImageIcon, MapPin, Check, Loader2, MoreHorizontal, Sparkles, Pencil, RotateCcw, Brain, ChevronDown } from 'lucide-vue-next'
 import { format } from 'date-fns'
@@ -559,6 +563,11 @@ watch(() => Array.from(localSelectedIds), () => {
 const photoStore = usePhotoStore()
 const userStore = useUserStore()
 const store = computed(() => props.loadThumbnail ? undefined : (props.store || photoStore))
+// 仅当外部传入的 photos 就是当前 store.images 时（如全部照片、普通相册、条件搜索、照片选择器），
+// 才启用 store 的按月懒加载、离屏取消与 dayPhotosMap 索引；位置详情、人物详情、智能分类等自持列表页直接渲染 props.photos。
+const usesStoreDataset = computed(() =>
+  Boolean(store.value && toRaw(store.value.images) === toRaw(props.photos)),
+)
 const chapterLinks = ref<Record<string, Array<{ id: string; title: string }>>>({})
 
 // --- Image Loading Logic ---
@@ -595,12 +604,26 @@ const cancelImageLoad = (imageId: string) => {
     }
     delete loadedImages[imageId]
 }
-watch(() => props.photos, photos => {
-    if (props.loadThumbnail) return
-    for (const photo of photos) {
-        if (loadedImages[photo.id] && loadedImages[photo.id] !== photo.thumbnail) loadImage(photo)
+const resolveCardSrc = (img: AlbumImage) =>
+    props.loadThumbnail ? (loadedImages[img.id] || placeholderSrc) : img.thumbnail
+
+const isCardDeveloped = (img: AlbumImage) =>
+    props.loadThumbnail ? Boolean(loadedImages[img.id]) : img.thumbnail !== placeholderSrc
+
+const handleCardMount = (img: AlbumImage) => {
+    if (props.loadThumbnail) void loadImage(img)
+}
+
+const handleCardUnmount = (imageId: string, el?: Element | null) => {
+    if (props.loadThumbnail) {
+        cancelImageLoad(imageId)
+        return
     }
-})
+    const imgEl = el?.querySelector?.('img') as HTMLImageElement | null | undefined
+    if (imgEl && !imgEl.complete) {
+        imgEl.src = placeholderSrc
+    }
+}
 
 // Ensure cleanup on component unmount
 onUnmounted(() => {
@@ -608,6 +631,7 @@ onUnmounted(() => {
     window.removeEventListener('resize', handleResize)
     if (resizeObserver) resizeObserver.disconnect()
     if (scrollFrame) cancelAnimationFrame(scrollFrame)
+    if (scrollSettleTimer) clearTimeout(scrollSettleTimer)
     stopGridPinch()
     cancelSwipeSelect()
     if (suppressGridClickTimer) clearTimeout(suppressGridClickTimer)
@@ -1084,10 +1108,37 @@ const updateVisibleBlocks = () => {
 }
 
 let scrollFrame = 0
+let lastViewportScrollTop = 0
+let isFastScrollPending = false
+let scrollSettleTimer: ReturnType<typeof setTimeout> | null = null
+
+const flushSettledVisibleMonths = () => {
+    scrollSettleTimer = null
+    isFastScrollPending = false
+    if (!props.active) return
+    void checkAndLoadVisibleMonths()
+    if (props.layoutMode === 'moments' && props.showMomentCaption) {
+        const months = visibleBlocksList.value.map(b => ({ year: b.year, month: b.month }))
+        emit('visible-months-change', months)
+    }
+}
+
 const updateScrollViewport = () => {
     scrollFrame = 0
     if (!props.active) return
+    const currentScrollTop = scrollTop.value
+    const scrollDelta = Math.abs(currentScrollTop - lastViewportScrollTop)
+    lastViewportScrollTop = currentScrollTop
+    if (scrollDelta > 180 || scrollSettleTimer !== null) {
+        isFastScrollPending = true
+        if (scrollSettleTimer !== null) clearTimeout(scrollSettleTimer)
+        scrollSettleTimer = setTimeout(flushSettledVisibleMonths, 80)
+    }
     updateVisibleBlocks()
+    if (usesStoreDataset.value && store.value?.cancelViewportLoadsOutside && visibleBlocksList.value.length > 0) {
+        const keepKeys = new Set(visibleBlocksList.value.map(b => `${b.year}-${String(b.month).padStart(2, '0')}`))
+        store.value.cancelViewportLoadsOutside(keepKeys)
+    }
     // Update active date based on first visible block
     if (visibleBlocksList.value.length > 0) {
         const center = scrollTop.value - virtualContentTop() + viewportHeight.value / 2
@@ -1142,48 +1193,55 @@ onMounted(() => {
 
 // --- Data Fetching Logic ---
 const checkAndLoadVisibleMonths = (refresh = false) => {
+    if (scrollSettleTimer !== null) {
+        clearTimeout(scrollSettleTimer)
+        scrollSettleTimer = null
+    }
+    isFastScrollPending = false
     const galleryStore = store.value
-    if (!props.active || !galleryStore) return
+    if (!props.active || !usesStoreDataset.value || !galleryStore) return
     const context = galleryStore.currentContext
     const albumId = context.type === 'album' ? context.id : undefined
-    return Promise.all(visibleBlocksList.value.map(block => {
+    const keepKeys = new Set(visibleBlocksList.value.map(b => `${b.year}-${String(b.month).padStart(2, '0')}`))
+    galleryStore.cancelViewportLoadsOutside?.(keepKeys)
+    const tasks = visibleBlocksList.value.map(block => {
         const key = `${block.year}-${block.month}`
-        // Check if we have photos for this month
-        // store uses "YYYY-MM" format in loadPhotosByMonth
-        // Note: hasPhotos(key) checks props.photos. 
         if (!hasPhotosForMonth(key) || galleryStore.isPartialPhotoMonth?.(block.year, block.month) || refresh) {
-             return galleryStore.loadPhotosByMonth(block.year, block.month, albumId, refresh)
+             return galleryStore.loadPhotosByMonth(block.year, block.month, albumId, refresh, { viewportScoped: !refresh })
         }
-    }))
+    })
+    return Promise.all(tasks).finally(() => {
+        galleryStore.pruneLoadedMonths?.(keepKeys)
+    })
 }
 
-watch([visibleBlockKeys, () => props.timelineStats, () => props.layoutMode, () => props.showMomentCaption], () => {
-    checkAndLoadVisibleMonths()
-    // 广播当前可见月份，用于外部按月批量拉取附加数据（如朋友圈日文案）
-    if (props.layoutMode === 'moments' && props.showMomentCaption) {
-        const months = visibleBlocksList.value.map(b => ({ year: b.year, month: b.month }))
-        emit('visible-months-change', months)
-    }
-}, { deep: true, immediate: true })
+watch(
+    [visibleBlockKeys, () => props.timelineStats, () => props.layoutMode, () => props.showMomentCaption],
+    ([, stats, mode, momentCap], prev) => {
+        const nonScrollChange = !prev || stats !== prev[1] || mode !== prev[2] || momentCap !== prev[3]
+        if (!nonScrollChange && isFastScrollPending) return
+        checkAndLoadVisibleMonths()
+        // 广播当前可见月份，用于外部按月批量拉取附加数据（如朋友圈日文案）
+        if (props.layoutMode === 'moments' && props.showMomentCaption) {
+            const months = visibleBlocksList.value.map(b => ({ year: b.year, month: b.month }))
+            emit('visible-months-change', months)
+        }
+    },
+    { immediate: true }
+)
 
 
 // --- Photo Grouping ---
+const EMPTY_PHOTOS: AlbumImage[] = []
+
 const groupedPhotos = computed(() => {
     const map = new Map<string, AlbumImage[]>()
-    
-    // Check if we are in dummy mode (no timeline stats)
-    // If no timeline stats provided, we assume flat list mode
-    // We check if monthBlocks has 'all' key (which comes from useVirtualLayout handling)
-    // But monthBlocks is derived from useVirtualLayout.
-    // A simpler check is if timelineStats prop is missing/empty
     if (!props.timelineStats?.timeline) {
-         // Create a single group with key 'all'
-         // We must filter out invalid dates if needed, but for 'all' we take everything
          map.set('all', props.photos)
          return map
     }
 
-    // Group by Day Key: YYYY-MM-DD
+    // Fallback when store does not provide pre-indexed dayPhotosMap
     props.photos.forEach(p => {
         const dayKey = timelineParts(p.timestamp).dayKey
         if (!map.has(dayKey)) map.set(dayKey, [])
@@ -1198,6 +1256,9 @@ const hasPhotosForMonth = (monthKey: string) => {
     
     const block = monthBlocks.value.find(b => b.key === monthKey)
     if (!block || block.count === 0) return true // No need to load
+    if (usesStoreDataset.value && store.value?.isMonthLoaded) {
+        return store.value.isMonthLoaded(block.year, block.month)
+    }
     // Check if we have at least one photo for this month
     return props.photos.some(p => {
         const d = new Date(p.timestamp)
@@ -1205,8 +1266,20 @@ const hasPhotosForMonth = (monthKey: string) => {
     })
 }
 
-const getPhotos = (dayKey: string) => {
-    return groupedPhotos.value.get(dayKey) || []
+const getPhotos = (dayKey: string): AlbumImage[] => {
+    if (usesStoreDataset.value && props.timelineStats?.timeline && store.value?.dayPhotosMap) {
+        const indexed = store.value.dayPhotosMap.get(dayKey)
+        if (indexed) return indexed
+        const dashIdx = dayKey.lastIndexOf('-')
+        const mParts = dashIdx > 0 ? dayKey.slice(0, dashIdx).split('-') : null
+        if (mParts && store.value.isMonthLoaded?.(Number(mParts[0]), Number(mParts[1]))) {
+            return EMPTY_PHOTOS
+        }
+        if (!store.value.photoChunks || store.value.photoChunks.size === 0) {
+            return EMPTY_PHOTOS
+        }
+    }
+    return groupedPhotos.value.get(dayKey) || EMPTY_PHOTOS
 }
 
 /**
@@ -1245,10 +1318,16 @@ const scrollToDate = (date: string, behavior: ScrollBehavior = 'smooth') => {
             const day = dayMatch ? block.days.find(item => item.day === parseInt(dayMatch[3])) : null
             const targetTop = Math.max(0, virtualContentTop() + block.top + (day?.top ?? 0) - 80)
             const container = scrollContainerRef.value
+            const currentTop = container && container !== window
+                ? (container as HTMLElement).scrollTop
+                : window.scrollY
+            const nearby = Math.abs(targetTop - currentTop) < viewportHeight.value * 3
+            const effectiveBehavior: ScrollBehavior =
+                nearby && !matchMedia('(prefers-reduced-motion: reduce)').matches ? behavior : 'auto'
             if (container && container !== window) {
-                (container as HTMLElement).scrollTo({ top: targetTop, behavior })
+                (container as HTMLElement).scrollTo({ top: targetTop, behavior: effectiveBehavior })
             } else {
-                window.scrollTo({ top: targetTop, behavior })
+                window.scrollTo({ top: targetTop, behavior: effectiveBehavior })
             }
         }
     }
@@ -1339,7 +1418,7 @@ const orderedPhotoIds = computed(() => monthBlocks.value.flatMap(block =>
 const loadRangeMonths = (anchorId: string, targetId: string) => {
   const stats = props.timelineStats
   const galleryStore = store.value
-  if (!galleryStore || !stats?.timeline || anchorId === targetId) return
+  if (!usesStoreDataset.value || !galleryStore || !stats?.timeline || anchorId === targetId) return
   const monthIndex = (id: string) => {
     const photo = props.photos.find(item => item.id === id)
     if (!photo) return -1

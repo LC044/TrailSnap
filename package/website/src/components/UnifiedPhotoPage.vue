@@ -395,7 +395,7 @@ import PhotoTimeOverview from '@/components/PhotoTimeOverview.vue'
 import { timelineParts, nearestTimelinePhoto, type TimeField, type TimeGranularity } from '@/utils/photoTimeline'
 import BackButton from '@/components/ui/BackButton.vue'
 import AdaptiveMenu from '@/components/ui/AdaptiveMenu.vue'
-import { ref, computed, nextTick, onMounted, onUnmounted, watch, useSlots } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch, useSlots, toRaw } from 'vue'
 import { Capacitor, SystemBars, SystemBarsStyle, SystemBarType } from '@capacitor/core'
 import { injectTheme } from '@/composables/useTheme'
 import { useMediaQuery, useIntersectionObserver, useResizeObserver } from '@vueuse/core'
@@ -905,7 +905,12 @@ watch(() => userStore.userInfo?.id, () => {
 })
 watch(() => props.photos, (photos, previous) => {
   const anchor = timeAnchor.value
-  if (!props.enableTimeBrowse || !anchor || !previous.some(item => item.id === anchor.id) || photos.some(item => item.id === anchor.id)) return
+  if (!props.enableTimeBrowse || !anchor) return
+  const usesStorePhotos = Boolean(store.value && toRaw(store.value.images) === toRaw(photos))
+  const stillPresent = usesStorePhotos && store.value?.hasLoadedPhoto
+    ? store.value.hasLoadedPhoto(anchor.id)
+    : photos.some(item => item.id === anchor.id)
+  if (stillPresent || !previous.some(item => item.id === anchor.id)) return
   timeAnchor.value = nearestTimelinePhoto(photos, anchor)
 })
 watch(layoutMode, mode => {

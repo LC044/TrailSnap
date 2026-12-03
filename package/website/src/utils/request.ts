@@ -60,6 +60,7 @@ const service: AxiosInstance = axios.create({
   //   'Content-Type': 'application/json'
   // },
   paramsSerializer: (params) => {
+    if (params instanceof URLSearchParams) return params.toString();
     const p = new URLSearchParams();
     for (const key in params) {
         const val = params[key];

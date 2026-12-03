@@ -2,7 +2,7 @@
 // 定义照片相关的状态管理
 
 import { defineStore } from 'pinia'
-import { ref, reactive, watch, computed } from 'vue'
+import { ref, shallowRef, shallowReactive, reactive, watch, computed } from 'vue'
 import { albumService } from '@/api/album'
 import searchService, { type TextSearchRequest } from '@/api/search'
 import type { Photo, TimelineStats, TimelineCover, AlbumImage, TimelineItem, FilterOptions, FilterState } from '@/types/album'
@@ -145,7 +145,7 @@ const createPhotoStore = (persistFilters = true) => {
       : { ...filters, start_time: `${year}-${String(month).padStart(2, '0')}-01 00:00:00`,
           end_time: `${year}-${String(month).padStart(2, '0')}-${new Date(year, month, 0).getDate()} 23:59:59.999999` }
   // --- 状态 ---
-  const images = ref<AlbumImage[]>([])
+  const images = shallowRef<AlbumImage[]>([])
   const loading = ref(false)
   const hasMore = ref(true)
   const error = ref<string | null>(null)
@@ -300,39 +300,71 @@ const createPhotoStore = (persistFilters = true) => {
   const activeOffsets = new Set<number>();
   const loadedDates = reactive(new Set<string>());
   const photoOffsetMap = reactive(new Map<number, AlbumImage>());
+  const monthPhotosMap = shallowReactive(new Map<string, AlbumImage[]>());
+  const dayPhotosMap = shallowReactive(new Map<string, AlbumImage[]>());
+  const monthDayKeys = new Map<string, Set<string>>();
+  const loadedPhotoIds = new Set<string>();
+
+  const MAX_CACHED_PHOTOS = 5000;
+  const MIN_CACHED_MONTHS = 6;
+
+  const formatMonthKey = (year: number, month: number) => `${year}-${String(month).padStart(2, '0')}`;
+  const getPhotoMonthKey = (ts: number) => {
+      if (!Number.isFinite(ts)) return '0-00';
+      const d = new Date(ts);
+      return formatMonthKey(d.getFullYear(), d.getMonth() + 1);
+  };
+  const getPhotoDayKey = (ts: number) => {
+      if (!Number.isFinite(ts)) return 'all';
+      const d = new Date(ts);
+      return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  };
+  const compareMonthKeys = (ka: string, kb: string) => {
+      const ia = ka.indexOf('-');
+      const ib = kb.indexOf('-');
+      const ya = Number(ka.slice(0, ia));
+      const ma = Number(ka.slice(ia + 1));
+      const yb = Number(kb.slice(0, ib));
+      const mb = Number(kb.slice(ib + 1));
+      if (ya === 0 && yb === 0) return 0;
+      if (ya === 0) return 1;
+      if (yb === 0) return -1;
+      return (yb - ya) || (mb - ma);
+  };
 
   // 追踪活跃请求以支持取消
   let currentRequestId = 0;
   const activeRequests = new Map<number, AbortController>();
   const activeRequestDates = new Map<number, string>();
+  const viewportScopedRequests = new Set<number>();
   const pendingMonthLoads = new Map<string, Promise<void>>();
 
-  const getOffsetRangeForMonth = (year: number, month: number): { start: number, count: number } | null => {
-      if (!timelineStats.value?.timeline) return null;
-
-      // Sort timeline to match gallery order
+  const monthOffsetIndex = computed(() => {
+      const index = new Map<string, { start: number; count: number }>();
+      if (!timelineStats.value?.timeline) return index;
       const sortedTimeline = [...timelineStats.value.timeline].sort((a, b) => {
           if (a.year !== b.year) return b.year - a.year;
           if (a.month !== b.month) return b.month - a.month;
           return b.day - a.day;
       });
-
       let currentOffset = 0;
-      let startOffset = -1;
-      let totalCount = 0;
-
       for (const item of sortedTimeline) {
-          if (item.year === year && item.month === month) {
-              if (startOffset === -1) startOffset = currentOffset;
-              totalCount += item.count;
+          const key = formatMonthKey(item.year, item.month);
+          const existing = index.get(key);
+          if (existing) {
+              existing.count += item.count;
+          } else {
+              index.set(key, { start: currentOffset, count: item.count });
           }
           currentOffset += item.count;
       }
+      return index;
+  });
 
-      if (startOffset !== -1) {
-          return { start: startOffset, count: totalCount };
-      }
-      return null;
+  const getOffsetRangeForMonth = (year: number, month: number): { start: number, count: number } | null => {
+      if (!timelineStats.value?.timeline) return null;
+      const range = monthOffsetIndex.value.get(formatMonthKey(year, month));
+      return range && range.count > 0 ? range : null;
   }
 
   const pruneCache = (centerOffset: number) => {
@@ -347,34 +379,140 @@ const createPhotoStore = (persistFilters = true) => {
       }
   }
 
-  const loadPhotosByMonthImpl = async (year: number, month: number, albumId?: string, refresh = false) => {
-    const dateKey = `${year}-${String(month).padStart(2, '0')}`;
+  const deleteMonthFromIndex = (dateKey: string) => {
+      const existing = monthPhotosMap.get(dateKey);
+      if (existing) {
+          for (let i = 0; i < existing.length; i++) loadedPhotoIds.delete(existing[i].id);
+          monthPhotosMap.delete(dateKey);
+      }
+      const dKeys = monthDayKeys.get(dateKey);
+      if (dKeys) {
+          dKeys.forEach(dk => dayPhotosMap.delete(dk));
+          monthDayKeys.delete(dateKey);
+      }
+  }
+
+  const clearMonthIndex = () => {
+      monthPhotosMap.clear();
+      dayPhotosMap.clear();
+      monthDayKeys.clear();
+      loadedPhotoIds.clear();
+  }
+
+  const setMonthPhotos = (dateKey: string, monthImages: AlbumImage[]) => {
+      deleteMonthFromIndex(dateKey);
+      const dayBuckets = new Map<string, AlbumImage[]>();
+      const dKeys = new Set<string>();
+      for (let i = 0; i < monthImages.length; i++) {
+          const img = monthImages[i];
+          loadedPhotoIds.add(img.id);
+          const dk = getPhotoDayKey(img.timestamp);
+          dKeys.add(dk);
+          let bucket = dayBuckets.get(dk);
+          if (!bucket) {
+              bucket = [];
+              dayBuckets.set(dk, bucket);
+          }
+          bucket.push(img);
+      }
+      monthDayKeys.set(dateKey, dKeys);
+      dayBuckets.forEach((bucket, dk) => dayPhotosMap.set(dk, bucket));
+      monthPhotosMap.set(dateKey, monthImages);
+  }
+
+  const rebuildImagesList = () => {
+      const sortedKeys = [...monthPhotosMap.keys()].sort(compareMonthKeys);
+      if (chunkPhotoMonths.size === 0) {
+          images.value = sortedKeys.map(k => monthPhotosMap.get(k)!).flat();
+          return;
+      }
+      const merged = new Map<string, AlbumImage>();
+      for (const k of sortedKeys) {
+          const list = monthPhotosMap.get(k)!;
+          for (let i = 0; i < list.length; i++) merged.set(list[i].id, list[i]);
+      }
+      for (const chunk of photoChunks.values()) {
+          for (let i = 0; i < chunk.length; i++) {
+              const img = chunk[i];
+              const mKey = chunkPhotoMonths.get(img.id);
+              if (!mKey || !monthPhotosMap.has(mKey)) {
+                  merged.set(img.id, img);
+                  loadedPhotoIds.add(img.id);
+              }
+          }
+      }
+      images.value = [...merged.values()].sort(compareImages);
+  }
+
+  const pruneLoadedMonths = (keepDateKeys?: Set<string>) => {
+      if (monthPhotosMap.size <= MIN_CACHED_MONTHS) return;
+      let totalCached = 0;
+      for (const list of monthPhotosMap.values()) totalCached += list.length;
+      if (totalCached <= MAX_CACHED_PHOTOS) return;
+
+      const inFlightDates = new Set(activeRequestDates.values());
+      let evictedAny = false;
+      for (const [dateKey, list] of monthPhotosMap.entries()) {
+          if (monthPhotosMap.size <= MIN_CACHED_MONTHS || totalCached <= MAX_CACHED_PHOTOS) break;
+          if (keepDateKeys?.has(dateKey) || inFlightDates.has(dateKey)) continue;
+          totalCached -= list.length;
+          deleteMonthFromIndex(dateKey);
+          loadedDates.delete(dateKey);
+          evictedAny = true;
+      }
+      if (evictedAny) rebuildImagesList();
+  }
+
+  const cancelViewportLoadsOutside = (keepDateKeys: Set<string>) => {
+      activeRequestDates.forEach((dateKey, reqId) => {
+          if (viewportScopedRequests.has(reqId) && !keepDateKeys.has(dateKey)) {
+              activeRequests.get(reqId)?.abort();
+          }
+      });
+  }
+
+  const isMonthLoaded = (year: number, month: number) => {
+      const dateKey = formatMonthKey(year, month);
+      return loadedDates.has(dateKey) && monthPhotosMap.has(dateKey);
+  }
+
+  const hasLoadedPhoto = (id: string) => loadedPhotoIds.has(id);
+
+  const loadPhotosByMonthImpl = async (year: number, month: number, albumId?: string, refresh = false, viewportScoped = false) => {
+    const dateKey = formatMonthKey(year, month);
     // Check if already loaded or loading
-    if (loadedDates.has(dateKey) && !refresh) return;
+    if (loadedDates.has(dateKey) && !refresh) {
+        // Touch LRU order if already cached
+        const cached = monthPhotosMap.get(dateKey);
+        if (cached) {
+            monthPhotosMap.delete(dateKey);
+            monthPhotosMap.set(dateKey, cached);
+        }
+        return;
+    }
 
     // Get offset info for the whole month
     const offsetInfo = getOffsetRangeForMonth(year, month);
-    // console.log('offsetInfo', offsetInfo)
     if (!offsetInfo || offsetInfo.count === 0) return;
 
     const filterKey = JSON.stringify(cleanFilters());
     const processPhotos = (photos: Photo[]) => {
-        const newImages = photos.map(mapTimelinePhoto);
+        const newImages = photos.map(mapTimelinePhoto).sort(compareImages);
 
         // Populate PhotoOffsetMap
         newImages.forEach((img, index) => {
             photoOffsetMap.set(offsetInfo.start + index, img);
         });
 
-        // Sync main list
-        const existingIds = new Set(images.value.map(i => i.id));
-        const toAdd = newImages.filter(i => !existingIds.has(i.id));
-
-        if (toAdd.length > 0) {
-            // Publish the merged, sorted list once. Watchers must not observe
-            // each intermediate array index while sorting a large photo cache.
-            images.value = [...images.value, ...toAdd].sort(compareImages);
+        // Clear any partial chunks superseded by full month load
+        if (partialMonths.delete(dateKey)) {
+            for (const [photoId, mKey] of chunkPhotoMonths.entries()) {
+                if (mKey === dateKey) chunkPhotoMonths.delete(photoId);
+            }
         }
+
+        setMonthPhotos(dateKey, newImages);
+        rebuildImagesList();
         // Prune cache around the loaded area
         pruneCache(offsetInfo.start + offsetInfo.count / 2);
     };
@@ -387,6 +525,7 @@ const createPhotoStore = (persistFilters = true) => {
     const controller = new AbortController();
     activeRequests.set(requestId, controller);
     activeRequestDates.set(requestId, dateKey);
+    if (viewportScoped) viewportScopedRequests.add(requestId);
 
     try {
         let photosData: Photo[] = [];
@@ -394,23 +533,28 @@ const createPhotoStore = (persistFilters = true) => {
         const filters = monthFilters(year, month);
 
         const count = offsetInfo.count;
-        // console.log('count', count, year, month, cleanFilters())
         if (albumId) {
-             photosData = await albumService.getPhotos(albumId, 0, count, filters);
+             photosData = await albumService.getPhotos(albumId, 0, count, filters, { signal: controller.signal });
         } else {
-             photosData = await albumService.getAllPhotos(0, count, filters);
+             photosData = await albumService.getAllPhotos(0, count, filters, { signal: controller.signal });
         }
 
-        if (!activeRequests.has(requestId) || filterKey !== JSON.stringify(cleanFilters())) {
+        if (controller.signal.aborted || !activeRequests.has(requestId) || filterKey !== JSON.stringify(cleanFilters())) {
+            if (controller.signal.aborted) loadedDates.delete(dateKey);
             return;
         }
         processPhotos(photosData);
 
-    } catch (err) {
+    } catch (err: any) {
         if (!activeRequests.has(requestId) || filterKey !== JSON.stringify(cleanFilters())) return;
         loadedDates.delete(dateKey);
-        if (err instanceof Error && err.name === 'AbortError') {
-           console.log('请求已取消');
+        if (
+            controller.signal.aborted ||
+            err?.name === 'AbortError' ||
+            err?.name === 'CanceledError' ||
+            err?.code === 'ERR_CANCELED'
+        ) {
+           // Cancelled viewport request; do not mark gallery as errored.
         } else {
            console.error("按月获取照片失败", err);
            error.value = '加载失败，请重试';
@@ -418,17 +562,32 @@ const createPhotoStore = (persistFilters = true) => {
     } finally {
         activeRequests.delete(requestId);
         activeRequestDates.delete(requestId);
+        viewportScopedRequests.delete(requestId);
         if (activeRequests.size === 0) {
             loading.value = false;
         }
     }
   }
 
-  const loadPhotosByMonth = (year: number, month: number, albumId?: string, refresh = false): Promise<void> => {
+  const loadPhotosByMonth = (
+      year: number,
+      month: number,
+      albumId?: string,
+      refresh = false,
+      options?: { viewportScoped?: boolean }
+  ): Promise<void> => {
+      const dateKey = formatMonthKey(year, month)
       const key = JSON.stringify([year, month, albumId, cleanFilters()])
       const pending = pendingMonthLoads.get(key)
-      if (pending) return pending
-      const request = loadPhotosByMonthImpl(year, month, albumId, refresh).finally(() => {
+      if (pending) {
+          if (!options?.viewportScoped) {
+              activeRequestDates.forEach((dKey, reqId) => {
+                  if (dKey === dateKey) viewportScopedRequests.delete(reqId)
+              })
+          }
+          return pending
+      }
+      const request = loadPhotosByMonthImpl(year, month, albumId, refresh, Boolean(options?.viewportScoped)).finally(() => {
           if (pendingMonthLoads.get(key) === request) pendingMonthLoads.delete(key)
       })
       pendingMonthLoads.set(key, request)
@@ -482,15 +641,13 @@ const createPhotoStore = (persistFilters = true) => {
               const photos = await albumService.getAllPhotos(skip, count, filters)
               if (!isCurrent() || !photos.length) return false
               const chunk = photos.map(mapTimelinePhoto)
-              const monthKey = `${year}-${String(month).padStart(2, '0')}`
+              const monthKey = formatMonthKey(year, month)
               partialMonths.add(monthKey)
-              const merged = new Map(images.value.map(image => [image.id, image]))
               for (const image of chunk) {
                   chunkPhotoMonths.set(image.id, monthKey)
-                  merged.set(image.id, image)
               }
-              images.value = [...merged.values()].sort(compareImages)
               photoChunks.set(key, chunk)
+              rebuildImagesList()
               return true
           } catch (err) {
               if (isCurrent()) console.error('分块加载照片失败', err)
@@ -506,8 +663,11 @@ const createPhotoStore = (persistFilters = true) => {
   const cancelAllPendingLoads = () => {
       resetPhotoChunks();
       activeRequests.forEach(controller => controller.abort());
-      activeRequestDates.forEach(dateKey => loadedDates.delete(dateKey));
+      activeRequestDates.forEach(dateKey => {
+          if (!monthPhotosMap.has(dateKey)) loadedDates.delete(dateKey);
+      });
       activeRequestDates.clear();
+      viewportScopedRequests.clear();
       activeRequests.clear();
       pendingMonthLoads.clear();
       activeOffsets.clear();
@@ -521,6 +681,7 @@ const createPhotoStore = (persistFilters = true) => {
           images.value = [];
           photoOffsetMap.clear();
           loadedDates.clear();
+          clearMonthIndex();
           clearPartialMonths();
           currentContext.value = { type: 'all' };
       }
@@ -536,6 +697,7 @@ const createPhotoStore = (persistFilters = true) => {
           images.value = [];
           photoOffsetMap.clear();
           loadedDates.clear();
+          clearMonthIndex();
           clearPartialMonths();
       }
       currentContext.value = { type: 'album', id: albumId };
@@ -550,6 +712,7 @@ const createPhotoStore = (persistFilters = true) => {
           images.value = [];
           photoOffsetMap.clear();
           loadedDates.clear();
+          clearMonthIndex();
           clearPartialMonths();
       }
       folderPath.value = folder;
@@ -596,29 +759,32 @@ const createPhotoStore = (persistFilters = true) => {
       cancelAllPendingLoads();
       const replacements = new Map(refreshed.map(month => [month.dateKey, month.images]));
       const retained = images.value.filter(image => {
-          const date = new Date(image.timestamp);
-          const dateKey = Number.isFinite(image.timestamp) ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}` : '0-00';
+          const dateKey = getPhotoMonthKey(image.timestamp);
           const chunkMonth = chunkPhotoMonths.get(image.id);
           return !replacements.has(dateKey) && (!chunkMonth || loadedDates.has(chunkMonth));
       });
       clearPartialMonths();
+      clearMonthIndex();
       const merged = [...retained, ...refreshed.flatMap(month => month.images)];
-      images.value = [...new Map(merged.map(image => [image.id, image])).values()].sort(compareImages);
+      const nextImages = [...new Map(merged.map(image => [image.id, image])).values()].sort(compareImages);
       timelineStats.value = stats;
       photoOffsetMap.clear();
+      loadedDates.clear();
       const cachedMonths = new Map<string, AlbumImage[]>();
-      for (const image of images.value) {
-          const date = new Date(image.timestamp);
-          const dateKey = Number.isFinite(image.timestamp) ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}` : '0-00';
+      for (const image of nextImages) {
+          const dateKey = getPhotoMonthKey(image.timestamp);
           const monthImages = cachedMonths.get(dateKey) || [];
           monthImages.push(image);
           cachedMonths.set(dateKey, monthImages);
       }
       for (const [dateKey, monthImages] of cachedMonths) {
+          loadedDates.add(dateKey);
+          setMonthPhotos(dateKey, monthImages);
           const [year, monthNumber] = dateKey.split('-').map(Number);
           const offset = getOffsetRangeForMonth(year, monthNumber);
           if (offset) monthImages.forEach((image, index) => photoOffsetMap.set(offset.start + index, image));
       }
+      images.value = nextImages;
       acknowledgeContextRevision(contextKey, targetRevision);
   }
 
@@ -661,14 +827,22 @@ const createPhotoStore = (persistFilters = true) => {
       ++timelineRequestId
       cancelAllPendingLoads()
       loadedDates.clear()
+      clearMonthIndex()
       clearPartialMonths()
       timeField.value = field
-      images.value = photos.map(mapTimelinePhoto).sort(compareImages)
+      const mapped = photos.map(mapTimelinePhoto).sort(compareImages)
       timelineStats.value = stats
       photoOffsetMap.clear()
+      const dateKey = formatMonthKey(year, month)
       const offset = getOffsetRangeForMonth(year, month)
-      if (loadDetail && offset) images.value.forEach((photo, i) => photoOffsetMap.set(offset.start + i, photo))
-      if (loadDetail) loadedDates.add(`${year}-${String(month).padStart(2, '0')}`)
+      if (loadDetail && offset) mapped.forEach((photo, i) => photoOffsetMap.set(offset.start + i, photo))
+      if (loadDetail) {
+          loadedDates.add(dateKey)
+          setMonthPhotos(dateKey, mapped)
+      } else {
+          for (const p of mapped) loadedPhotoIds.add(p.id)
+      }
+      images.value = mapped
       return true
   }
 
@@ -688,6 +862,22 @@ const createPhotoStore = (persistFilters = true) => {
       const ids = new Set(photoIds);
       const removedPhotos = images.value.filter(img => ids.has(img.id));
       if (removedPhotos.length === 0) return;
+
+      const touchedMonths = new Set<string>();
+      for (const photo of removedPhotos) {
+          loadedPhotoIds.delete(photo.id);
+          touchedMonths.add(getPhotoMonthKey(photo.timestamp));
+      }
+      for (const dateKey of touchedMonths) {
+          const list = monthPhotosMap.get(dateKey);
+          if (list) setMonthPhotos(dateKey, list.filter(img => !ids.has(img.id)));
+      }
+      for (const [chunkKey, chunk] of photoChunks.entries()) {
+          if (chunk.some(img => ids.has(img.id))) {
+              photoChunks.set(chunkKey, chunk.filter(img => !ids.has(img.id)));
+          }
+      }
+      for (const id of ids) chunkPhotoMonths.delete(id);
 
       images.value = images.value.filter(img => !ids.has(img.id));
       for (const [key, val] of photoOffsetMap.entries()) {
@@ -743,6 +933,7 @@ const createPhotoStore = (persistFilters = true) => {
       images.value = [];
       photoOffsetMap.clear();
       loadedDates.clear();
+      clearMonthIndex();
       clearPartialMonths();
       currentContext.value = { type: 'all' };
       folderPath.value = null;
@@ -770,6 +961,12 @@ const createPhotoStore = (persistFilters = true) => {
     currentContext,
     timelineStats,
     photoOffsetMap,
+    monthPhotosMap,
+    dayPhotosMap,
+    isMonthLoaded,
+    hasLoadedPhoto,
+    pruneLoadedMonths,
+    cancelViewportLoadsOutside,
     availableFilters,
     dataStale,
     dataRevision,

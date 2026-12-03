@@ -280,3 +280,100 @@ test('a reset invalidates an in-flight gallery chunk even with unchanged filters
   assert.equal(store.photoChunks.size, 0)
   assert.equal(store.images.value.length, 0)
 })
+
+test('viewport-scoped month loads abort cleanly when scrolled out of range unless promoted by drill-down', async () => {
+  const { store, api, photo } = harness()
+  store.timelineStats.value = {
+    total_photos: 3,
+    timeline: [
+      { year: 2026, month: 10, day: 1, count: 1 },
+      { year: 2026, month: 9, day: 1, count: 1 },
+      { year: 2026, month: 8, day: 1, count: 1 },
+    ],
+  }
+  const signals = new Map()
+  const resolvers = new Map()
+  api.getAllPhotos = (_skip, _count, filters, options) => {
+    const key = filters.start_time.slice(0, 7)
+    signals.set(key, options?.signal)
+    return new Promise((resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => {
+        const err = new Error('Request canceled')
+        err.name = 'CanceledError'
+        err.code = 'ERR_CANCELED'
+        reject(err)
+      })
+      resolvers.set(key, resolve)
+    })
+  }
+
+  const oct = store.loadPhotosByMonth(2026, 10, undefined, false, { viewportScoped: true })
+  const sep = store.loadPhotosByMonth(2026, 9, undefined, false, { viewportScoped: true })
+  // Drill-down joins 2026-09 without viewportScoped -> must promote it so scroll cannot abort it
+  const sepDrillDown = store.loadPhotosByMonth(2026, 9)
+  const aug = store.loadPhotosByMonth(2026, 8, undefined, false, { viewportScoped: true })
+  await Promise.resolve()
+
+  // Viewport moved to 2026-08 only
+  store.cancelViewportLoadsOutside(new Set(['2026-08']))
+  assert.equal(signals.get('2026-10')?.aborted, true)
+  assert.equal(signals.get('2026-09')?.aborted, false)
+  assert.equal(signals.get('2026-08')?.aborted, false)
+
+  await oct
+  assert.equal(store.error.value, null)
+  assert.equal(store.isMonthLoaded(2026, 10), false)
+
+  resolvers.get('2026-09')([{ ...photo('sep-photo'), photo_time: '2026-09-01T12:00:00' }])
+  resolvers.get('2026-08')([{ ...photo('aug-photo'), photo_time: '2026-08-01T12:00:00' }])
+  await Promise.all([sep, sepDrillDown, aug])
+
+  assert.equal(store.isMonthLoaded(2026, 9), true)
+  assert.equal(store.isMonthLoaded(2026, 8), true)
+  assert.deepEqual(store.dayPhotosMap.get('2026-9-1').map(p => p.id), ['sep-photo'])
+  assert.deepEqual(store.dayPhotosMap.get('2026-8-1').map(p => p.id), ['aug-photo'])
+  assert.deepEqual(store.images.value.map(p => p.id), ['sep-photo', 'aug-photo'])
+})
+
+test('LRU month pruning evicts oldest non-visible months when cached photo budget is exceeded', async () => {
+  const { store, api, photo } = harness()
+  const months = Array.from({ length: 8 }, (_, idx) => ({
+    year: 2026,
+    month: 10 - idx,
+    day: 1,
+    count: 1000,
+  }))
+  store.timelineStats.value = { total_photos: 8000, timeline: months }
+  api.getAllPhotos = async (_skip, count, filters) => {
+    const ym = filters.start_time.slice(0, 7)
+    return Array.from({ length: count }, (_, i) => ({
+      ...photo(`${ym}-${i}`),
+      photo_time: `${ym}-01T12:00:00`,
+    }))
+  }
+
+  for (const m of months) {
+    await store.loadPhotosByMonth(m.year, m.month)
+  }
+  assert.equal(store.images.value.length, 8000)
+
+  // Prune keeping current visible month 2026-03
+  store.pruneLoadedMonths(new Set(['2026-03']))
+  assert.equal(store.isMonthLoaded(2026, 10), false)
+  assert.equal(store.dayPhotosMap.has('2026-10-1'), false)
+  assert.equal(store.isMonthLoaded(2026, 3), true)
+  assert.ok(store.images.value.length <= 6000)
+})
+
+test('PhotoGallery only uses store dayPhotosMap and month loading when props.photos matches store.images', () => {
+  const gallerySource = fs.readFileSync(
+    path.resolve(__dirname, '../../src/components/PhotoGallery.vue'),
+    'utf8',
+  )
+  assert.match(
+    gallerySource,
+    /const usesStoreDataset = computed\(\(\) =>\s*Boolean\(store\.value && toRaw\(store\.value\.images\) === toRaw\(props\.photos\)\)/,
+  )
+  assert.match(gallerySource, /if \(!props\.active \|\| !usesStoreDataset\.value \|\| !galleryStore\) return/)
+  assert.match(gallerySource, /if \(usesStoreDataset\.value && props\.timelineStats\?\.timeline && store\.value\?\.dayPhotosMap\)/)
+})
