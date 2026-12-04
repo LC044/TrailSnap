@@ -1,53 +1,98 @@
 /* ============================================================================
- * Lumen — TrailSnap 视觉改版层 (2026-11)
+ * Lumen Atelier — TrailSnap 光影博物志 视觉体系 (2026 Redesign)
  *
- * 方向：把「照片」放回舞台中央。
- *   · 光：暖白纸面 / 墨色夜窗，页面自带一层极淡的环境光，让照片像被灯照亮。
- *   · 字：大标题用宋体骨架压缩字距，小字用等宽数字；标签层用宽字距的英文小字。
- *   · 形：所有容器共用一套圆角与发丝描边；只有照片拥有更大圆角与投影。
- *   · 动：显影式入场、柔和扫光、指针跟随的高光；一切遵从 reduced-motion。
- *
- * 这一层只覆写 token 与提供少量新类，不改任何业务组件的行为。
+ * 设计哲学：
+ *   1. 白昼如美术馆装帧台（Gallery Daylight）：温润无酸棉纸底色、微弱天光漫射、极细发丝描边，
+ *      消除冰冷的企业后台感，让每一张照片都像装裱在画框里的银盐印相。
+ *   2. 夜晚如徕卡暗房（Obsidian Darkroom）：深邃丝绒黑底、微光玻璃折角与照片背光呼吸，
+ *      让色彩从暗处浮现。
+ *   3. 排版与秩序：宋体人文标题 × 几何无衬线界面字 × 等宽光学参数（EXIF/帧号/计数器）。
+ *   4. 物理动效：暗房显影、弹簧阻尼滑块、微距视差与渐进边缘羽化；全面兼容 reduced-motion。
  * ========================================================================= */
 
 :root {
-  /* —— 尺度 —— */
+  /* —— 几何尺度 —— */
   --ts-radius-control: 14px;
-  --ts-radius-card: 22px;
-  --ts-radius-dialog: 28px;
+  --ts-radius-card: 24px;
+  --ts-radius-dialog: 30px;
   --ts-radius-photo: 16px;
-  --ts-section-gap: 28px;
+  --ts-section-gap: 30px;
 
+  /* —— 白昼画廊默认色板（取代冷灰 SaaS 底色，赋予美术馆纸本呼吸感） —— */
+  --ts-color-page: #f6f5f2;
+  --ts-color-surface: #ffffff;
+  --ts-color-surface-muted: #efede8;
+  --ts-color-surface-raised: #ffffff;
+  --ts-color-text: #16161a;
+  --ts-color-text-secondary: #5e5d66;
+  --ts-color-text-tertiary: #92909b;
+  --ts-color-border: #e5e2db;
+  --ts-color-divider: #ece9e2;
+  --ts-color-overlay: rgb(16 16 22 / 54%);
+  --ts-color-danger: #e04848;
+
+  --lm-light-warm: rgba(var(--theme-rgb, 30, 136, 229), 0.075);
+  --lm-light-cool: rgb(250 226 190 / 38%);
   --lm-ink: var(--ts-color-text);
-  --lm-hairline: rgb(15 23 42 / 8%);
-  --ts-shadow-photo: 0 1px 2px rgb(15 23 42 / 6%), 0 18px 38px -26px rgb(15 23 42 / 34%);
+  --lm-hairline: rgb(22 22 26 / 7.5%);
 
-  /* —— 玻璃：更薄、更亮，只做导航与浮动层 —— */
-  --ts-glass-clear: rgb(255 255 255 / 30%);
-  --ts-glass-control: rgb(255 255 255 / 43%);
-  --ts-glass-border: rgb(255 255 255 / 62%);
-  --ts-glass-highlight: rgb(255 255 255 / 82%);
-  --ts-glass-sheen: linear-gradient(158deg, rgb(255 255 255 / 46%), transparent 30%, transparent 78%, rgb(255 255 255 / 18%));
-  --ts-glass-blur: 22px;
-  --ts-glass-saturation: 150%;
-  --ts-glass-label-shadow: 0 0 3px rgb(255 255 255 / 85%);
+  /* —— 层次阴影：柔和漫射，贴近真实画框投射 —— */
+  --ts-shadow-card:
+    0 1px 2px rgb(20 18 14 / 3.5%),
+    0 12px 32px -18px rgb(20 18 14 / 14%);
+  --ts-shadow-floating:
+    0 26px 68px -22px rgb(18 16 12 / 24%),
+    0 4px 16px -4px rgb(18 16 12 / 8%),
+    inset 0 1px 0 rgb(255 255 255 / 70%);
+  --ts-shadow-photo:
+    0 1px 2px rgb(20 18 14 / 6%),
+    0 10px 22px -16px rgb(20 18 14 / 26%);
 
-  /* —— 排版 —— */
-  --lm-font-display: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", Georgia, serif;
+  /* —— 光学液态玻璃（Liquid Optical Glass） —— */
+  --ts-glass-clear: rgb(255 255 255 / 38%);
+  --ts-glass-bg: rgb(255 254 252 / 76%);
+  --ts-glass-panel: rgb(255 254 252 / 90%);
+  --ts-glass-control: rgb(255 255 255 / 58%);
+  --ts-menu-card: rgb(255 255 255 / 56%);
+  --ts-glass-border: rgb(255 255 255 / 76%);
+  --ts-glass-highlight: rgb(255 255 255 / 92%);
+  --ts-glass-sheen: linear-gradient(
+    152deg,
+    rgb(255 255 255 / 58%) 0%,
+    rgb(255 255 255 / 12%) 28%,
+    transparent 65%,
+    rgb(255 255 255 / 22%) 100%
+  );
+  --ts-glass-rim:
+    inset 0 1px 1px var(--ts-glass-highlight),
+    inset 0 -1px 1px rgb(20 18 14 / 6%);
+  --ts-glass-blur: 20px;
+  --ts-glass-blur-panel: 12px;
+  --ts-glass-saturation: 140%;
+  --ts-shadow-glass:
+    0 12px 34px -12px rgb(20 18 14 / 14%),
+    0 2px 6px rgb(20 18 14 / 5%),
+    inset 0 1px 0.5px rgb(255 255 255 / 80%);
+  --ts-glass-label-shadow: 0 1px 2px rgb(255 255 255 / 80%);
+
+  /* —— 排版家族 —— */
+  --lm-font-display: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong", Georgia, serif;
+  --lm-font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Cascadia Mono", Menlo, monospace;
   --lm-tracking-eyebrow: .22em;
-  --ts-journal-rail: var(--ts-color-surface);
-  --ts-journal-active: rgba(var(--theme-rgb, 30, 136, 229), .11);
-  --ts-journal-focus: var(--theme-primary, #1e88e5);
-  --ts-journal-accent-text: color-mix(in srgb, var(--ts-journal-focus) 46%, var(--ts-color-text));
-  /* 主操作：主题色压暗，任何主题下白字都可读 */
-  --ts-journal-action: color-mix(in srgb, var(--theme-primary) 58%, #15141a);
-  --ts-journal-action-hover: color-mix(in srgb, var(--theme-primary) 46%, #15141a);
-  --ts-journal-on-image: color-mix(in srgb, var(--ts-journal-focus) 34%, white);
 
-  /* —— 动 —— */
+  --ts-journal-rail: var(--ts-color-surface);
+  --ts-journal-active: rgba(var(--theme-rgb, 30, 136, 229), .12);
+  --ts-journal-focus: var(--theme-primary, #1e88e5);
+  --ts-journal-accent-text: color-mix(in srgb, var(--ts-journal-focus) 58%, var(--ts-color-text));
+  /* 主操作：将任意主题色与深墨调和，既保留鲜明个性又确保白字高对比度 */
+  --ts-journal-action: color-mix(in srgb, var(--theme-primary, #1e88e5) 68%, #121318);
+  --ts-journal-action-hover: color-mix(in srgb, var(--theme-primary, #1e88e5) 56%, #0c0d12);
+  --ts-journal-on-image: color-mix(in srgb, var(--ts-journal-focus) 38%, white);
+
+  /* —— 物理缓动 —— */
   --lm-ease: cubic-bezier(.22, 1, .36, 1);
   --lm-ease-soft: cubic-bezier(.4, 0, .2, 1);
-  --lm-dur: 260ms;
+  --lm-dur: 280ms;
 
   --el-color-primary: var(--theme-primary, #1e88e5);
   --el-bg-color: var(--ts-color-surface);
@@ -58,69 +103,88 @@
   --el-bg-color-overlay: var(--ts-glass-panel);
 }
 
+/* —— 暖调银盐纸本模式（Warm Baryta Skin） —— */
 html[data-theme-skin="warm"]:not(.dark) {
-  --ts-color-page: #f4f1ec;
-  --ts-color-surface: #fffefc;
-  --ts-color-surface-muted: #efebe4;
+  --ts-color-page: #f2ede4;
+  --ts-color-surface: #fffdf9;
+  --ts-color-surface-muted: #ebe4d8;
   --ts-color-surface-raised: #ffffff;
-  --ts-color-text: #17161a;
-  --ts-color-text-secondary: #6a666f;
-  --ts-color-text-tertiary: #9a959e;
-  --ts-color-border: #e4ddd2;
-  --ts-color-divider: #ece6dc;
-  --ts-color-overlay: rgb(23 22 26 / 56%);
+  --ts-color-text: #191716;
+  --ts-color-text-secondary: #68625d;
+  --ts-color-text-tertiary: #989089;
+  --ts-color-border: #e2d9cb;
+  --ts-color-divider: #eae2d5;
+  --ts-color-overlay: rgb(24 20 16 / 56%);
   --ts-color-danger: #d94b46;
-  --lm-light-warm: rgb(255 233 199 / 55%);
-  --lm-light-cool: rgb(206 224 255 / 46%);
-  --lm-ink: #17161a;
-  --lm-hairline: rgb(23 22 26 / 8%);
-  --ts-shadow-card: 0 1px 1px rgb(38 32 24 / 4%), 0 14px 34px -22px rgb(38 32 24 / 22%);
-  --ts-shadow-floating: 0 24px 60px -24px rgb(32 27 20 / 30%), 0 2px 8px rgb(32 27 20 / 8%);
-  --ts-shadow-photo: 0 1px 2px rgb(30 25 18 / 6%), 0 18px 38px -26px rgb(30 25 18 / 34%);
-  --ts-glass-bg: rgb(255 253 250 / 78%);
-  --ts-glass-panel: rgb(255 253 250 / 92%);
-  --ts-menu-card: rgb(255 253 250 / 46%);
-  --ts-shadow-glass: 0 10px 30px -14px rgb(40 33 24 / 26%), 0 1px 3px rgb(40 33 24 / 8%);
+  --lm-light-warm: rgb(255 224 178 / 55%);
+  --lm-light-cool: rgba(var(--theme-rgb, 30, 136, 229), 0.08);
+  --lm-ink: #191716;
+  --lm-hairline: rgb(25 23 22 / 8%);
+  --ts-shadow-card: 0 1px 2px rgb(38 30 20 / 4%), 0 14px 36px -20px rgb(38 30 20 / 20%);
+  --ts-shadow-floating: 0 28px 64px -22px rgb(32 25 16 / 28%), 0 2px 10px rgb(32 25 16 / 8%);
+  --ts-shadow-photo: 0 1px 3px rgb(30 24 16 / 7%), 0 20px 42px -24px rgb(30 24 16 / 34%);
+  --ts-glass-bg: rgb(255 252 247 / 78%);
+  --ts-glass-panel: rgb(255 252 247 / 92%);
+  --ts-menu-card: rgb(255 252 247 / 52%);
+  --ts-shadow-glass: 0 12px 32px -12px rgb(40 32 22 / 22%), 0 1px 3px rgb(40 32 22 / 8%);
 }
 
+/* —— 曜石徕卡暗房模式（Obsidian Darkroom） —— */
 html.dark {
   color-scheme: dark;
-  --ts-color-page: #0c0e12;
-  --ts-color-surface: #15181d;
-  --ts-color-surface-muted: #1d2127;
-  --ts-color-surface-raised: #1a1e24;
-  --ts-color-text: #f4f2ee;
-  --ts-color-text-secondary: #a6a3ab;
-  --ts-color-text-tertiary: #7c7a83;
-  --ts-color-border: #272c34;
-  --ts-color-divider: #1f242b;
-  --ts-color-overlay: rgb(3 5 8 / 72%);
-  --ts-color-danger: #ff6b60;
+  --ts-color-page: #090a0e;
+  --ts-color-surface: #12141b;
+  --ts-color-surface-muted: #191c25;
+  --ts-color-surface-raised: #171a23;
+  --ts-color-text: #f5f3ef;
+  --ts-color-text-secondary: #a2a0ac;
+  --ts-color-text-tertiary: #6f6d7a;
+  --ts-color-border: #232733;
+  --ts-color-divider: #1b1f29;
+  --ts-color-overlay: rgb(3 4 8 / 76%);
+  --ts-color-danger: #ff6961;
 
-  --lm-light-warm: rgb(120 92 52 / 18%);
-  --lm-light-cool: rgb(52 86 140 / 26%);
-  --lm-ink: #f4f2ee;
-  --lm-hairline: rgb(255 255 255 / 9%);
-  --ts-shadow-card: 0 1px 1px rgb(0 0 0 / 32%), 0 18px 40px -26px rgb(0 0 0 / 55%);
-  --ts-shadow-floating: 0 28px 64px -24px rgb(0 0 0 / 70%), 0 2px 10px rgb(0 0 0 / 40%);
-  --ts-shadow-photo: 0 1px 2px rgb(0 0 0 / 40%), 0 20px 44px -28px rgb(0 0 0 / 80%);
+  --lm-light-warm: rgba(var(--theme-rgb, 30, 136, 229), 0.11);
+  --lm-light-cool: rgb(148 102 56 / 12%);
+  --lm-ink: #f5f3ef;
+  --lm-hairline: rgb(255 255 255 / 8.5%);
+  --ts-shadow-card:
+    0 1px 2px rgb(0 0 0 / 40%),
+    0 18px 42px -24px rgb(0 0 0 / 68%),
+    inset 0 1px 0 rgb(255 255 255 / 4%);
+  --ts-shadow-floating:
+    0 32px 72px -20px rgb(0 0 0 / 78%),
+    0 4px 16px rgb(0 0 0 / 48%),
+    inset 0 1px 0 rgb(255 255 255 / 10%);
+  --ts-shadow-photo:
+    0 1px 2px rgb(0 0 0 / 42%),
+    0 12px 26px -18px rgb(0 0 0 / 72%);
 
-  --ts-glass-clear: rgb(18 21 26 / 40%);
-  --ts-glass-bg: rgb(19 22 27 / 78%);
-  --ts-glass-panel: rgb(21 24 29 / 92%);
-  --ts-glass-control: rgb(24 27 33 / 52%);
-  --ts-glass-border: rgb(255 255 255 / 14%);
-  --ts-glass-highlight: rgb(255 255 255 / 20%);
-  --ts-menu-card: rgb(29 33 39 / 42%);
-  --ts-glass-sheen: linear-gradient(158deg, rgb(255 255 255 / 16%), transparent 26%, transparent 80%, rgb(255 255 255 / 7%));
-  --ts-shadow-glass: 0 10px 30px -12px rgb(0 0 0 / 60%), 0 1px 3px rgb(0 0 0 / 40%);
-  --ts-glass-label-shadow: 0 0 4px rgb(0 0 0 / 90%);
+  --ts-glass-clear: rgb(16 18 24 / 44%);
+  --ts-glass-bg: rgb(17 20 27 / 76%);
+  --ts-glass-panel: rgb(19 22 30 / 90%);
+  --ts-glass-control: rgb(22 26 35 / 62%);
+  --ts-glass-border: rgb(255 255 255 / 12%);
+  --ts-glass-highlight: rgb(255 255 255 / 18%);
+  --ts-menu-card: rgb(26 30 40 / 52%);
+  --ts-glass-sheen: linear-gradient(
+    152deg,
+    rgb(255 255 255 / 14%) 0%,
+    rgb(255 255 255 / 3%) 26%,
+    transparent 72%,
+    rgb(255 255 255 / 5%) 100%
+  );
+  --ts-shadow-glass:
+    0 14px 36px -12px rgb(0 0 0 / 68%),
+    0 2px 6px rgb(0 0 0 / 42%),
+    inset 0 1px 0.5px rgb(255 255 255 / 14%);
+  --ts-glass-label-shadow: 0 1px 3px rgb(0 0 0 / 90%);
 
   --ts-journal-rail: var(--ts-color-surface);
-  --ts-journal-active: rgba(var(--theme-rgb, 30, 136, 229), .16);
-  --ts-journal-accent-text: color-mix(in srgb, var(--ts-journal-focus) 30%, var(--ts-color-text));
-  --ts-journal-action: color-mix(in srgb, var(--theme-primary) 42%, #111318);
-  --ts-journal-action-hover: color-mix(in srgb, var(--theme-primary) 34%, #111318);
+  --ts-journal-active: rgba(var(--theme-rgb, 30, 136, 229), .18);
+  --ts-journal-accent-text: color-mix(in srgb, var(--ts-journal-focus) 42%, #ffffff);
+  --ts-journal-action: color-mix(in srgb, var(--theme-primary, #1e88e5) 62%, #141720);
+  --ts-journal-action-hover: color-mix(in srgb, var(--theme-primary, #1e88e5) 74%, #181c26);
 
   --el-color-primary: var(--theme-primary, #1e88e5);
   --el-bg-color: var(--ts-color-surface);
@@ -130,7 +194,8 @@ html.dark {
 }
 
 /* ---------------------------------------------------------------------------
- * 环境光：页面本身像被一束柔和的光照着。
+ * 全域天光漫射背景：只绘在固定不滚动的外壳容器上，切勿在 .ts-main-scroll 使用
+ * background-attachment: fixed，否则会打断浏览器的 GPU 合成器快速滚动路径！
  * ------------------------------------------------------------------------- */
 html,
 body,
@@ -138,27 +203,25 @@ body,
   background-color: var(--ts-color-page);
 }
 
-.ts-page-background,
-.ts-main-scroll,
-.ts-blank-layout {
+.ts-page-background {
   background-color: var(--ts-color-page);
 }
 
-html:is(.dark, [data-theme-skin="warm"]) :is(.ts-page-background, .ts-main-scroll, .ts-blank-layout) {
+.ts-app-shell,
+.ts-blank-layout {
+  background-color: var(--ts-color-page);
   background-image:
-    radial-gradient(1100px 620px at 12% -8%, var(--lm-light-warm), transparent 62%),
-    radial-gradient(900px 540px at 96% 4%, var(--lm-light-cool), transparent 58%);
-  background-attachment: fixed;
+    radial-gradient(1200px 640px at 8% -10%, var(--lm-light-warm), transparent 62%),
+    radial-gradient(960px 560px at 94% 2%, var(--lm-light-cool), transparent 58%);
   background-repeat: no-repeat;
 }
 
-/* ---------------------------------------------------------------------------
- * 主操作按钮：主题色压暗后端（保证白字可读），与 Element Plus 的主色同一族。
- * 真正「墨色」的按钮只出现在照片与封面上（首页导入、登录提交）。
- * ------------------------------------------------------------------------- */
+.ts-app-shell .ts-main-scroll {
+  background: transparent;
+}
 
 /* ---------------------------------------------------------------------------
- * 排版原子
+ * 排版与徽章原子
  * ------------------------------------------------------------------------- */
 .lm-eyebrow {
   display: inline-flex;
@@ -175,18 +238,18 @@ html:is(.dark, [data-theme-skin="warm"]) :is(.ts-page-background, .ts-main-scrol
 .lm-display {
   font-family: var(--lm-font-display);
   font-weight: 700;
-  letter-spacing: -.045em;
-  line-height: 1.04;
+  letter-spacing: -.042em;
+  line-height: 1.06;
   text-wrap: balance;
   color: var(--ts-color-text);
 }
 
 .lm-title {
   font-family: var(--lm-font-display);
-  font-size: clamp(26px, 2.4vw, 38px);
+  font-size: clamp(24px, 2.3vw, 36px);
   font-weight: 700;
-  letter-spacing: -.04em;
-  line-height: 1.12;
+  letter-spacing: -.038em;
+  line-height: 1.14;
   color: var(--ts-color-text);
   text-wrap: balance;
 }
@@ -201,10 +264,35 @@ html:is(.dark, [data-theme-skin="warm"]) :is(.ts-page-background, .ts-main-scrol
 .lm-num {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
-  letter-spacing: -.01em;
+  letter-spacing: -.015em;
 }
 
-/* 发丝分隔：不用整条边框，用一条能呼吸的线。 */
+.lm-mono {
+  font-family: var(--lm-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.lm-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--ts-color-border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ts-color-surface) 80%, var(--ts-color-surface-muted));
+  color: var(--ts-color-text-tertiary);
+  font-family: var(--lm-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: .02em;
+}
+
+/* 发丝分隔：一条能呼吸的渐变墨线 */
 .lm-rule {
   height: 1px;
   border: 0;
@@ -212,7 +300,7 @@ html:is(.dark, [data-theme-skin="warm"]) :is(.ts-page-background, .ts-main-scrol
 }
 
 /* ---------------------------------------------------------------------------
- * 照片画框
+ * 照片画框与取景器准星（Viewfinder Reticle）
  * ------------------------------------------------------------------------- */
 .lm-frame {
   position: relative;
@@ -230,7 +318,7 @@ html:is(.dark, [data-theme-skin="warm"]) :is(.ts-page-background, .ts-main-scrol
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
 }
 
 .lm-frame img,
@@ -238,14 +326,13 @@ html:is(.dark, [data-theme-skin="warm"]) :is(.ts-page-background, .ts-main-scrol
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 900ms var(--lm-ease), filter 600ms var(--lm-ease);
+  transition: transform 850ms var(--lm-ease), filter 550ms var(--lm-ease);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .lm-frame:hover img { transform: scale(1.045); }
 }
 
-/* 已显影的照片带一层极轻的暖调，让缩略图更像相纸。 */
 .lm-paper-warm img { filter: saturate(1.03) contrast(1.01); }
 
 /* ---------------------------------------------------------------------------
@@ -275,17 +362,16 @@ html:is(.dark, [data-theme-skin="warm"]) :is(.ts-page-background, .ts-main-scrol
   color: #fff;
 }
 
-/* 英文小标签，用于「section / index」这类结构性信息 */
 .lm-index {
   color: var(--ts-color-text-tertiary);
-  font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, monospace;
+  font-family: var(--lm-font-mono);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: .06em;
 }
 
 /* ---------------------------------------------------------------------------
- * 动效：显影、柔光扫过
+ * 动效：显影、柔光扫过、流光脉冲
  * ------------------------------------------------------------------------- */
 @keyframes lm-develop {
   0% { opacity: 0; filter: blur(14px) saturate(.7) brightness(1.12); transform: scale(1.02); }
@@ -299,14 +385,19 @@ html:is(.dark, [data-theme-skin="warm"]) :is(.ts-page-background, .ts-main-scrol
 }
 
 @keyframes lm-sweep {
-  from { transform: translate3d(-140%, 0, 0) skewX(-12deg); }
-  to { transform: translate3d(160%, 0, 0) skewX(-12deg); }
+  from { transform: translate3d(-140%, 0, 0) skewX(-14deg); }
+  to { transform: translate3d(220%, 0, 0) skewX(-14deg); }
+}
+
+@keyframes lm-aura-breathe {
+  0%, 100% { transform: scale(1) translate3d(0, 0, 0); opacity: var(--aura-opacity, 0.42); }
+  50% { transform: scale(1.08) translate3d(1.5%, -1.5%, 0); opacity: calc(var(--aura-opacity, 0.42) * 1.18); }
 }
 
 .lm-develop { animation: lm-develop 760ms var(--lm-ease) backwards; }
 .lm-rise { animation: lm-rise 620ms var(--lm-ease) backwards; }
 
-/* 主按钮上的扫光：只在指针进入时出现一次，像镜头捕捉到光。 */
+/* 主按钮上的镜头掠光 */
 .lm-sheen { position: relative; overflow: hidden; }
 .lm-sheen::after {
   content: '';
@@ -314,8 +405,8 @@ html:is(.dark, [data-theme-skin="warm"]) :is(.ts-page-background, .ts-main-scrol
   top: 0;
   bottom: 0;
   left: 0;
-  width: 45%;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 34%), transparent);
+  width: 42%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 32%), transparent);
   opacity: 0;
   pointer-events: none;
 }
@@ -326,12 +417,12 @@ html:is(.dark, [data-theme-skin="warm"]) :is(.ts-page-background, .ts-main-scrol
 }
 
 /* ---------------------------------------------------------------------------
- * 滚动条：更细，更像纸面上的铅笔灰
+ * 滚动条：极细石墨线
  * ------------------------------------------------------------------------- */
-*::-webkit-scrollbar { width: 6px !important; height: 6px !important; }
+*::-webkit-scrollbar { width: 5px !important; height: 5px !important; }
 *::-webkit-scrollbar-thumb {
-  background-color: color-mix(in srgb, var(--ts-color-text-tertiary) 42%, transparent) !important;
+  background-color: color-mix(in srgb, var(--ts-color-text-tertiary) 36%, transparent) !important;
   border-radius: 999px !important;
 }
 *::-webkit-scrollbar-thumb:hover { background-color: var(--ts-color-text-tertiary) !important; }
-html.dark *::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / 16%) !important; }
+html.dark *::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / 15%) !important; }

@@ -1,17 +1,20 @@
 <template>
   <div class="ts-page-background search-page mx-auto w-full max-w-screen-2xl h-full min-h-0 flex flex-col" :class="{ 'journal-search': !embedded }">
-    <header class="shrink-0 px-[var(--ts-page-gutter)] pb-2">
-      <div v-if="!embedded" class="ts-browse-header flex items-center gap-3">
-        <h1 class="journal-page-title flex-1">搜索</h1>
+    <header class="shrink-0 px-[var(--ts-page-gutter)] pb-3">
+      <div v-if="!embedded" class="ts-browse-header flex items-end justify-between gap-3 pb-2">
+        <div>
+          <p class="lm-eyebrow mb-1">SEMANTIC SEARCH · 智能检索</p>
+          <h1 class="journal-page-title">搜索</h1>
+        </div>
         <div v-glass-refraction class="ts-liquid-glass ts-glass-toolbar" aria-label="搜索工具栏">
           <button class="ts-glass-button" aria-label="以图搜图" title="以图搜图" @click="router.push('/search/image')"><Images class="h-5 w-5" /></button>
           <button class="ts-glass-button" aria-label="AI 助手" title="AI 助手" @click="uiStore.openAgent()"><Bot class="h-5 w-5" /></button>
         </div>
       </div>
-      <div class="relative min-w-0">
-        <input ref="searchInputRef" v-model="searchText" type="search" aria-label="搜索照片" placeholder="搜索时间、地点、人物、类别…" class="ts-input search-input w-full rounded-full pl-10 pr-11" @input="onInput" @keydown.enter.prevent.stop="handleSearch" />
-        <Search class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500 dark:text-gray-400" />
-        <button v-if="searchText" class="ts-icon-button ts-button-ghost absolute right-0 top-1/2 -translate-y-1/2" aria-label="清空搜索" @click="clearSearch"><X class="h-4 w-4" /></button>
+      <div class="search-lens-field relative min-w-0 mt-1">
+        <input ref="searchInputRef" v-model="searchText" type="search" aria-label="搜索照片" placeholder="描述画面意境、时间、地点或人物…" class="ts-input search-input w-full rounded-full pl-11 pr-11 shadow-sm" @input="onInput" @keydown.enter.prevent.stop="handleSearch" />
+        <Search class="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[var(--ts-journal-focus)]" />
+        <button v-if="searchText" class="ts-icon-button ts-button-ghost absolute right-1 top-1/2 -translate-y-1/2 !h-9 !w-9 !rounded-full" aria-label="清空搜索" @click="clearSearch"><X class="h-4 w-4" /></button>
       </div>
     </header>
     <!-- Suggestions Area -->
@@ -62,11 +65,39 @@
         </button>
       </div>
 
-      <div v-else class="space-y-8">
+      <div v-else class="space-y-7">
+        <!-- 双模态 AI 入口高光卡 -->
+        <div v-if="!embedded" class="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            class="search-mode-card search-mode-card--image text-left"
+            @click="router.push('/search/image')"
+          >
+            <span class="search-mode-icon"><Images class="h-5 w-5" /></span>
+            <strong class="block text-sm font-bold text-[var(--ts-color-text)]">以图搜图</strong>
+            <span class="block text-xs text-[var(--ts-color-text-secondary)]">上传或选一张图寻找相似画面</span>
+          </button>
+          <button
+            type="button"
+            class="search-mode-card search-mode-card--ai text-left"
+            @click="uiStore.openAgent()"
+          >
+            <span class="search-mode-icon"><Bot class="h-5 w-5" /></span>
+            <strong class="block text-sm font-bold text-[var(--ts-color-text)]">AI 寻影助手</strong>
+            <span class="block text-xs text-[var(--ts-color-text-secondary)]">用日常对话找回模糊的旅途记忆</span>
+          </button>
+        </div>
+
         <section v-if="showExamples" class="ts-surface rounded-3xl p-4">
-          <div class="mb-2 flex items-center justify-between"><h2 class="ts-section-title text-gray-700 dark:text-gray-300">你可以这样搜</h2><IconButton label="隐藏搜索建议" @click="showExamples = false"><X class="h-4 w-4" /></IconButton></div>
+          <div class="mb-2.5 flex items-center justify-between">
+            <h2 class="flex items-center gap-1.5 text-xs font-bold tracking-wider uppercase text-[var(--ts-color-text-secondary)]">
+              <Sparkles class="h-3.5 w-3.5 text-[var(--ts-journal-focus)]" />
+              <span>灵感意境词</span>
+            </h2>
+            <IconButton label="隐藏搜索建议" @click="showExamples = false"><X class="h-4 w-4" /></IconButton>
+          </div>
           <div class="search-examples">
-            <button v-for="example in examples" :key="example" type="button" @click="runExample(example)"><Search aria-hidden="true" />{{ example }}</button>
+            <button v-for="example in examples" :key="example" type="button" @click="runExample(example)"><Sparkles aria-hidden="true" />{{ example }}</button>
           </div>
         </section>
         <section v-if="searchStore.history.length">
@@ -148,7 +179,7 @@ const albumStore = useAlbumStore()
 const showExamples = ref(true)
 const overviewLoading = ref(false)
 const overviewError = ref(false)
-const examples = ['春天的旅行', '夏天', '冬天的冰雪']
+const examples = ['海边金色日落', '春天的花海旅行', '猫咪打盹', '冬日初雪与远山', '夜晚街头烟火']
 const browseGroups = computed(() => [
   { id: 'people' as const, title: '人物', icon: User, route: '/album/people', data: albumStore.smartAlbumOverview?.people },
   { id: 'location' as const, title: '地点', icon: MapPin, route: '/album/location', data: albumStore.smartAlbumOverview?.location },
@@ -285,9 +316,38 @@ const getIcon = (type: string) => {
 .search-result-option > :first-child, .search-result-option > :last-child { flex-shrink: 0; }
 .search-result-option:focus-visible, .search-examples button:focus-visible { outline: 2px solid var(--ts-journal-focus, var(--theme-primary)); outline-offset: -2px; }
 .search-examples { display: flex; flex-wrap: wrap; gap: 8px; }
-.search-examples button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding-inline: 13px; border-radius: 999px; background: var(--ts-color-surface-muted); text-align: left; font-size: 13px; font-weight: 600; }
-.search-examples button:hover { background: var(--ts-journal-active, var(--ts-color-divider)); }
-.search-examples svg { width: 14px; height: 14px; color: var(--ts-color-text-secondary); }
+.search-examples button { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding-inline: 13px; border: 1px solid var(--ts-color-border); border-radius: 999px; background: var(--ts-color-page); text-align: left; font-size: 12.5px; font-weight: 600; transition: all 160ms ease; }
+.search-examples button:hover { border-color: rgba(var(--theme-rgb), .4); background: var(--ts-journal-active, var(--ts-color-divider)); color: var(--ts-journal-accent-text); }
+.search-examples svg { width: 13px; height: 13px; color: var(--ts-journal-focus); }
+.search-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 15px;
+  border: 1px solid var(--ts-color-border);
+  border-radius: 22px;
+  background: var(--ts-color-surface);
+  box-shadow: var(--ts-shadow-card);
+  transition: transform 200ms var(--ts-ease-paper), border-color 180ms ease;
+}
+.search-mode-card:hover { border-color: rgba(var(--theme-rgb), .4); transform: translateY(-2px); }
+.search-mode-card:active { transform: scale(.98); }
+.search-mode-card--image {
+  background: radial-gradient(ellipse at 100% 0%, rgba(var(--theme-rgb), .14), transparent 68%), var(--ts-color-surface);
+}
+.search-mode-card--ai {
+  background: radial-gradient(ellipse at 100% 100%, rgba(var(--theme-rgb), .14), transparent 68%), var(--ts-color-surface);
+}
+.search-mode-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 2px;
+  place-items: center;
+  border-radius: 11px;
+  background: rgba(var(--theme-rgb), .12);
+  color: var(--ts-journal-accent-text);
+}
 @media (max-width: 767px) { .journal-search > header { padding-top: 8px; } }
 .search-page input { padding-left: 40px; padding-right: 44px; }
 .search-page { width: 100%; max-width: 720px; margin-inline: auto; }

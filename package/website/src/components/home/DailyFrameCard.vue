@@ -5,10 +5,13 @@
       <i v-else></i><i></i><i></i>
     </span>
     <span class="lm-tile-body">
-      <span class="lm-tile-icon"><Film class="h-4 w-4" /></span>
+      <span class="lm-tile-top">
+        <span class="lm-tile-icon"><Film class="h-4 w-4" /></span>
+        <span class="lm-tile-tag" :class="{ 'is-done': frameReady }">{{ frameReady ? '今日已显影' : '35MM DAILY' }}</span>
+      </span>
       <span class="lm-tile-text">
         <strong>一日一帧</strong>
-        <span>{{ frameReady ? '今天已留下一帧' : '留下今天的一帧' }}</span>
+        <span>{{ frameReady ? '今天的光影已收入胶片卷' : '每天定格一帧，连缀成年度电影' }}</span>
       </span>
       <ArrowUpRight class="lm-tile-arrow" aria-hidden="true" />
     </span>
@@ -16,7 +19,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 import { ArrowUpRight, Film } from 'lucide-vue-next'
 import { dailyFrameApi } from '@/api/dailyFrame'
 import { thumbnailUrl } from '@/utils/mediaUrl'
@@ -44,5 +47,6 @@ async function load() {
   }
 }
 
+onMounted(() => void load())
 onActivated(() => void load())
 </script>
