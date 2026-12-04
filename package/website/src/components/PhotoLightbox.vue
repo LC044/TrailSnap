@@ -173,6 +173,10 @@
 
       <!-- Main Image Area (hidden when editing) -->
       <div v-else class="viewer-stage flex-1 relative flex items-center justify-center h-full overflow-hidden group">
+        <!-- 暗房自适应色彩投射光晕：提取当前影像微光漫射于画框后方 -->
+        <div v-if="image && !isCurrentVideo && !panoramaActive" class="viewer-ambient-halo pointer-events-none" aria-hidden="true">
+          <img :key="`halo-${image.id}`" :src="adjacentPreviewSrc(image)" alt="" />
+        </div>
 
         <!-- Navigation -->
         <button
@@ -2551,10 +2555,30 @@ const handleEditorSave = async (blob: Blob, filename: string, mode: 'replace' | 
 .viewer-ident { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .viewer-ident .viewer-caption { max-width: min(40vw, 420px); }
 .viewer-close, .viewer-chrome-pill, .viewer-stage > button {
-  border: 1px solid var(--viewer-chrome-border);
+  border: 1px solid var(--ts-glass-border);
   border-radius: 999px;
   background: var(--viewer-chrome-bg);
   color: var(--viewer-chrome-text);
+  box-shadow: var(--ts-shadow-glass);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+.viewer-ambient-halo {
+  position: absolute;
+  inset: -12%;
+  z-index: 0;
+  overflow: hidden;
+  opacity: .18;
+  filter: blur(88px) saturate(1.75);
+  transition: opacity 400ms ease;
+}
+html.dark .viewer-ambient-halo {
+  opacity: .28;
+}
+.viewer-ambient-halo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .viewer-close { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; }
 .viewer-close:hover, .viewer-stage > button:hover { background: color-mix(in srgb, var(--theme-primary) 12%, var(--ts-color-surface)); }

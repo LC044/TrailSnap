@@ -2,13 +2,13 @@
   <div class="ts-browse-page unified-photo-page relative mx-auto w-full max-w-screen-2xl py-0 px-[var(--ts-page-gutter)] min-h-screen" :class="{ 'photo-diary-mode': layoutMode === 'diary' }" :style="{ '--photo-page-header-height': `${headerHeight}px` }">
     <span ref="pageTopRef" class="pointer-events-none absolute left-0 top-0 h-px w-px" aria-hidden="true"></span>
     <!-- Toolbar & Header（文件夹视图有自己的工具栏，这里整条隐藏以节省移动端空间） -->
-    <div v-if="layoutMode !== 'folder'" ref="headerRef" data-photo-header class="pointer-events-none sticky top-0 z-[45] -mx-[var(--ts-page-gutter)] px-[var(--ts-page-gutter)] pt-[var(--ts-safe-area-top)]">
+    <div v-if="layoutMode !== 'folder'" ref="headerRef" data-photo-header :data-header-scrolled="headerScrolled" class="ts-photo-sticky-head pointer-events-none sticky top-0 z-[45] -mx-[var(--ts-page-gutter)] px-[var(--ts-page-gutter)] pt-[var(--ts-safe-area-top)]">
       <div class="ts-browse-header pointer-events-auto flex items-center justify-between mx-auto">
         <!-- Back & Title -->
         <slot name="header-left" :scrolled="headerScrolled">
           <div v-if="showBack || title || $slots['title-extra']" class="flex min-w-0 items-center gap-2 text-gray-900 dark:text-white" data-testid="photo-page-title" :data-scrolled="headerScrolled">
             <BackButton label="返回" v-if="showBack" @click="$emit('back')" />
-            <div v-if="!loadingTitle" v-glass-refraction.rim="stableTitle || headerScrolled" class="ts-title-block min-w-0 transition-colors duration-200" :class="[stableTitle || headerScrolled ? 'ts-liquid-glass ts-glass-title px-3 py-1.5' : 'pr-2', { 'ts-title-block--compact': subtitle && (stableTitle || !headerScrolled) }]">
+            <div v-if="!loadingTitle" v-glass-refraction.rim="stableTitle || headerScrolled" class="ts-title-block min-w-0 transition-colors duration-200" :class="[stableTitle || headerScrolled ? 'ts-liquid-glass ts-glass-title px-3.5 py-1.5' : 'pr-2', { 'ts-title-block--compact': subtitle && (stableTitle || !headerScrolled) }]">
               <h1 :title="title" class="ts-page-title flex items-center gap-2" :class="{ 'ts-compact-title': (headerScrolled && !stableTitle) || subtitle }">
                 <span class="truncate">{{ title }}</span>
                 <slot name="title-extra"></slot>
@@ -22,18 +22,79 @@
         </slot>
 
         <!-- Controls -->
-        <div v-glass-refraction class="ts-liquid-glass ts-glass-toolbar flex shrink-0 items-center justify-end ml-auto">
+        <div class="flex shrink-0 items-center gap-2 ml-auto">
+          <!-- 桌面端分段式液态玻璃「年 · 月 · 日」时间透镜 -->
+          <div
+            v-if="enableTimeBrowse"
+            v-glass-refraction
+            class="ts-liquid-glass lm-time-lens hidden md:inline-grid"
+            role="group"
+            aria-label="时间粒度透镜"
+          >
+            <span
+              class="lm-time-lens-pill"
+              :style="{ transform: `translate3d(${timeLensIndex * 100}%, 0, 0)` }"
+              aria-hidden="true"
+            />
+            <button
+              v-for="item in timeLensItems"
+              :key="item.value"
+              type="button"
+              class="lm-time-lens-btn"
+              :class="{ 'is-active': granularity === item.value }"
+              :aria-pressed="granularity === item.value"
+              @click="changeGranularity(item.value)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
 
-          <!-- 年月日视图切换按钮 -->
-          <button v-if="enableTimeBrowse" type="button" class="ts-glass-button photo-time-view-button font-medium"
-            data-testid="photo-view-cycle" :aria-busy="timeChanging"
-            :title="`当前${timeViewLabel}视图，点击切换为${nextTimeViewLabel}视图`"
-            :aria-label="`当前${timeViewLabel}视图，点击切换为${nextTimeViewLabel}视图`"
-            :class="{ 'animate-pulse motion-reduce:animate-none': timeChanging }"
-            @click="changeGranularity(nextGranularity)">{{ timeViewLabel }}
-          </button>
+          <div v-glass-refraction class="ts-liquid-glass ts-glass-toolbar flex shrink-0 items-center justify-end">
 
-          <slot name="header-controls-start"></slot>
+            <!-- 移动端紧凑年月日视图循环按钮（保留 testid 兼容） -->
+            <button v-if="enableTimeBrowse" type="button" class="ts-glass-button photo-time-view-button font-semibold md:!hidden"
+              data-testid="photo-view-cycle" :aria-busy="timeChanging"
+              :title="`当前${timeViewLabel}视图，点击切换为${nextTimeViewLabel}视图`"
+              :aria-label="`当前${timeViewLabel}视图，点击切换为${nextTimeViewLabel}视图`"
+              :class="{ 'animate-pulse motion-reduce:animate-none': timeChanging }"
+              @click="changeGranularity(nextGranularity)">{{ timeViewLabel }}
+            </button>
+
+            <!-- 桌面大屏快捷布局一键切换（瀑布流 / 正方形 / 朋友圈） -->
+            <div v-if="granularity === 'day'" class="hidden xl:flex items-center gap-0.5 pr-1 mr-0.5 border-r border-[var(--ts-color-divider)]" role="group" aria-label="快捷布局">
+              <button
+                type="button"
+                class="ts-glass-button !min-w-9 !px-2"
+                :class="{ 'bg-[var(--ts-journal-active)] text-[var(--ts-journal-accent-text)]': layoutMode === 'waterfall' }"
+                title="自适应瀑布流"
+                aria-label="自适应瀑布流"
+                @click="layoutMode = 'waterfall'"
+              >
+                <LayoutDashboard class="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                class="ts-glass-button !min-w-9 !px-2"
+                :class="{ 'bg-[var(--ts-journal-active)] text-[var(--ts-journal-accent-text)]': layoutMode === 'grid' }"
+                title="正方形网格"
+                aria-label="正方形网格"
+                @click="layoutMode = 'grid'"
+              >
+                <LayoutGrid class="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                class="ts-glass-button !min-w-9 !px-2"
+                :class="{ 'bg-[var(--ts-journal-active)] text-[var(--ts-journal-accent-text)]': layoutMode === 'moments' }"
+                title="岁月朋友圈"
+                aria-label="岁月朋友圈"
+                @click="layoutMode = 'moments'"
+              >
+                <LayoutList class="w-4 h-4" />
+              </button>
+            </div>
+
+            <slot name="header-controls-start"></slot>
 
           <!-- View Options Menu -->
           <div class="relative">
@@ -127,13 +188,15 @@
           <button
             v-if="allowUpload && !mobileMenu"
             @click="$emit('upload')"
-            class="ts-glass-button gap-2 text-sm font-medium sm:w-auto sm:px-4"
+            class="ts-glass-button gap-2 text-sm font-medium sm:w-auto sm:px-3.5"
             title="上传"
             aria-label="上传照片"
           >
-            <UploadCloud class="w-5 h-5" />
+            <UploadCloud class="w-4 h-4" />
+            <span class="hidden lg:inline text-xs font-semibold">导入</span>
           </button>
 
+          </div>
         </div>
       </div>
 
@@ -753,6 +816,12 @@ const openSelectedTool = (ids: string[], kind: 'organize' | 'rename') => {
 }
 const granularity = computed<TimeGranularity>(() => props.enableTimeBrowse ? store.value.browseGranularity : 'day')
 const timeViewLabels = { day: '日', month: '月', year: '年' } as const
+const timeLensItems = [
+  { value: 'year' as const, label: '年' },
+  { value: 'month' as const, label: '月' },
+  { value: 'day' as const, label: '日' },
+]
+const timeLensIndex = computed(() => Math.max(0, timeLensItems.findIndex(i => i.value === granularity.value)))
 const nextGranularity = computed<TimeGranularity>(() => ({ day: 'month', month: 'year', year: 'day' } as const)[granularity.value])
 const timeViewLabel = computed(() => timeViewLabels[granularity.value])
 const nextTimeViewLabel = computed(() => timeViewLabels[nextGranularity.value])
@@ -1252,8 +1321,65 @@ defineExpose({
   .ts-title-block--compact p { min-width: 0; flex-shrink: .5; font-size: 11px; }
 }
 .photo-time-view-button {
-  font-size: var(--ts-mobile-icon-size, 20px);
+  font-size: 14px;
   line-height: 1;
+}
+
+/* 顶部渐进遮罩：纯渐变过渡，不使用全宽 backdrop-filter 以免拖慢大图库高速滚动 */
+@media (min-width: 768px) {
+  .ts-photo-sticky-head[data-header-scrolled="true"]::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 -20px;
+    pointer-events: none;
+    background: linear-gradient(
+      to bottom,
+      var(--ts-color-page) 10%,
+      color-mix(in srgb, var(--ts-color-page) 68%, transparent) 58%,
+      transparent 100%
+    );
+  }
+}
+
+/* 液态玻璃分段式时间透镜（年 · 月 · 日） */
+.lm-time-lens {
+  --glass-tint: var(--ts-glass-control);
+  position: relative;
+  grid-template-columns: repeat(3, 40px);
+  align-items: center;
+  height: calc(var(--ts-toolbar-control-size) + 4px);
+  padding: 3px;
+  border-radius: 999px;
+}
+.lm-time-lens-pill {
+  position: absolute;
+  z-index: 0;
+  inset: 3px auto 3px 3px;
+  width: 40px;
+  border-radius: 999px;
+  background: var(--ts-color-surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 10%), inset 0 1px 0.5px var(--ts-glass-highlight);
+  transition: transform 360ms var(--ts-ease-spring);
+}
+html.dark .lm-time-lens-pill {
+  background: rgba(var(--theme-rgb), .24);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 35%), inset 0 1px 0.5px rgb(255 255 255 / 20%);
+}
+.lm-time-lens-btn {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  border-radius: 999px;
+  color: var(--ts-color-text-secondary);
+  font-size: 12.5px;
+  font-weight: 650;
+  transition: color 180ms ease;
+}
+.lm-time-lens-btn:hover { color: var(--ts-color-text); }
+.lm-time-lens-btn.is-active {
+  color: var(--ts-journal-accent-text);
+  font-weight: 700;
 }
 .photo-view-settings { padding: 10px; }
 .photo-view-section + .photo-view-section { margin-top: 16px; }

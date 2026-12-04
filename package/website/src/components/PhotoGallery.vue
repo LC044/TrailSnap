@@ -360,6 +360,7 @@
                                   'aspect-square bg-gray-100 dark:bg-gray-800': layoutMode === 'grid',
                                   'aspect-[3/2] bg-gray-100 dark:bg-gray-800': layoutMode === 'masonry',
                                   'flex-grow bg-gray-100 dark:bg-gray-800': layoutMode === 'waterfall',
+                                  'is-selected': localSelectedIds.has(img.id),
                                   'shrink-animation grayscale opacity-70': pendingRemoveIds.has(img.id)
                                 }"
                                 :style="layoutMode === 'waterfall' ? {
@@ -1329,6 +1330,11 @@ const scrollToDate = (date: string, behavior: ScrollBehavior = 'smooth') => {
             } else {
                 window.scrollTo({ top: targetTop, behavior: effectiveBehavior })
             }
+            // 瞬移定位不会产生连续滚动事件，需立即刷新可见区块并加载目标月份
+            if (effectiveBehavior === 'auto') {
+                updateVisibleBlocks()
+                checkAndLoadVisibleMonths()
+            }
         }
     }
 }
@@ -1733,20 +1739,36 @@ defineExpose({
   .lm-day-chapter-link { display: block; border-radius: 10px; padding: 8px 10px; font-size: 13px; color: var(--ts-color-text); }
   .lm-day-chapter-link:hover { background: var(--ts-color-surface-muted); }
 
-  /* ——— 画框 ——— */
-  /* 圆角由模板的 rounded-lg / rounded-none（高密度方形模式）控制，这里不再覆写。 */
+  /* ——— 画框与选中态装裱内缩反馈（使用显式类名，避免在大规模虚拟列表上运行昂贵的 :has()） ——— */
   .lm-photo {
     background: var(--ts-color-surface-muted);
     box-shadow: var(--ts-shadow-photo);
-    transition: transform 320ms var(--ts-ease-paper), box-shadow 320ms var(--ts-ease-paper);
+    transition: transform 260ms var(--ts-ease-paper), box-shadow 260ms var(--ts-ease-paper);
     contain: paint;
   }
-  .lm-photo-img { transition: transform 760ms var(--ts-ease-paper); }
-  @media (hover: hover) and (pointer: fine) {
-    .lm-photo:hover { transform: translate3d(0, -2px, 0); box-shadow: var(--ts-shadow-floating); z-index: 5; }
-    .lm-photo:hover .lm-photo-img { transform: scale(1.045); }
+  .lm-photo::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
   }
-  .lm-photo:active { transform: scale(.994); }
+  .lm-photo-img { transition: transform 640ms var(--ts-ease-paper); }
+  .lm-photo.is-selected {
+    transform: scale(0.935);
+    border-radius: 14px !important;
+    box-shadow: 0 0 0 2.5px var(--theme-primary), var(--ts-shadow-card);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .lm-photo:not(.is-selected):hover {
+      transform: translate3d(0, -2px, 0);
+      box-shadow: var(--ts-shadow-floating);
+      z-index: 5;
+    }
+    .lm-photo:not(.is-selected):hover .lm-photo-img { transform: scale(1.045); }
+  }
+  .lm-photo:active { transform: scale(.985); }
 
   .lm-photo-check { transition: opacity 180ms ease; }
   .lm-photo-check-dot {
