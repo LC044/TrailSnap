@@ -25,7 +25,7 @@
       <div class="modal" id="tv-modal"><div class="mbox" id="tv-mbox"></div></div>
       <div class="toast" id="tv-toast"></div>
       <div class="exitveil" id="tv-exitveil">
-        <div class="em"></div>
+        <img class="em" src="/logo.svg" alt="行影集" width="46" height="46">
         <b>已退出应用</b>
         <span>按任意键返回</span>
       </div>

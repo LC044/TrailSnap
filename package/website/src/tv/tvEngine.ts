@@ -1086,7 +1086,11 @@ export function createTvEngine(root: HTMLElement, deps: TvEngineDeps): TvEngine 
         '<span class="lgcap"><i></i>背景照片取自你的相册</span>'
       : '<div class="lgbg fallback"></div><div class="lgscreen soft"></div>'
     h += '<div class="lg-card onphoto">'
-    h += '<div class="brand2"><div class="mark"></div><div><b>行影集</b><small>TRAILSNAP TV</small></div></div>'
+    // 品牌标识统一复用官方 Logo（public/logo.svg，与 App 图标 / 启动页同一份资源），
+    // 不使用自造色块；名称也保持项目标准写法「行影集 / TrailSnap」，
+    // 不加「TV」等后缀，避免多端品牌不一致。
+    h += '<div class="brand2"><img class="mark" src="/logo.svg" alt="行影集" width="32" height="32">'
+      + '<div><b>行影集</b><small>TrailSnap</small></div></div>'
     h += `<h1>${remembered ? '欢迎回来' : '连接你的照片库'}</h1>`
     h += `<p class="lead">${remembered
       ? '本机已存好服务器与账号，选到「登录」按 OK 直接进入。'
