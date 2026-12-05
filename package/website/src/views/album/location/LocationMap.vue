@@ -602,12 +602,12 @@ onUnmounted(() => {
 .photo-map-title {
   position: absolute;
   z-index: 12;
-  top: 86px;
-  left: 28px;
-  max-width: 280px;
-  padding: 14px 17px 15px;
+  top: 14px;
+  left: 20px;
+  max-width: 300px;
+  padding: 9px 15px 10px;
   border: 1px solid var(--ts-color-border);
-  border-radius: 20px;
+  border-radius: 18px;
   background: var(--ts-glass-bg);
   box-shadow: var(--ts-shadow-glass);
   -webkit-backdrop-filter: blur(var(--ts-glass-blur-panel)) saturate(var(--ts-glass-saturation));
@@ -615,15 +615,15 @@ onUnmounted(() => {
   pointer-events: none;
 }
 .photo-map-name {
-  margin: 6px 0 0;
-  font-size: clamp(28px, 3vw, 38px);
-  line-height: 1;
+  margin: 3px 0 0;
+  font-size: 19px;
+  line-height: 1.2;
 }
 .photo-map-sub {
-  margin: 7px 0 0;
+  margin: 3px 0 0;
   color: var(--ts-color-text-secondary);
   font-size: 11px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 .photo-map-hint {
   position: absolute;

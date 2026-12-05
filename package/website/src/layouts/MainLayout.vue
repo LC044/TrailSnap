@@ -19,6 +19,9 @@
     <!-- 移动端底部 Tab 栏（fixed，仅 <768px 显示） -->
     <BottomNav />
 
+    <!-- 全局 ⌘K 寻影指令台 -->
+    <CommandSpotlight />
+
     <!-- Agent 聊天弹窗 -->
     <AgentChat v-model="isAgentOpen" />
 
@@ -39,6 +42,7 @@ import Sidebar from '@/layouts/Sidebar.vue';
 // 内部的动态 import 切到独立 chunk，不会回流到 entry，首屏体积不受影响。
 import AgentChat from '@/views/agent/AgentChat.vue';
 import NotificationDrawer from '@/components/NotificationDrawer.vue';
+import CommandSpotlight from '@/components/CommandSpotlight.vue';
 // 从根组件注入主题（避免重复 provide 导致主题状态分裂）
 import { injectTheme } from '@/composables/useTheme';
 import { useUiStore } from '@/stores/uiStore';

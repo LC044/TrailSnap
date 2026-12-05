@@ -1,123 +1,118 @@
 <template>
-  <div class="space-y-4 animate-fade-in">
-    <div class="flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <p class="la-eyebrow"><span class="la-eyebrow-dot" aria-hidden="true"></span>区域图鉴 · SELECTED REGION</p>
-        <h2 class="la-title region-title mt-1 flex items-center gap-2">
-          <MapPin class="w-4 h-4 text-primary-500" />
-          {{ selectedRegion }}
-        </h2>
-      </div>
-      <button @click="emit('clear-selection')" class="mt-1 p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors" aria-label="清除区域选择">
-        <X class="w-5 h-5" />
-      </button>
-    </div>
+  <div class="region-details space-y-4 animate-fade-in">
+    <!-- Hero Cover Header Card -->
+    <div class="region-hero relative overflow-hidden rounded-2xl">
+      <img
+        v-if="heroCover && !heroFailed"
+        :src="heroCover"
+        :alt="selectedRegion"
+        class="region-hero__img"
+        @error="heroFailed = true"
+      />
+      <div v-else class="region-hero__fallback" />
+      <div class="region-hero__scrim" aria-hidden="true" />
 
-    <div class="region-stats grid grid-cols-2 gap-0">
-      <div class="region-stat">
-        <div class="la-stat-label">照片数量</div>
-        <div class="la-stat-value">{{ selectedRegionCount.toLocaleString() }}<small>张</small></div>
-      </div>
-      <div v-if="regionFirstVisit" class="region-stat">
-        <div class="la-stat-label">首次点亮</div>
-        <div class="region-first">{{ regionFirstVisit }}</div>
-      </div>
-    </div>
-
-    <!-- 时间跨度 & 标签 -->
-    <div v-if="regionTimeSpan || regionTags.length > 0" class="flex flex-col gap-2 mt-2">
-      <div v-if="regionTimeSpan" class="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
-        <Calendar class="w-3.5 h-3.5" />
-        时间跨度: {{ regionTimeSpan }}
-      </div>
-      <div v-if="regionTags.length > 0" class="flex flex-wrap gap-2">
-        <span v-for="tag in regionTags" :key="tag.name" class="px-2.5 py-1 bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400 rounded-lg text-xs font-medium border border-primary-100 dark:border-primary-800/30">
-          #{{ tag.name }}
+      <!-- Top Bar Inside Hero -->
+      <div class="relative z-10 flex items-center justify-between p-3">
+        <span class="region-hero__badge">
+          {{ levelBadgeLabel }}
         </span>
+        <button
+          type="button"
+          @click="emit('clear-selection')"
+          class="region-hero__close flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors"
+          aria-label="返回全国概览"
+        >
+          <X class="w-3.5 h-3.5" />
+          <span>概览</span>
+        </button>
+      </div>
+
+      <!-- Bottom Title & Stats Inside Hero -->
+      <div class="relative z-10 px-3.5 pb-3.5 pt-6">
+        <h2 class="region-hero__title">{{ selectedRegion }}</h2>
+        <div class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-white/85 tabular-nums">
+          <span><b>{{ selectedRegionCount.toLocaleString() }}</b> 张影像</span>
+          <template v-if="regionFirstVisit">
+            <span class="opacity-50">·</span>
+            <span>首次点亮 {{ regionFirstVisit }}</span>
+          </template>
+        </div>
       </div>
     </div>
 
-    <!-- 区域探索进度 -->
-    <div v-if="regionSubLevel && regionTotalCount > 0" class="mt-4 bg-gradient-to-r from-primary-50 to-primary-100 dark:from-primary-900/20 dark:to-primary-900/10 p-4 rounded-xl border border-primary-100 dark:border-primary-800/30">
-      <div class="flex justify-between items-end mb-2">
-        <div>
-          <div class="text-sm font-bold text-gray-800 dark:text-gray-200">{{ selectedRegion }}探索进度</div>
-          <div class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">已点亮 {{ regionExploredCount }} / {{ regionTotalCount }} 个{{ regionSubLevel === 'city' ? '城市' : '区县' }}</div>
-        </div>
-        <div class="text-lg font-black text-primary-600 dark:text-primary-400">
-          {{ regionTotalCount > 0 ? Math.round((regionExploredCount / regionTotalCount) * 100) : 0 }}%
-        </div>
-      </div>
-      <div class="h-2 w-full bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden shadow-inner">
-        <div class="h-full rounded-full transition-all duration-1000" :style="{ width: `${regionTotalCount > 0 ? (regionExploredCount / regionTotalCount) * 100 : 0}%`, backgroundColor: currentTheme.primary }"></div>
-      </div>
-    </div>
+    <!-- Primary Actions Up-Front (Drill-down + Open All Photos) -->
+    <div class="grid gap-2" :class="canDrillDown ? 'grid-cols-2' : 'grid-cols-1'">
+      <button
+        v-if="canDrillDown"
+        type="button"
+        @click="emit('change-level', level === 'province' ? 'city' : 'district', { zoom: 0.92, center: [], parentRegion: selectedRegion })"
+        class="region-btn-primary flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-semibold text-white transition-all"
+      >
+        <span>进入{{ level === 'province' ? '城市' : '区县' }}地图</span>
+        <ChevronRight class="w-3.5 h-3.5" />
+      </button>
 
-    <!-- 区域热门打卡地 -->
-    <div v-if="regionSubLevel" class="mt-4">
-      <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3 flex items-center gap-1.5">
-        <Trophy class="w-4 h-4 text-yellow-500" /> 热门打卡地
-      </h3>
-      <div v-if="regionTopSubRegions.length > 0" class="space-y-3">
-        <div v-for="(item, index) in regionTopSubRegions" :key="item.name" class="flex items-center gap-3 cursor-pointer group ranking-row" @click="emit('click-location', item.name, regionSubLevel)">
-          <div class="ranking-index shrink-0">{{ String(index + 1).padStart(2, '0') }}</div>
-          <div class="flex-1">
-            <div class="flex justify-between text-sm mb-1">
-              <span class="text-gray-700 dark:text-gray-200 group-hover:text-primary-500 transition-colors">{{ item.name }}</span>
-              <span class="text-gray-500 dark:text-gray-400 tabular-nums">{{ item.count }} 张</span>
-            </div>
-            <div class="ranking-bar-track">
-              <div class="h-full rounded-full transition-all duration-1000"
-                   :style="{
-                     width: `${(item.count / regionTopSubRegions[0].count) * 100}%`,
-                     backgroundColor: currentTheme.primary
-                   }">
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div v-else class="py-2">
-        <el-empty description="这里还是一片未知领域，快去探索吧！" :image-size="60" />
-      </div>
-    </div>
-
-    <!-- 区域最近去过 -->
-    <div v-if="regionSubLevel" class="mt-4">
-      <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3 flex items-center gap-1.5">
-        <MapPin class="w-4 h-4 text-primary-500" /> 最近去过
-      </h3>
-      <div v-if="regionRecentVisits.length > 0" class="space-y-2">
-        <div v-for="(trip, index) in regionRecentVisits" :key="index" class="flex items-center justify-between bg-white dark:bg-gray-800/50 p-3 rounded-xl border border-gray-100 dark:border-gray-700/50 hover:border-primary-200 dark:hover:border-primary-800/50 cursor-pointer transition-colors" @click="emit('click-location', trip.locationName, trip.level)">
-          <div class="flex flex-col">
-            <span class="text-sm font-medium text-gray-800 dark:text-white">{{ trip.locationName }}</span>
-            <span class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{{ trip.startDate }}</span>
-          </div>
-          <div class="flex items-center gap-1.5 text-xs text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/20 px-2 py-1 rounded-md">
-            <Images class="w-3 h-3" />
-            {{ trip.photoCount }}
-          </div>
-        </div>
-      </div>
-      <div v-else class="py-2">
-        <el-empty description="暂无最近访问记录" :image-size="60" />
-      </div>
-    </div>
-
-    <!-- 下钻地图按钮 -->
-    <div v-if="level === 'province' || level === 'city'" class="pt-2">
-      <button @click="emit('change-level', level === 'province' ? 'city' : 'district', { zoom: 0.9, center: [], parentRegion: selectedRegion })" class="w-full py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors flex items-center justify-center gap-1.5">
-        进入{{ level === 'province' ? '城市' : '区县' }}地图
-        <ChevronRight class="w-4 h-4" />
+      <button
+        type="button"
+        @click="emit('click-location', selectedRegion, undefined)"
+        class="region-btn-secondary flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-semibold transition-all"
+      >
+        <Images class="w-3.5 h-3.5 text-primary-500" />
+        <span>查看全部照片</span>
       </button>
     </div>
 
-    <!-- 照片预览墙 -->
+    <!-- Time Span & AI Scene Tags -->
+    <div v-if="regionTimeSpan || regionTags.length > 0" class="flex flex-wrap items-center gap-1.5">
+      <span v-if="regionTimeSpan" class="region-meta-chip">
+        <Calendar class="w-3 h-3 text-primary-500" />
+        <span>{{ regionTimeSpan }}</span>
+      </span>
+      <span
+        v-for="tag in regionTags"
+        :key="tag.name"
+        class="region-tag-chip"
+      >
+        #{{ tag.name }}
+      </span>
+    </div>
+
+    <!-- Sub-Region Exploration Progress -->
+    <div v-if="regionSubLevel && regionTotalCount > 0" class="region-progress-card p-3.5 rounded-2xl">
+      <div class="flex justify-between items-baseline mb-2">
+        <div>
+          <div class="text-xs font-bold">{{ selectedRegion }}探索度</div>
+          <div class="text-[11px] opacity-70 mt-0.5 tabular-nums">
+            已点亮 {{ regionExploredCount }} / {{ regionTotalCount }} 个{{ regionSubLevel === 'city' ? '城市' : '区县' }}
+          </div>
+        </div>
+        <div class="text-base font-extrabold text-primary-600 dark:text-primary-400 tabular-nums">
+          {{ Math.round((regionExploredCount / regionTotalCount) * 100) }}%
+        </div>
+      </div>
+      <div class="h-1.5 w-full bg-gray-200/80 dark:bg-gray-700/80 rounded-full overflow-hidden">
+        <div
+          class="h-full rounded-full transition-all duration-700"
+          :style="{
+            width: `${Math.round((regionExploredCount / regionTotalCount) * 100)}%`,
+            backgroundColor: currentTheme.primary,
+          }"
+        />
+      </div>
+    </div>
+
+    <!-- Featured Photo Contact Sheet -->
     <div v-if="regionPhotos.length > 0" class="space-y-2">
       <div class="flex items-center justify-between">
-        <span class="text-sm font-medium text-gray-700 dark:text-gray-300">精彩瞬间</span>
-        <button @click="emit('click-location', selectedRegion, undefined)" class="px-3 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 dark:bg-primary-900/20 dark:hover:bg-primary-900/40 text-xs text-primary-600 dark:text-primary-400 transition-colors flex items-center gap-1">
-          查看全部 <ChevronRight class="w-3.5 h-3.5" />
+        <h3 class="section-title">精选光影</h3>
+        <button
+          type="button"
+          @click="emit('click-location', selectedRegion, undefined)"
+          class="text-xs font-medium text-primary-500 hover:underline flex items-center gap-0.5"
+        >
+          <span>全部</span>
+          <ChevronRight class="w-3.5 h-3.5" />
         </button>
       </div>
       <div class="region-photo-grid">
@@ -134,151 +129,346 @@
             fit="cover"
             preview-teleported
             lazy
-            class="w-full h-full transition-transform duration-700 group-hover:scale-105 cursor-pointer preview-dark-aware"
+            class="w-full h-full transition-transform duration-500 group-hover:scale-105 cursor-pointer"
           />
-          <div class="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none"></div>
         </div>
       </div>
     </div>
-    <div v-else class="text-center py-6 text-gray-400 text-sm">
-      暂无照片预览
+
+    <!-- Sub-Region Top Check-ins -->
+    <div v-if="regionSubLevel && regionTopSubRegions.length > 0" class="space-y-2">
+      <h3 class="section-title flex items-center gap-1.5">
+        <Trophy class="w-3.5 h-3.5 text-amber-500" />
+        <span>辖区打卡排行</span>
+      </h3>
+      <div class="space-y-2">
+        <div
+          v-for="(item, index) in regionTopSubRegions"
+          :key="item.name"
+          class="sub-ranking-row flex items-center gap-2.5 cursor-pointer group rounded-xl p-1.5"
+          @click="emit('click-location', item.name, regionSubLevel)"
+        >
+          <span class="ranking-index shrink-0" :class="{ 'is-top': index < 3 }">
+            {{ String(index + 1).padStart(2, '0') }}
+          </span>
+          <div class="flex-1 min-w-0">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="font-medium truncate group-hover:text-primary-500 transition-colors">{{ item.name }}</span>
+              <span class="opacity-70 tabular-nums">{{ item.count.toLocaleString() }} 张</span>
+            </div>
+            <div class="ranking-bar-track">
+              <div
+                class="h-full rounded-full transition-all duration-700"
+                :style="{
+                  width: `${Math.max(6, (item.count / Math.max(regionTopSubRegions[0].count, 1)) * 100)}%`,
+                  backgroundColor: currentTheme.primary,
+                }"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recent Visits with Thumbnails -->
+    <div v-if="regionSubLevel && regionRecentVisits.length > 0" class="space-y-2">
+      <h3 class="section-title flex items-center gap-1.5">
+        <MapPin class="w-3.5 h-3.5 text-primary-500" />
+        <span>最近到访</span>
+      </h3>
+      <div class="space-y-1.5">
+        <div
+          v-for="(trip, index) in regionRecentVisits"
+          :key="`${trip.locationName}-${index}`"
+          class="recent-visit-card flex items-center gap-2.5 p-2 rounded-xl cursor-pointer group"
+          @click="emit('click-location', trip.locationName, trip.level)"
+        >
+          <div class="visit-thumb shrink-0 overflow-hidden rounded-lg">
+            <img
+              v-if="trip.coverId && !failedThumbs.has(trip.coverId)"
+              :src="thumbnailUrl(trip.coverId, 'small')"
+              :alt="trip.locationName"
+              loading="lazy"
+              decoding="async"
+              class="h-full w-full object-cover"
+              @error="failedThumbs.add(trip.coverId)"
+            />
+            <div v-else class="visit-thumb-fallback">
+              <Images class="h-3.5 w-3.5 opacity-60" />
+            </div>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-semibold truncate group-hover:text-primary-500 transition-colors">
+              {{ trip.locationName }}
+            </div>
+            <div class="text-[11px] opacity-65 tabular-nums mt-0.5">{{ trip.startDate }}</div>
+          </div>
+          <span class="visit-count-pill tabular-nums">
+            {{ formatCompactCount(trip.photoCount) }}
+          </span>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
 import { injectTheme } from '@/composables/useTheme'
+import { thumbnailUrl } from '@/utils/mediaUrl'
+import { formatCompactCount } from '@/utils/locationPresentation'
 import { MapPin, X, ChevronRight, Trophy, Images, Calendar } from 'lucide-vue-next'
 import type { AlbumImage } from '@/types/album'
 import type { TimelineNode } from '@/types/location'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   level: string
   selectedRegion: string
   selectedRegionCount: number
+  regionCoverUrl?: string
   regionPhotos: AlbumImage[]
   regionTimeSpan: string
   regionFirstVisit: string
-  regionTags: {name: string, count: number}[]
+  regionTags: { name: string; count: number }[]
   regionSubLevel: string
   regionExploredCount: number
   regionTotalCount: number
-  regionTopSubRegions: { name: string, count: number }[]
+  regionTopSubRegions: { name: string; count: number }[]
   regionRecentVisits: TimelineNode[]
-}>()
+}>(), {
+  regionCoverUrl: '',
+})
 
 const emit = defineEmits<{
   (e: 'clear-selection'): void
   (e: 'click-location', name: string, level?: string): void
-  (e: 'change-level', level: string, viewState: { zoom: number, center: number[], parentRegion?: string }): void
+  (e: 'change-level', level: string, viewState: { zoom: number; center: number[]; parentRegion?: string }): void
 }>()
 
 const { currentTheme } = injectTheme()
+const heroFailed = ref(false)
+const failedThumbs = reactive(new Set<string>())
+
+watch(() => props.selectedRegion, () => {
+  heroFailed.value = false
+})
+
+const heroCover = computed(() => {
+  const lead = props.regionPhotos[0]
+  return lead?.thumbnail || lead?.url || props.regionCoverUrl || ''
+})
+
+const canDrillDown = computed(() => props.level === 'province' || props.level === 'city')
+
+const levelBadgeLabel = computed(() => {
+  const map: Record<string, string> = {
+    province: '省级图鉴',
+    city: '城市图鉴',
+    district: '区县图鉴',
+    scene: '景区图鉴',
+  }
+  return map[props.level] || '区域图鉴'
+})
 </script>
 
 <style scoped>
-.region-title {
-  font-size: clamp(24px, 2.4vw, 30px);
-  overflow-wrap: anywhere;
+.region-hero {
+  min-height: 138px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border: 1px solid rgba(var(--theme-rgb), 0.22);
+  box-shadow: 0 10px 26px var(--location-shadow);
 }
-.region-stats {
-  border-top: 1px solid var(--ts-color-border);
-  border-bottom: 1px solid var(--ts-color-border);
-}
-.region-stat {
-  min-width: 0;
-  padding: 12px 10px 13px;
-  border-left: 1px solid var(--ts-color-border);
-}
-.region-stat:first-child { border-left: 0; padding-left: 0; }
-.region-stat:last-child { padding-right: 0; }
-.region-first {
-  margin-top: 7px;
-  color: var(--ts-color-text);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-  font-variant-numeric: tabular-nums;
-}
-.ranking-row { border-radius: 10px; transition: background-color 180ms ease; }
-.ranking-row:hover { background: rgba(var(--theme-rgb), 0.06); }
-.ranking-index {
-  width: 22px;
-  color: var(--ts-color-text-tertiary);
-  font-family: var(--lm-font-display);
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-}
-.ranking-bar-track {
-  height: 2px;
+
+.region-hero__img,
+.region-hero__fallback {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(var(--theme-rgb), 0.12);
+  height: 100%;
+  object-fit: cover;
 }
+
+.region-hero__fallback {
+  background: linear-gradient(135deg, var(--theme-primary), #1e293b);
+}
+
+.region-hero__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    rgba(9, 12, 18, 0.34) 0%,
+    rgba(9, 12, 18, 0.18) 38%,
+    rgba(9, 12, 18, 0.78) 100%
+  );
+}
+
+.region-hero__badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.region-hero__close {
+  color: #ffffff;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.region-hero__close:hover {
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.region-hero__title {
+  font-family: var(--lm-font-display, "Songti SC", "SimSun", Georgia, serif);
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* Up-Front Action Buttons */
+.region-btn-primary {
+  background: var(--theme-primary);
+  box-shadow: 0 6px 16px -4px rgba(var(--theme-rgb), 0.6);
+}
+.region-btn-primary:hover {
+  filter: brightness(1.07);
+  transform: translateY(-0.5px);
+}
+
+.region-btn-secondary {
+  color: var(--location-text);
+  background: var(--location-control);
+  border: 1px solid rgba(var(--theme-rgb), 0.22);
+}
+.region-btn-secondary:hover {
+  border-color: rgba(var(--theme-rgb), 0.45);
+  background: rgba(var(--theme-rgb), 0.08);
+}
+
+.region-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--location-muted);
+  background: var(--location-control);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.region-tag-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--theme-primary);
+  background: rgba(var(--theme-rgb), 0.1);
+}
+
+.region-progress-card {
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(var(--theme-rgb), 0.12), transparent 65%),
+    var(--location-control);
+  border: 1px solid rgba(var(--theme-rgb), 0.18);
+}
+
+.section-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--location-text);
+}
+
 .region-photo-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 74px;
   gap: 6px;
 }
+
 .region-photo {
-  aspect-ratio: 1;
-  border-radius: 10px;
-  background: var(--ts-color-surface-muted);
+  border-radius: 12px;
+  border: 1px solid rgba(var(--theme-rgb), 0.14);
 }
+
 .region-photo--lead {
-  grid-column: 1 / -1;
-  aspect-ratio: 16 / 9;
-  border-radius: 14px;
+  grid-column: span 2;
+  grid-row: span 2;
 }
-.region-photo--lead :deep(.el-image) { width: 100%; height: 100%; }
-.region-photo :deep(.el-image),
-.region-photo :deep(.el-image__inner) { display: block; width: 100%; height: 100%; }
+
+.ranking-index {
+  width: 20px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--location-muted);
+  text-align: center;
+}
+.ranking-index.is-top {
+  color: var(--theme-primary);
+}
+
+.ranking-bar-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.sub-ranking-row:hover {
+  background: rgba(var(--theme-rgb), 0.06);
+}
+
+.recent-visit-card {
+  border: 1px solid rgba(var(--theme-rgb), 0.12);
+  background: var(--location-control);
+  transition: border-color 160ms ease;
+}
+.recent-visit-card:hover {
+  border-color: rgba(var(--theme-rgb), 0.34);
+}
+
+.visit-thumb {
+  width: 36px;
+  height: 36px;
+  background: rgba(148, 163, 184, 0.14);
+}
+.visit-thumb-fallback {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  color: var(--location-muted);
+}
+
+.visit-count-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--theme-primary);
+  background: rgba(var(--theme-rgb), 0.12);
+}
 
 .animate-fade-in {
-  animation: fadeIn 0.3s ease-in-out;
+  animation: fadeIn 0.24s ease-out;
 }
-
 @keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* 适配 Element Plus 图片预览的深色模式 */
-:deep(.el-image-viewer__wrapper) {
-  .el-image-viewer__btn {
-    color: white;
-    background-color: rgba(0, 0, 0, 0.5);
-    border-color: rgba(255, 255, 255, 0.2);
-
-    &:hover {
-      background-color: rgba(0, 0, 0, 0.8);
-    }
-  }
-}
-
-html.dark {
-  .el-image-viewer__wrapper {
-    .el-image-viewer__btn {
-      color: #e5e7eb;
-      background-color: rgba(31, 41, 55, 0.6);
-      border-color: rgba(75, 85, 99, 0.4);
-
-      &:hover {
-        background-color: rgba(31, 41, 55, 0.9);
-      }
-    }
-    .el-image-viewer__mask {
-      background: rgba(15, 23, 42, 0.9);
-    }
-  }
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 </style>

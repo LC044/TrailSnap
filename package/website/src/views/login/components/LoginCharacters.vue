@@ -1,7 +1,15 @@
 <template>
-  <div ref="containerRef" class="w-full h-full flex items-center justify-center bg-gray-200 relative overflow-hidden">
+  <div ref="containerRef" class="login-stage-canvas w-full h-full flex flex-col justify-between bg-gray-100 dark:bg-gray-900 relative overflow-hidden p-8">
+    <!-- 顶部展馆标语 -->
+    <div class="relative z-20 hidden md:block">
+      <p class="lm-eyebrow !text-[10px]">PRIVATE PHOTOGRAPHIC ARCHIVE</p>
+      <p class="mt-2 font-serif text-xl font-bold tracking-tight text-gray-900 dark:text-white">每一帧日常，皆值得装帧成册。</p>
+    </div>
+    <!-- 环境柔光晕 -->
+    <div class="pointer-events-none absolute -top-20 -right-16 h-72 w-72 rounded-full bg-primary-500/15 blur-3xl" aria-hidden="true" />
+    <div class="pointer-events-none absolute -bottom-16 -left-16 h-64 w-64 rounded-full bg-amber-400/15 blur-3xl" aria-hidden="true" />
     <!-- Character Group Container -->
-    <div class="relative w-[400px] h-[400px]">
+    <div class="relative mx-auto mt-auto -mb-8 w-[400px] h-[400px]">
       
       <!-- Purple Character (Back Left) -->
       <div class="absolute left-16 bottom-0 w-40 h-96 bg-[#6366F1] rounded-t-2xl z-10 transition-all duration-300 origin-bottom"

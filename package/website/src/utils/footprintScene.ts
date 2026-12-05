@@ -2,8 +2,89 @@
 export type GeoPosition = [number, number]
 export type ArcPosition = [number, number, number]
 
+const EARTH_RADIUS_KM = 6371
+
 export function validPosition(position: number[]): boolean {
   return Number.isFinite(position[0]) && Number.isFinite(position[1]) && Math.abs(position[0]) <= 180 && Math.abs(position[1]) <= 90
+}
+
+/** Great-circle Haversine distance in kilometers between two [lng, lat] points. */
+export function haversineDistanceKm(from: GeoPosition, to: GeoPosition): number {
+  if (!validPosition(from) || !validPosition(to)) return 0
+  const rad = Math.PI / 180
+  const dLat = (to[1] - from[1]) * rad
+  const dLng = (to[0] - from[0]) * rad
+  const lat1 = from[1] * rad
+  const lat2 = to[1] * rad
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(a)))
+}
+
+export function formatDistanceKm(km: number): string {
+  if (!Number.isFinite(km) || km <= 0) return '0 km'
+  if (km < 1) return '< 1 km'
+  if (km < 10000) return `${Math.round(km).toLocaleString('zh-CN')} km`
+  return `${(km / 10000).toFixed(2)} 万 km`
+}
+
+export function formatCoordLabel(lat?: number | null, lng?: number | null, precision = 2): string {
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) return ''
+  const ns = lat >= 0 ? 'N' : 'S'
+  const ew = lng >= 0 ? 'E' : 'W'
+  return `${Math.abs(lat).toFixed(precision)}°${ns} · ${Math.abs(lng).toFixed(precision)}°${ew}`
+}
+
+const RAW_GPS_PATTERN = /^(?:GPS\s*位置|GPS|坐标|Location)\s*([+-]?\d+(?:\.\d+)?)\s*[,，:：/\s]\s*([+-]?\d+(?:\.\d+)?)$/i
+
+export function isRawCoordinateName(name?: string | null): boolean {
+  if (!name) return false
+  return RAW_GPS_PATTERN.test(name.trim())
+}
+
+/** Clean, human-friendly display name that replaces raw 'GPS 位置 35.7,139.7' strings. */
+export function displayCityName(name: string, lat?: number | null, lng?: number | null): string {
+  const trimmed = (name || '').trim()
+  const match = trimmed.match(RAW_GPS_PATTERN)
+  if (match) {
+    const parsedLat = Number(match[1])
+    const parsedLng = Number(match[2])
+    const coord = formatCoordLabel(
+      typeof lat === 'number' && Number.isFinite(lat) ? lat : parsedLat,
+      typeof lng === 'number' && Number.isFinite(lng) ? lng : parsedLng,
+      1,
+    )
+    return coord ? `秘境坐标 · ${coord}` : '远方秘境'
+  }
+  return trimmed || '未命名地点'
+}
+
+/** Compact label for 3D map pins & badges so long autonomous-prefecture names never squish. */
+export function shortCityName(name: string, lat?: number | null, lng?: number | null): string {
+  const trimmed = (name || '').trim()
+  const match = trimmed.match(RAW_GPS_PATTERN)
+  if (match) {
+    const parsedLat = Number(match[1])
+    const parsedLng = Number(match[2])
+    return formatCoordLabel(
+      typeof lat === 'number' && Number.isFinite(lat) ? lat : parsedLat,
+      typeof lng === 'number' && Number.isFinite(lng) ? lng : parsedLng,
+      1,
+    ) || '秘境坐标'
+  }
+  let compact = trimmed
+    .replace(/特别行政区$/, '')
+    .replace(/(?:维吾尔|壮族|回族|藏族)?自治区$/, '')
+    .replace(/(?:蒙古族藏族|藏族羌族|土家族苗族|哈尼族彝族|傣族景颇族|白族|傣族|彝族|壮族苗族|苗族侗族|布依族苗族|回族|蒙古|藏族|朝鲜族|傈僳族|柯尔克孜|哈萨克)?自治州$/, '州')
+    .replace(/自治县$/, '县')
+  if (compact.length > 7) compact = `${compact.slice(0, 6)}…`
+  return compact || '秘境'
+}
+
+export function compactCount(value?: number | null): string {
+  const n = value || 0
+  if (n >= 10000) return `${(n / 10000).toFixed(1).replace(/\.0$/, '')}w`
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`
+  return String(n)
 }
 
 /** Great-circle interpolation follows the short path across the date line. */

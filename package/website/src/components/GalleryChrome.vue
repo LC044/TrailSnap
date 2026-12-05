@@ -1,27 +1,34 @@
 <!--
-  照片画廊公共壳：骨架屏 + 错误态。
-  批量操作 bar 因 PhotoGallery / FlatPhotoGallery 行为有差异（是否含 transfer 菜单等），
-  暂时留在各组件中，等统一时再上移。
+  照片画廊公共壳：美术馆纸本骨架屏 + 柔和错误恢复态。
 -->
 <template>
   <!-- Skeleton Loader (Initial Load) -->
-  <div v-if="loading && photos.length === 0" class="absolute inset-0 z-10 bg-white dark:bg-gray-950 p-4">
-    <div class="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-      <div v-for="i in 20" :key="i" class="aspect-[3/2] bg-gray-200 dark:bg-gray-800 rounded-lg animate-pulse"></div>
+  <div v-if="loading && photos.length === 0" class="absolute inset-0 z-10 bg-[var(--ts-color-page)] py-4">
+    <div class="mb-4 flex items-center gap-3">
+      <div class="h-7 w-28 rounded-full bg-[var(--ts-color-surface-muted)] animate-pulse" />
+      <div class="h-px flex-1 bg-[var(--ts-color-divider)]" />
+    </div>
+    <div class="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 md:gap-4">
+      <div
+        v-for="i in 20"
+        :key="i"
+        class="aspect-[4/3] rounded-[14px] bg-[var(--ts-color-surface-muted)] animate-pulse"
+        :style="{ animationDelay: `${(i % 6) * 90}ms` }"
+      />
     </div>
   </div>
 
   <!-- Error State -->
-  <div v-if="error" class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-white dark:bg-gray-950">
-    <div class="text-center space-y-4">
-      <p class="text-red-500 font-medium">{{ error }}</p>
+  <div v-if="error" class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[var(--ts-color-page)] px-6">
+    <div class="ts-surface max-w-sm p-6 text-center space-y-4">
+      <p class="text-[var(--ts-color-danger)] font-medium text-sm">{{ error }}</p>
       <button
+        type="button"
         @click="$emit('retry')"
-        class="flex items-center gap-2 px-4 py-2 bg-primary-500 text-white rounded-lg hover:bg-primary-600 transition-colors group relative overflow-hidden"
+        class="ts-button ts-button-primary lm-sheen mx-auto"
       >
-        <div class="absolute inset-0 rounded-lg animate-[pulse_2s_cubic-bezier(0.4,0,0.6,1)_infinite] bg-white/20"></div>
-        <RefreshCcw class="w-4 h-4 group-hover:animate-[spin_1s_ease-in-out]" />
-        <span class="relative z-10">重试</span>
+        <RefreshCcw class="w-4 h-4" />
+        <span>重新显影</span>
       </button>
     </div>
   </div>

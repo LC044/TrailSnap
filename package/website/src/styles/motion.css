@@ -140,30 +140,38 @@
 /* Photo galleries fade without translating so viewport measurements stay stable. */
 .ts-page-enter-active {
   transition:
-    opacity 150ms var(--ts-ease-enter),
-    transform 160ms var(--ts-ease-enter);
+    opacity 220ms var(--ts-ease-enter),
+    transform 260ms var(--ts-ease-paper),
+    filter 220ms var(--ts-ease-enter);
 }
 .ts-page-leave-active {
   transition:
-    opacity 70ms var(--ts-ease-exit);
+    opacity 110ms var(--ts-ease-exit);
 }
 .ts-page-enter-from { opacity: 0; }
-.ts-page-enter-from:not(.unified-photo-page) { transform: translate3d(0, 4px, 0); }
+.ts-page-enter-from:not(.unified-photo-page) {
+  transform: translate3d(0, 8px, 0) scale(0.996);
+  filter: blur(3px);
+}
 .ts-page-leave-to { opacity: 0; }
 
 /* Going back reverses the journey: the page you left comes down from above,
    so the reader keeps a sense of where they are in the stack. */
 .ts-page-back-enter-active {
   transition:
-    opacity 150ms var(--ts-ease-enter),
-    transform 160ms var(--ts-ease-enter);
+    opacity 220ms var(--ts-ease-enter),
+    transform 260ms var(--ts-ease-paper),
+    filter 220ms var(--ts-ease-enter);
 }
 .ts-page-back-leave-active {
   transition:
-    opacity 70ms var(--ts-ease-exit);
+    opacity 110ms var(--ts-ease-exit);
 }
 .ts-page-back-enter-from { opacity: 0; }
-.ts-page-back-enter-from:not(.unified-photo-page) { transform: translate3d(0, -4px, 0); }
+.ts-page-back-enter-from:not(.unified-photo-page) {
+  transform: translate3d(0, -8px, 0) scale(0.996);
+  filter: blur(3px);
+}
 .ts-page-back-leave-to { opacity: 0; }
 
 /* --------------------------------------------------------------- photo flight */
