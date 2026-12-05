@@ -89,4 +89,7 @@ export const mobileMoreSections: AppNavSection[] = [
   },
 ]
 
-export const systemNavItems = mobileMoreSections.at(-1)!.items
+// 不用 .at(-1)：这行在模块加载时立刻执行，而电视端 WebView 可能停在
+// Chrome 80 附近，`Array.prototype.at` 是 Chrome 92+ 才有。虽然 index.html
+// 的兼容层会补上，但这里改成下标访问可以彻底不依赖补丁的执行时机。
+export const systemNavItems = mobileMoreSections[mobileMoreSections.length - 1]!.items

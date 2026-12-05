@@ -1,0 +1,1770 @@
+/* 电视端设计 token 全部挂在 .tv-app 下，不写 :root ——
+   :root 的 --ink / --blue / --line 会覆盖主线手机端的同名变量，
+   造成「打开过一次电视页，手机界面颜色就变了」的全局污染。
+   .tv-app 是电视页的根容器，作用域天然隔离。 */
+.tv-app{
+  --ink:#1d1d1f; --ink2:#3a3a3c;
+  --dim:#6e6e73; --dim2:#8a8a8f;
+  --line:rgba(0,0,0,.08); --line2:rgba(0,0,0,.05);
+  --surface:#fff; --tint:rgba(0,0,0,.045);
+  --tv-blue:#0071e3;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --sh1:0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
+  --sh2:0 10px 26px rgba(0,0,0,.10);
+  --sh3:0 26px 54px rgba(0,0,0,.16);
+
+  /* ===== 电视端根容器（设计稿 1280×720，等比铺满屏幕） ===== */
+  position:fixed; top:0;right:0;bottom:0;left:0; display:block;
+  isolation:isolate; overflow:hidden;
+  background:#f5f5f7; color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  font-size:16px; line-height:1.4;
+  /* 全局卡片间隙（设计稿 1280×720 坐标系）。改这一个值，所有网格/货架一起变。 */
+  --cardgap:22px;
+}
+.tv-app *, .tv-app *::before, .tv-app *::after{ box-sizing:border-box; }
+.tv-app::before{
+  content:""; position:absolute; top:0;right:0;bottom:0;left:0; z-index:-1;
+  background:
+    radial-gradient(780px 470px at 4% -8%, rgba(0,113,227,.10), transparent 64%),
+    radial-gradient(700px 430px at 99% 106%, rgba(140,110,255,.09), transparent 66%);
+}
+/* 画布四周留了 2% 的过扫描安全边（见 tvEngine 的 fit()），留边颜色要跟当前场景一致：
+   首页浅灰看不出来，进查看器要变成纯黑，否则大图四边会镶一圈浅灰。 */
+.tv-app.immersive{ background:#0a0b0e;}
+.tv-app.immersive::before{ display:none;}
+.tv-app button{ font:inherit; color:inherit; background:none; border:0; cursor:pointer; padding:0; }
+.tv-app img{ display:block; }
+.tv-app h1, .tv-app h2, .tv-app h3, .tv-app p, .tv-app ul{ margin:0; padding:0; }
+.tv-app .tv-ph{ display:block; width:100%; height:100%;
+  background:linear-gradient(140deg,#dfe4ee,#eef1f6 52%,#d8dde8); }
+
+.tv-app .tv-frame{
+  position:absolute; left:0; top:0;
+  width:1280px; height:720px;
+  display:flex; flex-direction:column; overflow:hidden;
+  background:#f5f5f7;
+  transform-origin:0 0;
+  will-change:transform;
+}
+
+/* ---------------- 舞台 ---------------- */
+.tv-app .stage{ flex:1; min-height:0; display:flex; flex-direction:column; position:relative;}
+.tv-app .screens{ flex:1; min-height:0; position:relative; }
+.tv-app .screen{ display:none; position:absolute; top:0;right:0;bottom:0;left:0; }
+.tv-app .screen.active{ display:block; animation:fadeUp .18s var(--ease); }
+/* 纯 opacity：只走合成，不触发排版与整屏重绘（电视上 translateY 会一帧一帧重画） */
+@keyframes fadeUp{ from{ opacity:0;} to{ opacity:1; }}
+
+.tv-app .pscroll{ position:relative; height:100%; overflow-y:auto; overflow-x:hidden;
+  padding:20px 46px 26px; scrollbar-width:none;}
+.tv-app .pscroll::-webkit-scrollbar{ display:none;}
+
+.tv-app .ptitle{ font-size:29px; font-weight:700; letter-spacing:-.026em; margin-bottom:3px;}
+.tv-app .psub{ font-size:12.5px; color:var(--dim);}
+.tv-app .topbar{ display:flex; align-items:flex-end; justify-content:space-between; margin-bottom:12px; }
+.tv-app .topright{ font-size:11.5px; color:var(--dim2); text-align:right; line-height:1.6; max-width:420px;}
+/* 标题右侧的「份量」小统计：时间跨度 / 城市数 / 张数，用来吃掉右上角那块空白 */
+.tv-app .topmeta{ display:flex;  align-items:flex-end; text-align:right; flex:0 0 auto;
+  padding-bottom:2px;}
+.tv-app .tmwrap{ display:flex;  align-items:flex-end;}
+.tv-app .tmstat b{ display:block; font-size:16.5px; font-weight:700; letter-spacing:-.02em; line-height:1.15;
+  white-space:nowrap; font-variant-numeric:tabular-nums;}
+.tv-app .tmstat em{ display:block; font-style:normal; font-size:10px; color:var(--dim2); margin-top:3px;}
+.tv-app .topbar .ptitle{ max-width:820px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+
+.tv-app .sect{ display:flex; align-items:baseline; justify-content:space-between; margin:20px 0 10px;}
+.tv-app .sect h2{ font-size:17.5px; font-weight:650; letter-spacing:-.012em;}
+.tv-app .sect span{ font-size:11.5px; color:var(--dim2);}
+
+.tv-app .f{ position:relative; outline:none;
+  /* 只过渡颜色：transform / box-shadow 的过渡在电视 GPU 上等于每次按键重绘整张卡，
+     连按时看起来就是「跟不上手」。焦点环用 ::after 内描边，瞬时出现更利落。 */
+  transition:background .12s, color .12s;}
+.tv-app .f.is-focus{ transform:scale(1.04); z-index:9;
+  box-shadow:0 0 0 3px var(--tv-blue), 0 10px 28px rgba(0,113,227,.20), var(--sh2);}
+
+.tv-app .frow{ display:flex; }
+/* 货架（横向滚动）：只让左右溢出，垂直方向不再用负边距，
+   否则下一栏会压上来 —— 首页「往年今天」的下沿被「照片/相册」盖住就是这么来的。 */
+.tv-app .shelf{ overflow-x:auto; scrollbar-width:none; padding:10px 16px; margin:0 -16px 6px;}
+.tv-app .shelf::-webkit-scrollbar{ display:none;}
+.tv-app .tv-nodata{ font-size:12px; color:var(--dim2); padding:12px 2px; line-height:1.7; }
+
+/* ---------------- 顶部悬浮条（只有搜索 + 退出） ----------------
+   不做整条背景带：会把人看得见的首页标题压掉一半、糊成一片。
+   两颗按钮自己带阴影浮在内容上，反而更干净。 */
+.tv-app .dock{
+  position:absolute; left:0; right:0; top:0; z-index:40;
+  padding:14px 46px 20px;
+  display:flex; justify-content:center;
+  transform:translateY(-126%); opacity:0;
+  transition:transform .28s var(--ease), opacity .22s var(--ease);
+  pointer-events:none;
+}
+.tv-app .dock.open{ transform:translateY(0); opacity:1; pointer-events:auto;}
+/* 两颗按钮同高同圆角、同一套图标+主副文排版，只是宽度不同 —— 
+   原来搜索框 400px、退出 132px，一高一矮像两个系统里抠出来的。 */
+.tv-app .dock .dockrow{  justify-content:center; align-items:center;}
+.tv-app .dockbtn{ display:flex; align-items:center;  height:46px; padding:0 16px;
+  border-radius:14px; background:rgba(255,255,255,.96); border:1px solid var(--line);
+  box-shadow:0 10px 26px rgba(20,24,34,.13);
+   text-align:left; min-width:0;
+  transition:transform .18s var(--ease), background .18s, box-shadow .18s;}
+.tv-app .dockbtn.wide{ flex:0 0 auto; padding-right:22px;}
+.tv-app .dockbtn.slim{ flex:0 0 auto; padding-right:18px;}
+.tv-app .dockbtn svg{ width:17px; height:17px; color:var(--ink2); flex:0 0 17px;}
+.tv-app .dockbtn .dbt{ min-width:0;}
+.tv-app .dockbtn b{ display:block; font-size:13px; font-weight:650; line-height:1.25;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.tv-app .dockbtn small{ display:block; font-size:10px; color:var(--dim2); line-height:1.25; margin-top:1px;
+  white-space:nowrap;}
+.tv-app .dockbtn.is-focus{ background:var(--tv-blue); border-color:var(--tv-blue);
+  transform:translateY(1px); box-shadow:0 0 0 2px rgba(0,113,227,.30), 0 12px 26px rgba(0,113,227,.28);}
+.tv-app .dockbtn.is-focus b, .tv-app .dockbtn.is-focus small{ color:#fff;}
+.tv-app .dockbtn.is-focus small{ color:rgba(255,255,255,.78);}
+.tv-app .dockbtn.is-focus svg{ color:#fff;}
+
+/* ---------------- 首页头部 ---------------- */
+.tv-app .homehead{ display:flex; align-items:flex-end; justify-content:space-between; margin-bottom:14px;}
+.tv-app .homehead .hl b{ display:block; font-size:27px; font-weight:700; letter-spacing:-.028em;}
+.tv-app .homehead .hl span{ display:block; font-size:12px; color:var(--dim); margin-top:3px;}
+
+/* ---------------- 影像手记 hero ---------------- */
+/* 整行高度写死：左大图与右栏（往年今天）必须一样高。
+   之前左图固定 272px、右栏随内容长一点，两者就差出一条空白；
+   而如果把左边改成 height:auto，右边 .vscroll 的 flex:1 会把整行越撑越高
+   （实测撑到 1056px）。所以给这一行一个确定高度，两边都用 100% 跟随。 */
+.tv-app .herorow{ display:flex;  align-items:stretch; height:322px; margin-bottom:16px;}
+.tv-app .herof{ flex:1 1 auto; min-width:0; display:flex; align-items:stretch; height:100%;}
+.tv-app .hero{ position:relative; flex:1 1 auto; width:100%; height:100%;
+  border-radius:24px; overflow:hidden; text-align:left;
+  display:block; background:#dfe2e8; box-shadow:var(--sh1);}
+.tv-app .hero.is-focus{ transform:none; box-shadow:0 0 0 3px var(--tv-blue), 0 14px 34px rgba(0,113,227,.20), var(--sh3);}
+.tv-app .hero img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .hero .veil{ position:absolute; top:0;right:0;bottom:0;left:0;
+  background:linear-gradient(90deg,rgba(0,0,0,.82) 0%,rgba(0,0,0,.48) 48%,rgba(0,0,0,.02) 80%),
+             linear-gradient(0deg,rgba(0,0,0,.62),transparent 54%);}
+.tv-app .hero .txt{ position:absolute; left:34px; bottom:26px; right:44%;}
+.tv-app .hero h1{ font-size:32px; font-weight:700; letter-spacing:-.03em; line-height:1.16; margin-bottom:9px; color:#fff;}
+.tv-app .hero .note{ font-size:12.5px; color:rgba(255,255,255,.82); line-height:1.6; margin-bottom:14px; max-width:430px;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+.tv-app .hero .meta{ font-size:11px; color:rgba(255,255,255,.68);}
+.tv-app .hero .acts{ display:flex;  align-items:center;}
+.tv-app .pill{ display:inline-flex; align-items:center;  height:34px; padding:0 16px; border-radius:17px;
+  background:rgba(255,255,255,.96); color:#111; font-size:12.5px; font-weight:600;}
+.tv-app .hero .badge2{ position:absolute; left:34px; top:22px; display:inline-flex; align-items:center; 
+  height:26px; padding:0 12px; border-radius:13px; font-size:10px; letter-spacing:1.4px;
+  background:rgba(0,0,0,.34); border:1px solid rgba(255,255,255,.24);  color:#f0f0f4;}
+.tv-app .hero .badge2 em{ font-style:normal; width:5px; height:5px; border-radius:50%; background:#7fd4ff;}
+/* 多张时的轮播指示点：当前那颗拉长成小胶囊，说明「还会自己换」 */
+.tv-app .hero .hdots{ position:absolute; right:26px; bottom:26px; display:inline-flex;  align-items:center;}
+.tv-app .hero .hdots i{ width:5px; height:5px; border-radius:50%; background:rgba(255,255,255,.34);
+  transition:width .3s var(--ease), background .3s;}
+.tv-app .hero .hdots i.on{ width:16px; border-radius:3px; background:#fff;}
+.tv-app .hero #tv-hero-img.flip{ animation:heroFlip .6s var(--ease);}
+@keyframes heroFlip{ from{ opacity:.2; transform:scale(1.035);} to{ opacity:1; transform:none;} }
+
+/* 往年今天：右侧竖列（▲▼ 选年份）。收窄到 264px，把宽度让给左边大图 */
+.tv-app .rolllist{ width:264px; flex:0 0 264px; height:100%; flex-direction:column; gap:0; padding:12px 10px 10px;
+  overflow:hidden; border-radius:22px; background:#fff; border:1px solid var(--line); box-shadow:var(--sh1);}
+.tv-app .rolllist .rh{ display:flex; align-items:baseline; justify-content:space-between; padding:0 8px 8px; flex:0 0 auto;}
+.tv-app .rolllist .rh b{ font-size:12.5px; font-weight:650;}
+.tv-app .rolllist .rh span{ font-size:9.5px; color:var(--dim2);}
+.tv-app .rolllist .vscroll{ flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;
+   scrollbar-width:none;}
+.tv-app .rolllist .vscroll::-webkit-scrollbar{ display:none;}
+.tv-app .roll{ display:flex; align-items:center;  padding:5px 8px; border-radius:12px; text-align:left; flex:0 0 auto;}
+.tv-app .roll .th{ width:34px; height:34px; flex:0 0 34px; border-radius:9px; overflow:hidden; background:#eceef2; display:block;}
+.tv-app .roll .th img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .roll .rt{ min-width:0; flex:1;}
+.tv-app .roll b{ display:block; font-size:11.5px; font-weight:600;}
+.tv-app .roll .rt span{ display:block; font-size:9.5px; color:var(--dim2); margin-top:1px;}
+.tv-app .roll.is-focus{ transform:none; background:var(--tv-blue);
+  box-shadow:0 0 0 3px var(--tv-blue), 0 10px 22px rgba(0,113,227,.20);}
+.tv-app .roll.is-focus b, .tv-app .roll.is-focus .rt span{ color:#fff;}
+.tv-app .rollmore{ flex:0 0 auto; margin:6px 4px 0; height:30px; border-radius:10px; background:var(--tint);
+  font-size:11px; color:var(--dim); display:flex; align-items:center; justify-content:center; }
+.tv-app .rollmore i{ font-style:normal; color:var(--dim2);}
+.tv-app .rollmore.is-focus{ background:var(--tv-blue); color:#fff; transform:none; box-shadow:0 0 0 3px var(--tv-blue);}
+.tv-app .rollfoot{ margin-top:auto; padding:11px 10px 3px; font-size:10px; color:var(--dim2);
+  border-top:1px solid var(--line2);}
+
+/* ---------------- 四宫格入口（照片 / 相册 / 足迹 / AI 记忆） ----------------
+   四张同款大卡：整块照片虚化做底 + 底部渐变 + 白字。
+   宽度均分，图和字一起占满，所以不再有「右边一大片空白」的问题。 */
+.tv-app .quadrow{  margin-bottom:2px;}
+.tv-app .quad{ position:relative; flex:1 1 0; min-width:0; height:172px; border-radius:20px; overflow:hidden;
+  text-align:left; background:#dfe3ea; box-shadow:var(--sh1);}
+/* 卡片之间必须「看得出是两张」：电视上照片边缘往往偏暗，两张暗卡贴一起就糊成一整块。
+   统一描一条 1px 冷灰细边，缝隙一眼能分清（间隙本身也加宽了，见 .frow / .quadrow）。 */
+.tv-app .quad,
+.tv-app .tilecard,
+.tv-app .catcard,
+.tv-app .pmore,
+.tv-app .alcard .cover{ box-shadow:0 0 0 1px rgba(10,16,28,.09), 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.05);}
+/* 虚化底图 + 压暗渐变：四宫格和「全部人物」尾卡共用同一套 */
+.tv-app .qbg{ position:absolute; top:-12px;right:-12px;bottom:-12px;left:-12px; background-size:cover; background-position:center;
+  filter:blur(3px) saturate(1.14) brightness(.94); transform:scale(1.08);}
+.tv-app .qbg.tv-ph{ top:0;right:0;bottom:0;left:0; transform:none; filter:none;}
+.tv-app .qveil{ position:absolute; top:0;right:0;bottom:0;left:0;
+  background:linear-gradient(180deg, rgba(8,10,16,.12) 0%, rgba(8,10,16,.02) 26%, rgba(8,10,16,.58) 70%, rgba(8,10,16,.88) 100%);}
+.tv-app .quad .qtag{ position:absolute; left:13px; top:12px; z-index:2; padding:3px 9px; border-radius:8px;
+  font-size:9px; letter-spacing:1.4px; font-weight:700; color:#15161a; background:rgba(255,255,255,.93);}
+.tv-app .quad .qbody{ position:absolute; left:15px; right:15px; bottom:13px; z-index:2; color:#fff;}
+.tv-app .quad .qbody b{ display:block; font-size:17px; font-weight:700; letter-spacing:-.02em;
+  text-shadow:0 1px 6px rgba(0,0,0,.5);}
+.tv-app .quad .qbody small{ display:block; margin-top:3px; font-size:11.5px; color:rgba(255,255,255,.92);}
+.tv-app .quad .qbody em{ display:block; margin-top:2px; font-style:normal; font-size:10px; color:rgba(255,255,255,.62);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.tv-app .quad.is-focus{ transform:translateY(-2px) scale(1.035);
+  box-shadow:0 0 0 3px var(--tv-blue), 0 18px 38px rgba(0,113,227,.26), var(--sh2);}
+
+/* 「全部人物」尾卡：和四宫格同一套视觉，不用白底图标卡 */
+/* 「全部分类 / 全部人物」尾卡：尺寸必须和同排的 .catcard / .tilecard 一模一样
+   （186×136、16 圆角）。以前写的是 174×152，比旁边高一头宽一圈，看着像插错队。 */
+.tv-app .pmore{ position:relative; width:186px; flex:0 0 186px; height:136px; border-radius:16px; overflow:hidden;
+  text-align:left; background:linear-gradient(150deg,#e9eef7,#dbe3f0); box-shadow:var(--sh1);}
+.tv-app .pmore .pmbody{ position:absolute; left:14px; right:12px; bottom:12px; z-index:2; color:#fff;}
+.tv-app .pmore .pmbody b{ display:block; font-size:15px; font-weight:700; text-shadow:0 1px 6px rgba(0,0,0,.45);}
+.tv-app .pmore .pmbody small{ display:block; margin-top:2px; font-size:11px; color:rgba(255,255,255,.9);}
+.tv-app .pmore .pmbody em{ display:block; margin-top:5px; font-style:normal; font-size:10px; color:rgba(255,255,255,.80);}
+.tv-app .pmore.is-focus{ transform:none;
+  box-shadow:0 18px 38px rgba(10,16,28,.18);}
+
+/* ---------------- 通用卡片 ---------------- */
+.tv-app .pc{ width:176px; height:118px; flex:0 0 176px; border-radius:14px; overflow:hidden;
+  background:#eceef2; box-shadow:var(--sh1);}
+/* 选中框（照片格子）：用 ::after 贴内沿描一圈，border-radius:inherit 保证和卡片同一弧度。
+   以前靠外圈 box-shadow，卡片一放大、容器一 overflow，上下就变成直线 —— 这就是
+   「卡片圆角、选中框直角」的根因。 */
+.tv-app .pc::after{ content:''; position:absolute; top:0;right:0;bottom:0;left:0; border-radius:inherit;
+  box-shadow:inset 0 0 0 0 rgba(0,113,227,0); transition:box-shadow .18s var(--ease);
+  pointer-events:none; z-index:4;}
+.tv-app .pc.is-focus{ box-shadow:0 12px 28px rgba(0,113,227,.24), var(--sh2);}
+.tv-app .pc.is-focus::after{ box-shadow:inset 0 0 0 3px var(--tv-blue);}
+.tv-app .pc img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .pc.lg{ width:238px; height:158px; flex:0 0 238px;}
+
+/* 分类 / 人物共用的一款卡片「tilecard」：
+   和首页四宫格、相册封面同一套视觉 —— 照片整张铺满 + 底部渐变 + 白字，
+   不虚化、不盖白纱。高度、圆角、内边距全一致，所以「智能分类」和「具体人物」
+   两栏的卡片看起来就是一个系统里的东西。 */
+.tv-app .tilecard{ position:relative; height:136px; border-radius:16px; overflow:hidden;
+  background:#e7eaef; box-shadow:var(--sh1); text-align:left; display:block;}
+.tv-app .tilecard .tcover{ position:absolute; top:0;right:0;bottom:0;left:0; display:block; overflow:hidden; background:#e7eaef;}
+.tv-app .tilecard .tcover img{ position:absolute; left:0; top:0; width:100%; height:100%; object-fit:cover;
+  object-position:center; max-width:none;}
+.tv-app .tilecard .tveil{ position:absolute; top:0;right:0;bottom:0;left:0;
+  background:linear-gradient(180deg, rgba(8,10,16,0) 36%, rgba(8,10,16,.28) 60%, rgba(8,10,16,.80) 100%);}
+.tv-app .tilecard .tbody{ position:absolute; left:13px; right:13px; bottom:11px; z-index:2; color:#fff;}
+.tv-app .tilecard .tbody b{ display:block; font-size:13.5px; font-weight:650; letter-spacing:-.012em;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 1px 8px rgba(0,0,0,.6);}
+.tv-app .tilecard .tbody small{ display:block; margin-top:2px; font-size:10.5px; color:rgba(255,255,255,.82);}
+.tv-app .tilecard.is-focus{ transform:none;
+  box-shadow:0 0 0 3px var(--tv-blue), 0 14px 30px rgba(0,113,227,.22);}
+
+.tv-app .alcard{ width:236px; flex:0 0 236px; text-align:left;}
+.tv-app .alcard .cover{ display:block; width:100%; height:140px; border-radius:16px; overflow:hidden; position:relative;
+  background:#eceef2; box-shadow:var(--sh1);}
+.tv-app .alcard .cover img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .alcard b{ display:block; font-size:13px; margin:9px 2px 2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.tv-app .alcard small{ font-size:11px; color:var(--dim); margin-left:2px;}
+.tv-app .alcard.is-focus{ transform:none;}
+.tv-app .alcard.is-focus .cover{ box-shadow:0 12px 30px rgba(10,16,28,.14);}
+
+/* 分类卡片：直接用该分类下的一张真实照片铺满，只压一层底部渐变让字看得清。
+   原来的 blur 虚化背景（哪怕只剩 1.6px）在电视上就是一坨色雾，已彻底去掉。 */
+.tv-app .catcard{ position:relative; height:136px; border-radius:16px; text-align:left;
+  overflow:hidden; background:#e7eaef; box-shadow:var(--sh1); display:block; padding:0;}
+.tv-app .catcard.grid{ width:auto; min-width:0;}
+.tv-app .catcard .cbg{ position:absolute; top:0;right:0;bottom:0;left:0; z-index:0; background-size:cover; background-position:center;
+  transform:none; filter:none; opacity:0; transition:opacity .45s var(--ease);}
+.tv-app .catcard .cbg[style*="background-image"]{ opacity:1;}
+/* 只留底部一层深色渐变：照片本体百分百干净，文字区才需要托底 */
+.tv-app .catcard .cveil{ position:absolute; top:0;right:0;bottom:0;left:0; z-index:1;
+  background:linear-gradient(180deg, rgba(8,10,16,0) 36%, rgba(8,10,16,.28) 60%, rgba(8,10,16,.80) 100%);}
+.tv-app .catcard .cdot{ position:absolute; left:12px; top:12px; z-index:2; width:8px; height:8px;
+  border-radius:50%; box-shadow:0 0 0 2.5px rgba(255,255,255,.6);}
+.tv-app .catcard b{ position:absolute; z-index:2; left:13px; right:13px; bottom:26px;
+  font-size:13.5px; font-weight:650; display:block; color:#fff; letter-spacing:-.012em; line-height:1.2;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-shadow:0 1px 8px rgba(0,0,0,.6);}
+.tv-app .catcard small{ position:absolute; z-index:2; left:13px; right:13px; bottom:11px;
+  font-size:10.5px; color:rgba(255,255,255,.82);}
+.tv-app .catcard.is-focus{ transform:none;
+  box-shadow:0 0 0 3px var(--tv-blue), 0 14px 30px rgba(0,113,227,.22);}
+
+/* ---------------- chips / tabs ---------------- */
+/* display:flex 原来靠外层 .frow 撑着；现在工具带里的 chips 不再套 .frow
+   （嵌套 .frow 会让方向键走不动），所以 flex 布局写在这里。 */
+.tv-app .chips{ display:flex;  align-items:center; flex:1; min-width:0; overflow-x:auto; scrollbar-width:none;
+  /* 上下各留 8px：卡片/胶囊被 focus 放大 1.04 + 3px 外环后约需 6px，
+     留不够就会被 overflow 裁成直线边，看着像「圆角卡片配了个直角框」。 */
+  padding:8px 6px; margin:-8px -6px;}
+.tv-app .chips::-webkit-scrollbar{ display:none;}
+.tv-app .chip{ height:34px; padding:0 16px; border-radius:17px; font-size:12.5px; color:var(--ink2); white-space:nowrap;
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1); flex:0 0 auto;
+  display:inline-flex; align-items:center; }
+.tv-app .chip.on{ background:var(--ink); color:#fff; font-weight:600; border-color:var(--ink);}
+.tv-app .chip.accent{ background:rgba(0,113,227,.10); color:var(--tv-blue); border-color:rgba(0,113,227,.28); font-weight:600;}
+.tv-app .chip.is-focus{ background:var(--tv-blue); color:#fff; border-color:var(--tv-blue);
+  box-shadow:0 0 0 3px var(--tv-blue), 0 8px 20px rgba(0,113,227,.22); transform:scale(1.04);}
+.tv-app .chip .ck{ font-size:10px; opacity:.9;}
+.tv-app .tabs{  margin-bottom:14px;}
+.tv-app .tab{ height:40px; padding:0 20px; border-radius:20px; font-size:14px; color:var(--ink2);
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1); flex:0 0 auto;}
+.tv-app .tab.on{ background:var(--ink); color:#fff; font-weight:600; border-color:var(--ink);}
+.tv-app .tab.is-focus{ background:var(--tv-blue); color:#fff; border-color:var(--tv-blue);
+  box-shadow:0 0 0 3px var(--tv-blue), 0 10px 22px rgba(0,113,227,.20);}
+
+/* ---------------- 工具条 ---------------- */
+.tv-app .phtools{  align-items:center; margin:2px 0 10px;}
+/* 一条工具带：筛选 / 排序 / 按日-月-年 / 格子，全部并成一行。
+   竖向分隔线让四组东西看得出分组，但依然只占一行高度。 */
+.tv-app .phtools.oneline{ flex-wrap:nowrap;  align-items:center; overflow:visible;
+  margin:2px 0 14px;}
+.tv-app .phtools.oneline .psep{ flex:0 0 1px; width:1px; height:20px; margin:0 5px;
+  background:var(--line);}
+.tv-app .phtools .phtabs{ display:flex;  align-items:center; flex-wrap:nowrap; overflow:visible;
+  margin:0; padding:0; flex:0 0 auto;}
+.tv-app .phtools .phtabs .chip{ height:36px; padding:0 13px; font-size:12px;}
+.tv-app .phtools .phtabs .vslab{ margin-right:2px;}
+.tv-app .btn2{ display:inline-flex; align-items:center;  height:42px; padding:0 18px;
+  border-radius:21px; font-size:13px; font-weight:600; color:var(--ink);
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1); flex:0 0 auto;}
+.tv-app .btn2 .fic{ width:16px; height:16px; color:var(--ink2);}
+.tv-app .btn2 em{ font-style:normal; display:inline-grid; place-items:center; min-width:20px; height:20px;
+  padding:0 6px; border-radius:10px; background:var(--tv-blue); color:#fff; font-size:11px; font-weight:700;}
+.tv-app .btn2.hot{ border-color:rgba(0,113,227,.42); background:rgba(0,113,227,.07);}
+.tv-app .btn2.hot .fic{ color:var(--tv-blue);}
+.tv-app .btn2.ghost{ color:var(--dim); font-weight:500;}
+.tv-app .btn2.ghost.off{ opacity:.42;}
+.tv-app .btn2.is-focus{ background:var(--tv-blue); color:#fff; border-color:var(--tv-blue);
+  box-shadow:0 0 0 3px var(--tv-blue), 0 10px 24px rgba(0,113,227,.22); transform:scale(1.03);}
+.tv-app .btn2.is-focus .fic{ color:#fff;}
+.tv-app .btn2.is-focus em{ background:#fff; color:var(--tv-blue);}
+.tv-app .fnote{ font-size:10.5px; color:var(--dim2); line-height:1.7;}
+.tv-app .fnote.inline{ align-self:center; margin-left:4px;}
+/* 面板开着时，对应的工具按钮点亮，让「现在在筛 / 在排序」一眼可见 */
+.tv-app .btn2.on{ background:var(--ink); color:#fff; border-color:var(--ink);}
+.tv-app .btn2.on .fic{ color:#fff;}
+.tv-app .btn2.on em{ background:#fff; color:var(--ink);}
+
+/* ---------------- 就地筛选 / 排序面板 ----------------
+   展开在工具按钮正下方：全宽、约 150px 高，照片顺延下移，永远不遮照片。
+   三行固定结构（页签 / 分组 / 取值），切分组时焦点不会乱跑。 */
+.tv-app .inpanel{ height:0; overflow:hidden;}
+.tv-app .inpanel.open{ height:auto; margin:0 0 12px; padding:11px 16px 12px; border-radius:16px;
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1);
+  animation:ipIn .2s var(--ease) both;}
+@keyframes ipIn{ from{ opacity:0; transform:translateY(-6px);} to{ opacity:1; transform:none;} }
+.tv-app .ipbar{ align-items:center;  margin-bottom:9px;}
+.tv-app .iplab{ font-size:13px; font-weight:700; letter-spacing:-.01em; flex:0 0 auto;}
+.tv-app .ipnote{ font-size:10.5px; color:var(--dim2); flex:0 0 auto;
+  padding-left:9px; border-left:1px solid var(--line);}
+.tv-app .ipsp{ flex:1; }
+.tv-app .ipn{ font-size:11.5px; color:var(--dim2); flex:0 0 auto;}
+.tv-app .ipbtn{ height:30px; padding:0 13px; border-radius:15px; font-size:11.5px; color:var(--ink2);
+  border:1px solid var(--line); background:#fff; flex:0 0 auto;}
+.tv-app .ipbtn.done{ background:var(--tv-blue); color:#fff; border-color:var(--tv-blue); font-weight:600;}
+.tv-app .ipbtn.is-focus{ background:var(--tv-blue); color:#fff; border-color:var(--tv-blue);
+  box-shadow:0 0 0 3px var(--tv-blue); transform:none;}
+.tv-app .ipgroups{  align-items:center; margin-bottom:8px; overflow-x:auto;
+  scrollbar-width:none; padding:7px 4px; margin:-7px -4px 8px;}
+.tv-app .ipgroups::-webkit-scrollbar{ display:none;}
+.tv-app .ipg{ height:28px; padding:0 12px; border-radius:14px; font-size:12px; color:var(--dim);
+  flex:0 0 auto; display:inline-flex; align-items:center; }
+.tv-app .ipg.on{ background:rgba(0,113,227,.10); color:var(--tv-blue); font-weight:600;}
+.tv-app .ipg em{ font-style:normal; font-size:9.5px; padding:1px 5px; border-radius:6px;
+  background:var(--tv-blue); color:#fff; font-weight:700;}
+.tv-app .ipg.is-focus{ background:var(--tv-blue); color:#fff; box-shadow:0 0 0 3px var(--tv-blue); transform:none;}
+.tv-app .ipg.is-focus em{ background:#fff; color:var(--tv-blue);}
+.tv-app .ipvals{  align-items:center; flex-wrap:wrap; max-height:88px;
+  overflow-x:hidden; overflow-y:auto; padding:6px 4px; margin:-6px -4px 0; scrollbar-width:none;}
+.tv-app .ipvals::-webkit-scrollbar{ display:none;}
+.tv-app .ipvals .chip{ height:32px; padding:0 14px; font-size:12px;}
+.tv-app .ipvals .pchip{ height:38px; padding:0 12px 0 5px; border-radius:19px;}
+.tv-app .ipvals .pchip .pav{ width:28px; height:28px; flex:0 0 28px;}
+.tv-app .ipdiv{ width:1px; height:18px; background:var(--line); flex:0 0 auto; margin:0 3px;}
+.tv-app .ipempty{ font-size:11.5px; color:var(--dim2);}
+
+.tv-app .daybar{ display:flex; align-items:baseline;  margin:18px 0 10px;}
+.tv-app .daybar b{ font-size:14.5px; font-weight:600;}
+.tv-app .daybar em{ font-style:normal; font-size:11px; color:var(--dim2);}
+/* 日期条右侧的地点：单个写名字，多个写「A / B 等 N 地」。
+   一枚淡底胶囊，不抢日期的主次。 */
+.tv-app .daybar .dplace{ font-size:11px; color:var(--dim); margin-left:auto; max-width:46%;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:3px 10px; border-radius:9px;
+  background:var(--tint); border:1px solid var(--line2);}
+.tv-app .daybar .dplace:empty{ display:none;}
+.tv-app .daybar .dplace::before{ content:''; display:inline-block; width:5px; height:5px; border-radius:50%;
+  background:var(--tv-blue); opacity:.55; margin-right:6px; vertical-align:1.5px;}
+.tv-app .gridrow{ display:flex;  padding:8px 12px; margin:0 -12px 12px;}
+
+/* 列表末尾「再看 300 张」：一行居中，旁边补一句已显示多少 */
+.tv-app .gridmore{ display:flex; align-items:center; justify-content:center; 
+  padding:14px 10px 22px; margin-top:4px; border-top:1px solid var(--line2);}
+.tv-app .gridmore .btn2{ height:40px; padding:0 22px; font-size:13px;}
+.tv-app .gridmore .btn2 i{ font-style:normal; margin-left:6px; opacity:.5;}
+.tv-app .gridmore span{ font-size:11px; color:var(--dim2);}
+
+/* 网格：每行由 gridOf() 按 --n 精确切好，行内最多 --n 张。
+   间隙一律用 margin 实现 —— 电视 WebView（< Chrome 84）不认识 flex 的 gap，
+   用 gap 的话卡片会贴死、整行还会短掉 (列数-1)*gap，右侧就跟头条卡对不齐。
+   列宽 = (100% - gap*(n-1))/n，加上 margin 正好铺满整行，左右都贴齐内容边界。 */
+.tv-app .cgrid{ align-items:stretch; margin-bottom:14px; flex-wrap:nowrap;}
+.tv-app .cgrid > .f{ flex:0 0 calc((100% - var(--cardgap) * (var(--n,5) - 1)) / var(--n,5));
+  width:auto; min-width:0; margin-left:0;}
+.tv-app .cgrid > .f:not(:last-child){ margin-right:var(--cardgap);}
+.tv-app .alcard.grid .cover{ height:122px;}
+/* 照片墙格子：小 8 列 / 中 6 列 / 大 4 列。三种大小都严格吃掉整行宽度，
+   任何一列都不会剩下「还能塞一张图」的余量（原来「按年」视图单独用 4 列，
+   右侧就这么空出一条）。gap 固定 14px，分子要扣掉 (列数-1)*14。 */
+.tv-app .pc.grid{ width:auto; min-width:0; height:112px; flex:0 0 calc((100% - var(--cardgap) * 5) / 6);}
+.tv-app .pc.grid.sz-s{ height:82px; flex:0 0 calc((100% - var(--cardgap) * 7) / 8);}
+.tv-app .pc.grid.sz-l{ height:168px; flex:0 0 calc((100% - var(--cardgap) * 3) / 4);}
+/* 「格子：小图 / 中图 / 大图」这行的小标签 */
+.tv-app .vslab{ font-size:11px; color:var(--dim2); letter-spacing:.04em; flex:0 0 auto; margin-right:2px;}
+
+/* ---------------- 记忆 ---------------- */
+
+.tv-app .memc{ text-align:left; min-width:0; display:flex; flex-direction:column; height:100%;}
+.tv-app .memc .mtop{ display:flex;  height:146px; flex:0 0 146px; border-radius:16px; overflow:hidden;
+  background:#eceef2; box-shadow:var(--sh1);}
+.tv-app .memc .mcover{ position:relative; flex:1 1 auto; min-width:0; overflow:hidden; background:#e6e9ef;}
+.tv-app .memc .mcover img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .memc .mstrip{ flex:0 0 calc((100% - 8px) / 3); display:flex; flex-direction:column; }
+.tv-app .memc .msi{ flex:1 1 0; position:relative; overflow:hidden; background:#e6e9ef;}
+.tv-app .memc .msi img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .memc .mbadge{ position:absolute; left:9px; top:9px; font-size:9px; letter-spacing:.1em;
+  padding:3px 8px; border-radius:8px; background:rgba(29,29,31,.6); color:#fff; }
+.tv-app .memc .mbody{ display:block; padding:9px 2px 0; flex:1 1 auto; min-height:0;}
+/* 标题固定两行高：不写死高度的话，一行标题和两行标题的卡底部对不齐，整排看着歪 */
+.tv-app .memc .mbody b{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow:hidden; height:2.6em; font-size:14px; font-weight:650; line-height:1.3;}
+.tv-app .memc .mmeta{ display:flex; flex-wrap:nowrap;  margin-top:5px; font-size:10.5px;
+  color:var(--dim2); white-space:nowrap; overflow:hidden;}
+.tv-app .memc .mmeta i{ font-style:normal; overflow:hidden; text-overflow:ellipsis;}
+.tv-app .memc .mmeta i:last-child{ flex:0 0 auto;}
+.tv-app .memc.is-focus{ transform:none;}
+.tv-app .memc.is-focus .mtop{ box-shadow:0 12px 30px rgba(10,16,28,.14);}
+
+.tv-app .mstory{ position:relative; margin:2px 0 16px; padding:15px 20px 18px; border-radius:16px;
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1);
+  font-size:12.5px; line-height:1.85; color:var(--ink2);}
+.tv-app .mstory.full{ font-size:13px; line-height:1.95; padding:18px 22px;}
+.tv-app .mmrow{ display:flex;  flex-wrap:wrap; margin:0 0 12px;}
+.tv-app .mmtag{ display:inline-flex; align-items:center; height:28px; padding:0 12px; border-radius:14px;
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1); font-size:11.5px; color:var(--ink2);}
+
+.tv-app .pchip{ display:inline-flex; align-items:center;  height:46px; padding:0 14px 0 6px;
+  border-radius:23px; background:#fff; border:1px solid var(--line); box-shadow:var(--sh1); flex:0 0 auto;}
+.tv-app .pchip .pav{ position:relative; width:34px; height:34px; flex:0 0 34px; border-radius:50%;
+  overflow:hidden; background:#eceef2;}
+.tv-app .pchip .pav img{ position:absolute; max-width:none;}
+.tv-app .pchip .pno{ position:absolute; top:0;right:0;bottom:0;left:0; background:linear-gradient(140deg,#dfe4ee,#eef1f6);}
+.tv-app .pchip .pn{ font-size:12.5px; max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.tv-app .pchip .pc2{ font-size:10.5px; color:var(--dim2);}
+.tv-app .pchip.on{ border-color:var(--ink); background:rgba(29,29,31,.06);}
+.tv-app .pchip.is-focus{ background:var(--tv-blue); border-color:var(--tv-blue); color:#fff;
+  box-shadow:0 0 0 3px var(--tv-blue), 0 10px 22px rgba(0,113,227,.22); transform:scale(1.04);}
+.tv-app .pchip.is-focus .pn, .tv-app .pchip.is-focus .pc2, .tv-app .pchip.is-focus .ck{ color:#fff;}
+
+
+/* ---------------- 足迹 ----------------
+   这一版是对照网页版重做的：网格 = 超大数字 + 覆盖卡 + NO.01 头条，
+   时间轴 = 时间手卷（左侧章号竖栏 + 右侧两列封面），统计 = 概览四格 + 柱状图 + 排行。 */
+.tv-app .fplevels{  margin-bottom:10px;}
+/* 网格视图的排序行（影像最多 / 最近记录 / 按名称） */
+/* overflow 必须放开：年份下拉要浮在工具带上方，被 overflow 裁掉就只剩一条缝。
+   这一行一共 7 颗胶囊，1920 宽屏放得下，不需要横向滚动。 */
+.tv-app .fptools{  margin-bottom:14px; overflow:visible; scrollbar-width:none; padding:8px 4px; margin:-8px -4px 0;}
+.tv-app .fptools::-webkit-scrollbar{ display:none;}
+.tv-app .fpgap{ flex:0 0 auto; width:1px; height:18px; margin:0 6px; background:var(--line);}
+.tv-app .fptools{ align-items:center;}
+.tv-app .fptools .fptabs{ display:flex;  align-items:center; flex-wrap:nowrap; overflow:visible;
+  margin:0; padding:0; flex:0 0 auto;}
+/* 年份按钮顶到右边：视图在左、筛选(年份/排序)在右，下拉展开也落在右边，视觉上是一条线 */
+.tv-app .fptools .fpyearwrap{ margin-left:auto; position:relative; display:inline-flex; flex:0 0 auto;}
+/* 年份按钮：一颗胶囊，右边一个下三角，按 OK 展开年份列表 */
+.tv-app .yrbtn{ height:36px; padding:0 13px; font-size:12.5px; display:inline-flex; align-items:center; }
+.tv-app .yrbtn .yrc{ font-style:normal; font-size:9px; opacity:.55; margin-left:1px;}
+.tv-app .yrbtn.on{ background:var(--tv-blue); color:#fff; border-color:var(--tv-blue);}
+
+/* 年份下拉：浮在上层的一小块，不占文档流 —— 下层的照片界面一点都不会被顶走。
+   以前它是个块级元素插在工具带下面，一展开就把下面的内容整体推下去了（用户反馈「占用屏幕空间」）。 */
+.tv-app .yearpop{ position:absolute; top:calc(100% + 5px); right:0; z-index:400;
+  width:140px; padding:5px 5px 6px; border-radius:12px;
+  background:#fff; border:1px solid var(--line); box-shadow:0 16px 34px rgba(12,20,36,.20);}
+.tv-app .yearpop .yphd{ display:flex; align-items:baseline; justify-content:space-between;
+  padding:1px 5px 4px;}
+.tv-app .yearpop .yphd b{ font-size:11px; font-weight:700; color:var(--ink2); letter-spacing:.04em;}
+.tv-app .yearpop .yphd i{ font-style:normal; font-size:9px; color:var(--dim2);}
+.tv-app .yplist{ display:flex; flex-direction:column;  max-height:150px; overflow-y:auto;
+  scrollbar-width:none; padding:1px 2px;}
+.tv-app .yplist::-webkit-scrollbar{ display:none;}
+.tv-app .yritem{ display:flex; align-items:center; justify-content:space-between; width:100%;
+  height:27px; padding:0 9px; border-radius:8px; text-align:left; font-size:12px; color:var(--ink2);
+  background:transparent; border:1px solid transparent; flex:0 0 auto;}
+.tv-app .yritem em{ font-style:normal; font-size:10.5px; color:var(--tv-blue); font-weight:700;}
+.tv-app .yritem.on{ background:rgba(0,113,227,.09); color:var(--tv-blue); font-weight:650;}
+.tv-app .yritem.is-focus{ background:var(--tv-blue); color:#fff; border-color:var(--tv-blue);}
+.tv-app .yritem.is-focus em{ color:#fff;}
+
+/* 网格视图头部：左边超大数字，右边「足迹覆盖」点线卡 */
+.tv-app .fphead{ display:flex; align-items:flex-end; justify-content:space-between;  margin-bottom:16px;}
+.tv-app .fpnum{ display:flex; align-items:baseline; }
+.tv-app .fpnum b{ font-size:54px; font-weight:800; letter-spacing:-.05em; line-height:.9;}
+.tv-app .fpnum em{ font-style:normal; font-size:13px; color:var(--dim); font-weight:500;}
+.tv-app .fpsub2{ margin-top:8px; font-size:11.5px; color:var(--dim2); letter-spacing:.02em;}
+.tv-app .fpcover{ width:350px; flex:0 0 350px; padding:13px 16px 12px; border-radius:14px;
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1);}
+.tv-app .fcc{ display:flex; align-items:baseline; justify-content:space-between;}
+.tv-app .fcc span{ font-size:10.5px; color:var(--dim2);}
+.tv-app .fcc b{ font-size:16px; font-weight:700;}
+.tv-app .fcc b em{ font-style:normal; font-size:10.5px; font-weight:500; color:var(--dim2); margin-left:3px;}
+.tv-app .fcline{ height:6px; margin:8px 0 7px; border-radius:3px; overflow:hidden;
+  background:repeating-linear-gradient(90deg, rgba(0,0,0,.10) 0 3px, transparent 3px 7px);}
+.tv-app .fcline i{ display:block; height:100%; border-radius:3px;
+  background:repeating-linear-gradient(90deg, #2f6bff 0 3px, transparent 3px 7px);}
+.tv-app .fcm{ font-size:10.5px; color:var(--dim2); line-height:1.7;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+.tv-app .fcm b{ color:var(--ink); font-weight:650;}
+
+/* NO.01 头条大卡 */
+.tv-app .fpbig{ display:flex; width:100%; height:212px; border-radius:22px; overflow:hidden;
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1); text-align:left;}
+.tv-app .fpbpic{ position:relative; flex:0 0 60%; overflow:hidden; background:#e6e9ef;}
+.tv-app .fpbpic img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .fpbveil{ position:absolute; top:0;right:0;bottom:0;left:0;
+  background:linear-gradient(90deg, rgba(0,0,0,.32) 0%, rgba(0,0,0,.02) 44%);}
+.tv-app .fpno{ position:absolute; left:18px; top:16px; font-style:normal; font-size:9.5px; letter-spacing:1.6px;
+  font-weight:700; color:#15161a; background:rgba(255,255,255,.94); padding:5px 10px; border-radius:8px;}
+.tv-app .fpbinfo{ position:relative; flex:1 1 auto; min-width:0; padding:26px 30px;
+  display:flex; flex-direction:column; justify-content:center; overflow:hidden;}
+.tv-app .fpkick{ display:flex; align-items:center;  font-size:11px; color:var(--dim); font-weight:600;}
+.tv-app .fpkick i{ width:6px; height:6px; border-radius:50%; background:var(--tv-blue);}
+.tv-app .fpkick em{ font-style:normal; font-size:9px; letter-spacing:1.8px; color:var(--dim2); font-weight:500;}
+.tv-app .fpname{ display:block; margin:9px 0 6px; font-size:34px; font-weight:800; letter-spacing:-.04em; line-height:1.06;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.tv-app .fpmeta{ font-size:11.5px; color:var(--dim);}
+.tv-app .fpgo{ display:inline-flex; align-items:center;  margin-top:20px; height:34px; padding:0 15px;
+  align-self:flex-start; border-radius:17px; background:var(--ink); color:#fff; font-size:12px; font-weight:600;}
+.tv-app .fpgo i{ font-style:normal; font-size:11px;}
+.tv-app .fpgnum{ position:absolute; right:18px; bottom:-22px; font-style:normal; font-size:108px; font-weight:800;
+  letter-spacing:-.06em; color:rgba(0,0,0,.055); line-height:1; pointer-events:none;}
+.tv-app .fpbig.is-focus{ transform:none;
+  box-shadow:0 0 0 3px var(--tv-blue), 0 20px 42px rgba(0,113,227,.18), var(--sh2);}
+
+.tv-app .fpmorehead{ display:flex; align-items:baseline; justify-content:space-between; margin:20px 0 10px;}
+.tv-app .fpmorehead b{ font-size:13px; font-weight:650;}
+.tv-app .fpmorehead span{ font-size:10.5px; color:var(--dim2);}
+
+.tv-app .fpcard{ text-align:left; min-width:0;}
+.tv-app .fpcard .fcover{ display:block; position:relative; width:100%; height:134px; border-radius:14px;
+  overflow:hidden; background:#eceef2; box-shadow:var(--sh1);}
+.tv-app .fpcard .fcover img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .fpcard .fveil{ position:absolute; top:0;right:0;bottom:0;left:0;
+  background:linear-gradient(0deg, rgba(0,0,0,.72) 0%, rgba(0,0,0,.20) 40%, rgba(0,0,0,0) 66%);}
+.tv-app .fpcard .fcap{ position:absolute; left:12px; right:58px; bottom:10px;}
+.tv-app .fpcard .fcap b{ display:block; color:#fff; font-size:13.5px; font-weight:700;
+  text-shadow:0 1px 6px rgba(0,0,0,.55); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.tv-app .fpcard .fnum{ position:absolute; right:9px; bottom:10px; font-size:9.5px; padding:2px 7px;
+  border-radius:7px; background:rgba(255,255,255,.92); color:#1d1d1f; font-weight:600;}
+.tv-app .fpcard .fwhen{ position:absolute; right:9px; top:9px; font-size:9px; letter-spacing:.02em;
+  color:#fff; padding:2px 7px; border-radius:7px; background:rgba(10,12,18,.50);
+   border:1px solid rgba(255,255,255,.14);}
+.tv-app .fpcard.is-focus{ transform:none;}
+.tv-app .fpcard.is-focus .fcover{ box-shadow:0 12px 30px rgba(10,16,28,.14);}
+
+/* 时间轴：时间手卷 */
+.tv-app .tlhead{ margin-bottom:12px;}
+.tv-app .tlhl b{ display:block; font-size:34px; font-weight:800; letter-spacing:-.04em; line-height:1.1;}
+.tv-app .tlhl span{ display:block; margin-top:5px; font-size:11.5px; color:var(--dim2);}
+.tv-app .tlprog{ display:flex; align-items:center;  margin-bottom:16px;
+  font-size:10.5px; color:var(--dim2);}
+.tv-app .tlprog b{ font-size:11px; color:var(--ink2); font-weight:650;}
+.tv-app .tlprog em{ font-style:normal;}
+.tv-app .tlline{ flex:1; height:3px; border-radius:2px; background:rgba(0,0,0,.07); overflow:hidden;}
+.tv-app .tlline i{ display:block; height:100%; background:var(--tv-blue);}
+.tv-app .tlsec{ display:flex;  margin-bottom:22px;}
+.tv-app .tlchap{ flex:0 0 168px; width:168px; padding-top:2px;}
+.tv-app .tlchap em{ display:block; font-style:normal; font-size:9.5px; letter-spacing:1.6px; color:var(--dim2);}
+.tv-app .tlchap b{ display:block; font-size:44px; font-weight:800; letter-spacing:-.05em; line-height:1.02;
+  margin:2px 0 0;}
+.tv-app .tlchap b i{ font-style:normal; font-size:11px; font-weight:600; letter-spacing:.02em;
+  margin-left:3px; color:var(--dim); vertical-align:6px;}
+.tv-app .tlchap span{ display:block; font-size:11px; color:var(--dim); letter-spacing:.06em;}
+.tv-app .tlchap small{ display:block; margin-top:10px; font-size:10px; color:var(--dim2); line-height:1.6;}
+.tv-app .tlcols{ flex:1 1 auto; min-width:0;}
+.tv-app .tlrow{  margin-bottom:14px;}
+.tv-app .tcard{ flex:1 1 0; min-width:0; border-radius:14px;}
+.tv-app .tpic{ position:relative; display:block; width:100%; height:148px; border-radius:14px; overflow:hidden;
+  background:#eceef2; box-shadow:var(--sh1); text-align:left;}
+.tv-app .tpic img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .tpic .tv-ph{ position:absolute; top:0;right:0;bottom:0;left:0;}
+.tv-app .tdate{ position:absolute; left:11px; top:10px; font-style:normal; font-size:10px; font-weight:700;
+  letter-spacing:.06em; padding:3px 8px; border-radius:7px; background:rgba(255,255,255,.94); color:#15161a;}
+.tv-app .tnum{ position:absolute; right:11px; top:10px; font-style:normal; font-size:9.5px;
+  padding:3px 8px; border-radius:7px; background:rgba(18,20,26,.62); color:#fff;
+  }
+.tv-app .tplace{ position:absolute; left:12px; bottom:11px; right:12px; color:#fff; font-size:13px;
+  font-weight:650; text-shadow:0 1px 8px rgba(0,0,0,.7);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.tv-app .tcard.is-focus{ transform:none;}
+.tv-app .tcard.is-focus .tpic{ box-shadow:0 14px 32px rgba(10,16,28,.14);}
+
+/* 统计：两列（柱状图 + 排行） */
+.tv-app .fpcbox{ flex:1 1 0; min-width:0; padding:14px 18px 12px; border-radius:18px; background:#fff;
+  border:1px solid var(--line); box-shadow:var(--sh1); display:flex; flex-direction:column;}
+.tv-app .fpch{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:10px;}
+.tv-app .fpch b{ font-size:14px; font-weight:650;}
+.tv-app .fpch span{ font-size:10px; color:var(--dim2);}
+.tv-app .fpbars{ display:flex; align-items:flex-end;  flex:1 1 auto; min-height:150px; padding-top:10px;
+  background-image:linear-gradient(180deg, rgba(0,0,0,.045) 0 1px, transparent 1px),
+                   linear-gradient(180deg, rgba(0,0,0,.045) 0 1px, transparent 1px),
+                   linear-gradient(180deg, rgba(0,0,0,.045) 0 1px, transparent 1px);
+  background-size:100% 1px, 100% 1px, 100% 1px;
+  background-position:0 25%, 0 50%, 0 75%;
+  background-repeat:no-repeat;}
+/* 柱子本身就是按钮：按 OK 直接筛这一年。按钮默认的边框/内边距必须先清掉，
+   否则每根柱子会被 ul 默认样式撑出一圈灰边。 */
+.tv-app .fpbar{ flex:1 1 0; min-width:0; height:100%; display:flex; flex-direction:column;
+  justify-content:flex-end; align-items:center;  padding:0 0 2px; border:0; background:none;
+  border-radius:10px; color:inherit; font:inherit;
+  transition:background .18s var(--ease);}
+.tv-app .fpbar i{ display:block; width:100%; max-width:30px; max-height:calc(100% - 26px);
+  border-radius:5px 5px 2px 2px; background:linear-gradient(180deg,#9dc2ff,#d6e4ff); min-height:4px;
+  transition:background .18s, box-shadow .18s;}
+.tv-app .fpbar.top i{ background:linear-gradient(180deg,#2f6bff,#74aaff);}
+.tv-app .fpbar em{ font-style:normal; font-size:9px; color:var(--dim2);}
+/* 焦点不再套一个方框：整列淡蓝底 + 柱子变实色 + 年份变蓝加粗，一眼看出选的是哪一年 */
+.tv-app .fpbar.is-focus{ transform:none; box-shadow:none; background:rgba(0,113,227,.075);}
+.tv-app .fpbar.is-focus i{ background:linear-gradient(180deg,#2f6bff,#74aaff);
+  box-shadow:0 0 0 2px rgba(0,113,227,.20), 0 6px 16px rgba(0,113,227,.22);}
+.tv-app .fpbar.is-focus em{ color:var(--tv-blue); font-weight:700;}
+.tv-app .fpcfoot{ margin-top:10px; padding-top:9px; border-top:1px solid var(--line2);
+  font-size:10.5px; color:var(--dim2);}
+.tv-app .fpcfoot b{ color:var(--ink); font-weight:650;}
+.tv-app .fprankrow{ display:flex; gap:0; margin:0;}
+.tv-app .fprankrow > .f{ flex:1 1 auto; min-width:0;}
+
+/* ---------------- 搜索 ----------------
+   搜索框 / 方式 / 例句 / 结果 四段之间必须有明确间距：
+   原来 chips 行的负边距把「语义搜索」顶到输入框下沿，两行字几乎叠在一起。 */
+.tv-app .sboxrow{ margin:8px 0 0;}
+.tv-app .frow.srow{ margin:22px 0 0;}
+.tv-app .frow.srow.quick{ margin-top:12px;}
+.tv-app .sresults{ margin-top:10px;}
+.tv-app .sbox{ display:flex; align-items:center;  height:64px; padding:0 20px; border-radius:18px;
+  text-align:left; background:#fff; border:1px solid var(--line); box-shadow:var(--sh1); width:100%;}
+.tv-app .sbox .sic{ width:19px; height:19px; color:var(--dim2); flex:0 0 19px;}
+.tv-app .sbox .tin{ flex:1; min-width:0; border:0; outline:0; background:transparent; color:var(--ink);
+  font:inherit; font-size:18px; -webkit-text-fill-color:var(--ink);}
+.tv-app .sbox .tin::placeholder{ color:#b0b0b5; -webkit-text-fill-color:#b0b0b5; font-size:15px;}
+.tv-app .sbox .hint{ font-size:10.5px; color:var(--dim2); border:1px solid var(--line);
+  border-radius:7px; padding:3px 7px; background:var(--tint); flex:0 0 auto;}
+.tv-app .sbox.is-focus{ box-shadow:0 0 0 3px var(--tv-blue), var(--sh2);}
+.tv-app .sbox.editing{ box-shadow:0 0 0 3px var(--tv-blue), var(--sh2);}
+.tv-app .aians{ display:flex; flex-direction:column;  margin:6px 0 4px; padding:14px 18px;
+  border-radius:16px; background:linear-gradient(150deg,rgba(0,113,227,.07),rgba(123,92,255,.06));
+  border:1px solid rgba(0,113,227,.16); font-size:12.5px; line-height:1.8; color:var(--ink2);}
+.tv-app .aians b{ font-size:11.5px; letter-spacing:1.2px; color:var(--tv-blue); font-weight:700;}
+
+/* ---------------- 登录表单细节 ---------------- */
+.tv-app .lg-card.onphoto .field{ background:rgba(255,255,255,.94); border-color:rgba(16,20,40,.07);
+  box-shadow:0 1px 3px rgba(16,20,40,.05);}
+.tv-app .lg-card.onphoto .btn.ghost{ background:rgba(255,255,255,.72); border-color:rgba(255,255,255,.85);}
+.tv-app .lg-card.onphoto .remember{ background:rgba(0,113,227,.08); border-color:rgba(0,113,227,.16);}
+
+/* ---------------- 登录 ----------------
+   背景用一张「你的照片」重度虚化，左侧压一层由实到透的柔光（不是一刀切的白纱），
+   卡片是半透明磨砂玻璃、圆角 32、外发光很淡 —— 从照片到表单是渐变的，不是贴上去的。 */
+.tv-app .screen[data-screen="login"]{ overflow:hidden; }
+.tv-app .login{ position:relative; display:flex; align-items:center; height:100%; padding:0 0 0 84px; overflow:hidden;}
+.tv-app .lgbg{ position:absolute; top:-22px;right:-22px;bottom:-22px;left:-22px; background-size:cover; background-position:center;
+  /* 轻虚化：糊到「不再是照片的噪点」，但还看得出是哪儿 —— 上一版 15px 完全认不出来了 */
+  filter:blur(7px) saturate(1.10) brightness(1.02); transform:scale(1.05);}
+.tv-app .lgbg.fallback{ background:
+  radial-gradient(680px 420px at 18% 20%, #6f8cff 0%, transparent 62%),
+  radial-gradient(700px 460px at 88% 84%, #4fd3c0 0%, transparent 64%),
+  linear-gradient(140deg,#3246b4,#48c7a0); filter:blur(0); top:0;right:0;bottom:0;left:0; transform:none;}
+/* 左侧柔光「泉水」：越往右越透，最右侧完全交给照片 —— 卡片和照片之间没有硬边 */
+.tv-app .lgscreen{ position:absolute; top:0;right:0;bottom:0;left:0;
+  background:
+    radial-gradient(104% 100% at 2% 44%,
+      rgba(250,251,253,.90) 0%, rgba(250,251,253,.78) 20%, rgba(250,251,253,.50) 40%,
+      rgba(250,251,253,.20) 58%, rgba(250,251,253,.04) 72%, rgba(250,251,253,0) 82%),
+    linear-gradient(202deg, rgba(0,113,227,.07) 0%, rgba(126,96,255,.06) 52%, rgba(255,255,255,0) 100%),
+    linear-gradient(180deg, rgba(8,10,18,.20) 0%, rgba(8,10,18,.02) 22%, rgba(8,10,18,.02) 70%, rgba(8,10,18,.22) 100%);}
+/* 还没有缓存照片时用的是品牌渐变底，遮罩要更轻，别把颜色也洗掉 */
+.tv-app .lgscreen.soft{ background:
+    radial-gradient(108% 100% at 2% 42%, rgba(250,251,253,.56) 0%, rgba(250,251,253,.28) 44%,
+      rgba(250,251,253,.05) 70%, rgba(250,251,253,0) 84%);}
+/* 右下角一行小字：解释背景照片的来历，也让右侧的大图不那么“空” */
+.tv-app .lgcap{ position:absolute; right:36px; bottom:26px; z-index:3; display:flex; align-items:center; 
+  font-size:10.5px; letter-spacing:.5px; color:rgba(255,255,255,.58);}
+.tv-app .lgcap i{ width:5px; height:5px; border-radius:50%; background:rgba(255,255,255,.5);}
+.tv-app .lg-card{ position:relative; z-index:2; width:520px; display:flex; flex-direction:column; padding:6px 0;}
+/* 有随机照片背景时，表单改成磨砂玻璃卡：照片在卡片外清楚可见，卡内文字依旧高对比 */
+.tv-app .lg-card.onphoto{ background:linear-gradient(158deg, rgba(255,255,255,.94), rgba(255,255,255,.82));
+  border:1px solid rgba(255,255,255,.56); border-radius:26px; padding:24px 26px 20px;
+  box-shadow:0 26px 64px rgba(12,16,30,.20), 0 2px 8px rgba(12,16,30,.05), inset 0 1px 0 rgba(255,255,255,.9);
+   }
+/* 只做透明度过渡：卡片自身还会被 JS 用 transform 缩放到屏幕里，动画不能碰 transform */
+@keyframes lgIn{ from{ opacity:0; } to{ opacity:1; } }
+.tv-app .login .lg-card{ animation:lgIn .5s var(--ease) both;}
+.tv-app .login .lgcap{ animation:lgIn .9s .1s var(--ease) both;}
+.tv-app .brand2{ display:flex; align-items:center;  margin-bottom:14px;}
+.tv-app .brand2 .mark{ width:32px; height:32px; border-radius:10px; flex:0 0 32px;
+  background:conic-gradient(from 210deg,#5ac8fa,#5e5ce6,#bf5af2,#5ac8fa);
+  box-shadow:0 6px 18px rgba(94,92,230,.32);}
+.tv-app .brand2 b{ font-size:16.5px; letter-spacing:.2px;}
+.tv-app .brand2 small{ display:block; font-size:9.5px; color:var(--dim2); letter-spacing:2.4px; margin-top:2px;}
+.tv-app .lg-card h1{ font-size:29px; line-height:1.16; margin:0 0 8px; letter-spacing:-.03em; font-weight:700;}
+.tv-app .lg-card .lead{ font-size:12.5px; line-height:1.62; color:var(--dim); margin:0 0 15px; max-width:440px;}
+.tv-app .fields{ display:flex; flex-direction:column;  margin-bottom:15px;}
+.tv-app .lg-card .frow{ width:100%;}
+.tv-app .field{ display:flex; align-items:center;  height:54px; padding:0 16px; border-radius:14px;
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1); text-align:left; width:100%;}
+.tv-app .field .k{ width:62px; flex:0 0 62px; font-size:12.5px; color:var(--dim2);}
+.tv-app .lg-card .tin{ flex:1 1 auto; min-width:0; border:0; outline:0; background:transparent;
+  color:var(--ink); font:inherit; font-size:16.5px; letter-spacing:.01em; padding:0;
+  -webkit-text-fill-color:var(--ink); opacity:1;}
+.tv-app .lg-card .tin::placeholder{ color:#b8b8bd; font-size:14px; -webkit-text-fill-color:#b8b8bd;}
+.tv-app .field .ed{ font-size:11.5px; color:var(--ink2); border:1px solid var(--line);
+  background:var(--tint); border-radius:8px; padding:4px 9px; flex:0 0 auto;}
+.tv-app .field.is-focus{ transform:none; box-shadow:0 0 0 3px var(--tv-blue), var(--sh2);}
+.tv-app .lg-actions{  align-items:center; margin-bottom:8px;}
+/* 卡小了，里面的按钮 / 已记住那条也要跟着收，不然比例会很明显地不对 */
+.tv-app .lg-card .btn{ height:46px; padding:0 22px; border-radius:23px; font-size:14px;}
+.tv-app .lg-card .btn.tiny{ height:36px; padding:0 14px; font-size:12px; border-radius:18px;}
+.tv-app .lg-card .remember{ height:46px; padding:0 14px; border-radius:14px;}
+.tv-app .lg-card .remember b{ font-size:13px;}
+.tv-app .lg-card .remember small{ font-size:11px;}
+.tv-app .lg-card .fe{ font-size:11.5px; padding:3px 7px;}
+.tv-app .lg-tip{ font-size:11.5px; line-height:1.7;}
+.tv-app .btn{ height:60px; padding:0 34px; border-radius:30px; font-size:17px; font-weight:600; flex:0 0 auto;}
+.tv-app .btn.primary{ background:var(--ink); color:#fff;}
+.tv-app .btn.ghost{ background:#fff; color:var(--ink); border:1px solid var(--line); box-shadow:var(--sh1);}
+.tv-app .btn.tiny{ height:44px; padding:0 18px; font-size:13px; border-radius:22px;}
+.tv-app .btn.is-focus{ box-shadow:0 0 0 3px var(--tv-blue), var(--sh2); transform:scale(1.03);}
+.tv-app .remrow{ align-items:center;  margin-bottom:14px;}
+.tv-app .remember{ display:flex; align-items:center;  height:58px; padding:0 18px; flex:1 1 auto;
+  border-radius:17px; background:rgba(0,113,227,.07); border:1px solid rgba(0,113,227,.18);}
+.tv-app .remember .ric{ width:22px; height:22px; flex:0 0 22px; border-radius:50%;
+  background:var(--tv-blue); box-shadow:0 4px 12px rgba(0,113,227,.32); position:relative;}
+.tv-app .remember .ric::after{ content:""; position:absolute; left:6px; top:5px; width:7px; height:11px;
+  border:2px solid #fff; border-top:0; border-left:0; transform:rotate(42deg); border-radius:1px;}
+.tv-app .remember b{ display:block; font-size:13px; font-weight:600;}
+.tv-app .remember small{ display:block; font-size:11px; color:var(--dim); margin-top:2px;}
+.tv-app .lg-tip{ margin-top:4px; font-size:12.5px; color:var(--dim2); line-height:1.75;}
+.tv-app .lg-tip b{ color:var(--ink2); font-weight:600;}
+.tv-app .found{ display:flex;  align-items:center; margin-top:4px; flex-wrap:wrap;}
+.tv-app .found .fh{ font-size:12px; color:var(--dim2);}
+.tv-app .lg-card .chip{ height:40px; padding:0 16px; border-radius:20px; font-size:13px;}
+.tv-app .dnote{ font-size:12px; color:var(--dim2); margin-top:8px;}
+
+/* ---------------- 弹层 ---------------- */
+.tv-app .modal{ position:absolute; top:0;right:0;bottom:0;left:0; z-index:60; display:none; align-items:center; justify-content:center;
+  background:rgba(28,30,36,.30); }
+.tv-app .modal.open{ display:flex;}
+.tv-app .mbox{ width:648px; padding:26px 30px 22px; border-radius:24px; text-align:center;
+  background:#fff; border:1px solid rgba(255,255,255,.7); box-shadow:var(--sh3);}
+.tv-app .mbox .mt{ font-size:19px; font-weight:700; margin-bottom:6px;}
+.tv-app .mbox .ms{ font-size:12px; color:var(--dim); line-height:1.7; margin-bottom:18px;}
+
+.tv-app .toast{ position:absolute; left:50%; bottom:38px; transform:translateX(-50%) translateY(8px);
+  padding:11px 20px; border-radius:14px; background:rgba(255,255,255,.97); border:1px solid var(--line);
+  box-shadow:var(--sh2); font-size:12.5px; opacity:0; pointer-events:none;
+  transition:.22s var(--ease); z-index:70;}
+.tv-app .toast.show{ opacity:1; transform:translateX(-50%) translateY(0);}
+.tv-app .toast.warn{ background:rgba(29,29,31,.96); color:#fff; border-color:rgba(255,255,255,.14);}
+.tv-app .toast.warn i{ font-style:normal; display:inline-block; width:16px; height:16px; margin-right:9px;
+  border-radius:50%; background:rgba(255,255,255,.92); color:#1d1d1f; font-size:11px; font-weight:700;
+  line-height:16px; text-align:center; vertical-align:-3px;}
+
+.tv-app .exitveil{ position:absolute; top:0;right:0;bottom:0;left:0; z-index:90; display:none; flex-direction:column;
+  align-items:center; justify-content:center;  background:#0b0b0d; color:#f5f5f7;}
+.tv-app .exitveil.on{ display:flex; animation:fadeUp .22s var(--ease);}
+.tv-app .exitveil .em{ width:46px; height:46px; border-radius:15px;
+  background:conic-gradient(from 210deg,#5ac8fa,#5e5ce6,#bf5af2,#5ac8fa);}
+.tv-app .exitveil b{ font-size:17px; font-weight:600;}
+.tv-app .exitveil span{ font-size:11.5px; color:rgba(255,255,255,.46);}
+
+/* ---------------- 查看器 / 播放 ----------------
+   三层结构：顶部信息 / 中间画面 / 底部控制条 + 胶片条，互不遮挡。
+   原来的 `.vw .frow{ position:absolute; top:0;right:0;bottom:0;left:0}` 把每一条 frow 都拉成满屏，
+   播放条因此被顶到左上角、和标题文件名叠在一起 —— 这就是「按钮位置不合理」的根因。 */
+.tv-app .screen[data-screen="viewer"]{ background:#0a0b0e; }
+.tv-app .vw{ position:absolute; top:0;right:0;bottom:0;left:0;
+  background:radial-gradient(120% 92% at 50% 0%, #171920 0%, #0a0b0e 64%);}
+.tv-app .vstagewrap{ position:absolute; top:0;right:0;bottom:0;left:0; display:block;}
+.tv-app .vstage{ position:absolute; top:0;right:0;bottom:0;left:0;}
+.tv-app .vstage img{ width:100%; height:100%; object-fit:contain;}
+.tv-app #tv-vstage{ display:block; width:100%; height:100%; outline:none; z-index:0;}
+/* 查看器画面本身不要焦点环：它是整屏的，通用 .f.is-focus::after 会在画面四边描一圈蓝框。
+   画布现在四周还留了 2% 过扫描安全边，这圈蓝框会明晃晃挂在屏幕边上。 */
+.tv-app #tv-vstage.is-focus{ transform:none; box-shadow:none;}
+.tv-app #tv-vstage.is-focus::after{ content:none; display:none;}
+
+/* 操作栏：竖排在右侧黑边里，五颗半透明玻璃胶囊，和左边信息栏左右对称。
+   黑边够宽就直接摊开（不再收成「⋯ 操作」，用户说多按一下没必要）；
+   黑边不够宽时 fitViewerBars() 会把画面收窄，保证这块永远落在黑边上。
+   遥控器在这里用 ▲▼ 走（data-vlist），◀▶ 仍然是翻照片。 */
+.tv-app .vacts{ position:absolute; right:calc((var(--rbi, 0px) - 92px) / 2); top:50%;
+  transform:translateY(-50%); z-index:6;
+  display:flex; flex-direction:column; align-items:stretch; 
+  transition:right .22s var(--ease);}
+.tv-app .vacts .vact{ width:92px; justify-content:center;  height:38px; padding:0 6px;}
+.tv-app .vacts .vact b{ font-size:11px;}
+.tv-app .vact{ display:inline-flex; align-items:center;  height:40px; padding:0 15px;
+  border-radius:20px; color:rgba(255,255,255,.90); background:rgba(22,24,31,.58);
+  border:1px solid rgba(255,255,255,.16); box-shadow:0 10px 26px rgba(0,0,0,.34);
+   transition:background .18s, color .18s, box-shadow .18s;}
+.tv-app .vact svg{ width:15px; height:15px; flex:0 0 15px; opacity:.94;}
+.tv-app .vact b{ font-size:12px; font-weight:600; letter-spacing:.01em; white-space:nowrap;}
+.tv-app .vact.on{ background:rgba(255,255,255,.94); color:#101116; border-color:#fff;}
+.tv-app .vact.on svg{ opacity:1;}
+.tv-app .vact.is-focus{ background:var(--tv-blue); color:#fff; border-color:rgba(160,205,255,.75);
+  box-shadow:0 0 0 2px var(--tv-blue), 0 0 0 5px rgba(0,113,227,.34), 0 12px 28px rgba(0,0,0,.42);}
+.tv-app .vact.is-focus svg{ opacity:1;}
+
+/* 左下角信息条：页码 / 日期·地点 / 尺寸·体积。压在画面左侧留白上，
+   有背景就给它一层很深的内阴影托底，没背景也不会糊在照片中间。 */
+/* ---- 信息条 ----
+   有黑边（绝大多数照片是 4:3 / 3:4，16:9 屏上左右一定有黑边）：
+     竖着排进左侧黑边，一行一个字段，像杂志页边注 —— 画面一个像素都不挡。
+   没有黑边（照片正好铺满 16:9）：
+     退回底部一条低矮的半透明条，跟原来一样，但更薄。 */
+.tv-app .vinfo{ position:absolute; left:36px; bottom:96px; z-index:5; max-width:78%;
+  display:flex; align-items:center;  padding:9px 16px 9px 14px; border-radius:14px;
+  background:rgba(12,13,18,.60); border:1px solid rgba(255,255,255,.12);
+   box-shadow:0 10px 26px rgba(0,0,0,.30);
+  color:#fff; pointer-events:none; opacity:1; transition:opacity .26s var(--ease);}
+/* 竖排进左侧黑边：去掉底板，只留文字，压到黑边正中。
+   左边多留 6px：电视会裁掉屏幕边缘一圈（过扫描），文字贴着画布 0 坐标就容易被切掉首字。 */
+.tv-app .vw.lbinfo .vinfo{ left:0; top:0; bottom:0; width:var(--lbi); max-width:none;
+  flex-direction:column; align-items:flex-start; justify-content:center; 
+  padding:0 14px 0 22px; border-radius:0; background:transparent; border:0;
+  box-shadow:none; }
+.tv-app .vw.lbinfo .vinfo b{ font-size:26px; letter-spacing:-.02em;}
+.tv-app .vw.lbinfo .vinfo b em{ display:block; margin-top:2px; font-size:12px;}
+.tv-app .vw.lbinfo .vinfo .vline{ width:38px; height:1px; margin:2px 0 4px;}
+.tv-app .vw.lbinfo .vinfo .vtxt{ font-size:11.5px; line-height:1.78; white-space:pre-line;
+  overflow:visible; text-overflow:clip; word-break:break-word; max-width:100%;}
+.tv-app .vw.lbinfo .vinfo .vmeta{ font-size:10.5px; line-height:1.7; white-space:pre-line;
+  color:rgba(255,255,255,.46);}
+.tv-app .vinfo b{ font-size:16px; font-weight:700; letter-spacing:-.01em; white-space:nowrap;}
+.tv-app .vinfo b em{ font-style:normal; font-size:11.5px; font-weight:500; color:rgba(255,255,255,.52);}
+.tv-app .vinfo .vline{ width:1px; height:20px; background:rgba(255,255,255,.20); flex:0 0 auto;}
+.tv-app .vinfo .vtxt{ font-size:12px; color:rgba(255,255,255,.92); white-space:pre-line;
+  overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto;}
+.tv-app .vinfo .vmeta{ font-size:10.5px; color:rgba(255,255,255,.58); white-space:nowrap;}
+
+/* 胶片条 */
+.tv-app .vstrip{ position:absolute; left:0; right:0; bottom:0; height:84px; z-index:4;
+  display:flex;  align-items:center; padding:0 34px 8px;
+  background:linear-gradient(0deg, rgba(6,7,10,.96) 0%, rgba(6,7,10,.62) 56%, transparent 100%);
+  overflow-x:auto; scrollbar-width:none;}
+.tv-app .vstrip::-webkit-scrollbar{ display:none;}
+.tv-app .vstrip button{ width:88px; height:54px; flex:0 0 88px; border-radius:8px; overflow:hidden; opacity:.4;
+  transition:opacity .18s, transform .18s;}
+.tv-app .vstrip button img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .vstrip button.on{ opacity:1; box-shadow:0 0 0 2px rgba(255,255,255,.9);}
+.tv-app .vstrip button.is-focus{ opacity:1; transform:none; box-shadow:0 0 0 2px rgba(255,255,255,.55);}
+.tv-app .vstrip button.is-focus::after{ content:''; position:absolute; top:0;right:0;bottom:0;left:0; border-radius:inherit;
+  box-shadow:inset 0 0 0 3px var(--tv-blue), inset 0 0 0 5px rgba(255,255,255,.9); z-index:4;}
+
+/* 播放中 / 全屏查看：只剩照片（真·全屏），按返回退回来。
+   「全屏查看」= OK 键默认动作，看的时候不该有任何按钮压在上面。 */
+.tv-app.playing .vstrip,
+.tv-app.playing .vacts,
+.tv-app.playing .vinfo,
+.tv-app .vw.clean .vstrip,
+.tv-app .vw.clean .vacts,
+.tv-app .vw.clean .vinfo{ opacity:0; pointer-events:none; transition:opacity .3s var(--ease);}
+.tv-app .vw.clean .vstagewrap{ top:0;right:0;bottom:0;left:0;}
+/* 全屏时画面四周留一点点黑，避免贴边裁切出「爆框」的观感 */
+.tv-app .vw.clean .vstage img{ transform:scale(1.001);}
+
+/* 占位图铺满容器 */
+.tv-app .hero .tv-ph, .tv-app .alcard .cover .tv-ph,
+.tv-app .tilecard .tcover .tv-ph, .tv-app .pc .tv-ph, .tv-app .vstrip .tv-ph,
+.tv-app .fpcard .fcover .tv-ph,
+.tv-app .memc .mcover .tv-ph, .tv-app .memc .msi .tv-ph{ position:absolute; top:0;right:0;bottom:0;left:0; }
+
+
+/* =====================================================================
+   alpha2.4 统一修整：卡片尺寸 / 焦点样式
+   ===================================================================== */
+
+/* ---- 1. 卡片宽度 ----
+   分类卡、人物卡、相册卡都只写了 height，没有 width。它们作为 flex 子项时，
+   内容全是 position:absolute 的图层 —— 没有内容宽度，就被压成 0 宽。
+   表现就是「智能分类」「具体人物」里只剩一张尾卡，其它卡全部叠在左边看不见。
+   这里给它们和照片格子一样的 flex 基准宽度。 */
+.tv-app .tilecard{ width:186px; flex:0 0 186px;}
+.tv-app .tilecard.grid{ width:auto; min-width:0; flex:0 0 calc((100% - var(--cardgap) * 5) / 6);}
+.tv-app .catcard{ width:186px; flex:0 0 186px;}
+.tv-app .catcard.grid{ width:auto; min-width:0; flex:0 0 calc((100% - var(--cardgap) * 5) / 6);}
+.tv-app .alcard.grid{ width:auto; min-width:0; flex:0 0 calc((100% - var(--cardgap) * 4) / 5);}
+.tv-app .fpcard{ flex:0 0 calc((100% - var(--cardgap) * 4) / 5);}
+
+/* ---- 2. 焦点 ----
+   旧写法是「放大 1.04 + box-shadow:0 0 0 3px 蓝」。两个问题：
+     · 放大后卡片超出父容器，被 overflow 裁掉，上下变成直线；
+     · box-shadow 的外环永远跟着元素自己的 border-box 走，而很多卡片的圆角
+       画在子元素上（.alcard / .fpcard / .tcard），于是「卡片是圆角、框是直角」。
+   现在改成 Apple TV 的思路：不放大，只抬起 + 柔和投影；环线用 ::after 贴内沿，
+   border-radius:inherit 保证弧度永远和卡片一模一样。 */
+.tv-app .f{ transition:transform .22s var(--ease), box-shadow .22s var(--ease),
+  background .18s, color .18s, filter .22s var(--ease);}
+.tv-app .f.is-focus{ transform:none; z-index:9;
+  box-shadow:0 10px 22px rgba(10,16,28,.15), 0 2px 6px rgba(10,16,28,.06);}
+.tv-app .f.is-focus::after{ content:''; position:absolute; top:0;right:0;bottom:0;left:0; border-radius:inherit;
+  z-index:30; pointer-events:none; box-shadow:inset 0 0 0 3px var(--tv-blue);}
+
+/* 蓝底按钮上的蓝环看不见，改用一圈很浅的白内描边，让边缘更利落 */
+.tv-app :is(.chip,.tab,.btn2,.ipg,.ipbtn,.pchip,.dockbtn,.vact,.roll,.rollmore,.fpbar).is-focus::after{
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.30);}
+
+/* 旧规则逐个收口：不再放大、不再套方框 */
+.tv-app .chip.is-focus,
+.tv-app .pchip.is-focus,
+.tv-app .tab.is-focus,
+.tv-app .btn2.is-focus{ transform:none;}
+.tv-app .chip.is-focus{ box-shadow:0 8px 20px rgba(0,113,227,.26);}
+.tv-app .tab.is-focus{ box-shadow:0 10px 22px rgba(0,113,227,.24);}
+.tv-app .btn2.is-focus{ box-shadow:0 10px 24px rgba(0,113,227,.24);}
+.tv-app .pchip.is-focus{ box-shadow:0 10px 22px rgba(0,113,227,.26);}
+
+/* 圆角画在子元素上的卡片：环画到那个子元素上 */
+.tv-app .alcard.is-focus{ box-shadow:none;}
+.tv-app .alcard.is-focus .cover{ position:relative; box-shadow:0 14px 30px rgba(10,16,28,.16);}
+.tv-app .alcard.is-focus .cover::after{ content:''; position:absolute; top:0;right:0;bottom:0;left:0; border-radius:inherit;
+  box-shadow:inset 0 0 0 3px var(--tv-blue); z-index:5;}
+.tv-app .fpcard.is-focus{ box-shadow:none;}
+.tv-app .fpcard.is-focus .fcover{ box-shadow:0 14px 30px rgba(10,16,28,.16);}
+.tv-app .fpcard.is-focus .fcover::after{ content:''; position:absolute; top:0;right:0;bottom:0;left:0; border-radius:inherit;
+  box-shadow:inset 0 0 0 3px var(--tv-blue); z-index:5;}
+.tv-app .tcard.is-focus{ box-shadow:none;}
+.tv-app .tcard.is-focus .tpic{ box-shadow:0 14px 30px rgba(10,16,28,.16);}
+.tv-app .tcard.is-focus .tpic::after{ content:''; position:absolute; top:0;right:0;bottom:0;left:0; border-radius:inherit;
+  box-shadow:inset 0 0 0 3px var(--tv-blue); z-index:5;}
+.tv-app .memc.is-focus{ box-shadow:none;}
+.tv-app .memc.is-focus .mtop{ box-shadow:0 14px 30px rgba(10,16,28,.16);}
+.tv-app .memc.is-focus .mtop::after{ content:''; position:absolute; top:0;right:0;bottom:0;left:0; border-radius:inherit;
+  box-shadow:inset 0 0 0 3px var(--tv-blue); z-index:6;}
+.tv-app .memc .mtop{ position:relative;}
+/* 这几款的圆角在子元素上，自己的 border-box 是方的 ——
+   通用 `.f.is-focus::after` 会在外层再画一个方框（用户看到的就是「卡片圆角、选中框直角」）。
+   直接关掉外框，只保留上面那条贴内沿的圆角环。 */
+.tv-app :is(.alcard,.fpcard,.tcard,.memc).is-focus::after{ content:none; display:none; box-shadow:none;}
+
+/* 照片格子 / 头条 / hero / 四宫格 / 分类人物卡：环直接贴在自己身上 */
+.tv-app .pc.is-focus::after,
+.tv-app .pmore.is-focus::after,
+.tv-app .tilecard.is-focus::after,
+.tv-app .catcard.is-focus::after,
+.tv-app .fpbig.is-focus::after,
+.tv-app .quad.is-focus::after,
+.tv-app .hero.is-focus::after{ box-shadow:inset 0 0 0 3px var(--tv-blue);}
+.tv-app .pc.is-focus{ box-shadow:0 14px 30px rgba(10,16,28,.16);}
+.tv-app .fpbig.is-focus,
+.tv-app .hero.is-focus,
+.tv-app .quad.is-focus{ box-shadow:0 18px 38px rgba(10,16,28,.18);}
+
+
+/* ============================ 实况照片 / 视频 ============================ */
+
+/* 缩略图右上角的类型角标：实况 / 视频时长。
+   照片墙、时间轴、足迹卡都用得到，做成通用的小胶囊。 */
+.tv-app :is(.pc,.tpic,.fpcard .fcover,.fpbpic) .flive,
+.tv-app :is(.pc,.tpic,.fpcard .fcover,.fpbpic) .fvid{ position:absolute; right:7px; top:7px; z-index:3;
+  display:inline-flex; align-items:center;  height:18px; padding:0 7px; border-radius:6px;
+  font-style:normal; font-size:9px; font-weight:600; letter-spacing:.02em; color:#fff;
+  background:rgba(12,14,20,.56); border:1px solid rgba(255,255,255,.18);
+  }
+.tv-app .flive i{ width:5px; height:5px; border-radius:50%; background:#ffd60a;
+  box-shadow:0 0 0 2px rgba(255,214,10,.28);}
+.tv-app .fpcard .fwhen + .flive{ top:auto; bottom:9px; right:9px;}
+
+/* 播放器里的实况 / 视频画面 */
+.tv-app .vmedia{ position:relative; display:block; width:100%; height:100%; background:transparent;}
+.tv-app .vmedia .vposter{ position:absolute; top:0;right:0;bottom:0;left:0; width:100%; height:100%; object-fit:contain;
+  transition:opacity .28s var(--ease);}
+.tv-app .vmedia .vclip{ position:absolute; top:0;right:0;bottom:0;left:0; width:100%; height:100%; object-fit:contain;
+  background:#000; opacity:0; transition:opacity .28s var(--ease);}
+.tv-app .vmedia.live_photo .vclip,
+.tv-app .vmedia.playing .vclip{ opacity:1;}
+.tv-app .vmedia.playing .vposter,
+.tv-app .vmedia.playing .vplaymark{ opacity:0;}
+.tv-app .vmedia .vkind{ position:absolute; left:20px; top:18px; z-index:3;
+  display:inline-flex; align-items:center;  height:24px; padding:0 10px; border-radius:8px;
+  font-style:normal; font-size:9.5px; letter-spacing:.08em; color:rgba(255,255,255,.92);
+  background:rgba(12,14,20,.52); border:1px solid rgba(255,255,255,.18); }
+.tv-app .vmedia .vkind i{ width:5px; height:5px; border-radius:50%; background:#ffd60a;}
+.tv-app .vmedia .vplaymark{ position:absolute; left:50%; top:50%; width:66px; height:66px;
+  margin:-33px 0 0 -33px; border-radius:50%; display:grid; place-items:center;
+  background:rgba(12,14,20,.52); border:1px solid rgba(255,255,255,.28);
+   transition:opacity .24s var(--ease);}
+.tv-app .vmedia .vplaymark svg{ width:26px; height:26px; margin-left:4px; color:#fff;}
+
+
+/* ---- 筛选面板：取值区按行摆 ----
+   每行是一个独立 .frow，所以 ▲▼ 能在行与行之间走，◀▶ 在一行内走。
+   列宽固定均分，长短标签不会把下一行挤歪。 */
+.tv-app .ipvals{ display:block; padding:4px 2px 2px; margin:0; max-height:none; overflow:visible;
+  flex-wrap:nowrap;}
+.tv-app .ipvalrow{ display:grid; grid-template-columns:repeat(var(--n,8), minmax(0,1fr));
+  gap:7px; margin:0 0 7px; padding:0;}
+.tv-app .ipvalrow:last-child{ margin-bottom:0;}
+.tv-app .ipvalrow > .chip,
+.tv-app .ipvalrow > .pchip{ width:100%; min-width:0; justify-content:center; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap;}
+.tv-app .ipvalrow > .pchip{ justify-content:flex-start;}
+.tv-app .ipvalrow .chip .ck{ position:absolute; right:9px; top:50%; transform:translateY(-50%);}
+.tv-app .ipvalrow .chip{ position:relative; padding-right:26px; padding-left:14px;}
+
+
+/* =====================================================================
+   统计页（alpha2.4）：概览压缩 + 趋势 / 排行 / 日历 / 人物 / 多日记录
+   全部改成整幅横排，▲▼ 一块一块往下走，不再有「左右两栏怎么按都不对」。
+   ===================================================================== */
+.tv-app .fptrendbox,
+.tv-app .fprankbox,
+.tv-app .fpcalbox,
+.tv-app .fppplbox{ margin-bottom:14px;}
+
+/* ---- 概览：一行四格 ---- */
+.tv-app .ov3{ padding:12px 20px 11px; border-radius:18px; background:#fff; border:1px solid var(--line);
+  box-shadow:var(--sh1); margin-bottom:14px;}
+.tv-app .ov3top{ display:flex; align-items:baseline;  margin-bottom:8px;}
+.tv-app .ov3top em{ font-style:normal; font-size:8.5px; letter-spacing:2.4px; color:var(--dim2);}
+.tv-app .ov3top b{ font-size:15px; font-weight:700;}
+.tv-app .ov3top > span{ margin-left:auto; font-size:10.5px; color:var(--dim2);
+  padding:3px 9px; border-radius:8px; background:var(--tint);}
+.tv-app .ov3row{ display:flex; gap:0;}
+.tv-app .ov3c{ flex:1 1 0; min-width:0; display:flex; align-items:baseline; 
+  padding:0 18px; border-right:1px solid var(--line2);}
+.tv-app .ov3c:first-child{ padding-left:0;}
+.tv-app .ov3c:last-child{ border-right:0;}
+.tv-app .ov3c em{ font-style:normal; font-size:8.5px; color:var(--dim2); letter-spacing:1px;}
+.tv-app .ov3c b{ font-size:23px; font-weight:800; letter-spacing:-.035em; line-height:1.1; white-space:nowrap;}
+.tv-app .ov3c b i{ font-style:normal; font-size:10.5px; font-weight:600; color:var(--dim2);
+  margin-left:3px; letter-spacing:0;}
+.tv-app .ov3c span{ font-size:10.5px; color:var(--dim); white-space:nowrap;}
+.tv-app .ov3cover{ display:flex; align-items:center;  margin-top:9px; padding-top:9px;
+  border-top:1px solid var(--line2); font-size:10.5px; color:var(--dim2);}
+.tv-app .ov3cover > b{ font-size:11px; font-weight:700; color:var(--ink); white-space:nowrap;}
+.tv-app .ov3cover .bar{ flex:1; height:6px; border-radius:3px; background:rgba(0,0,0,.06); overflow:hidden;}
+.tv-app .ov3cover .bar i{ display:block; height:100%; border-radius:3px;
+  background:linear-gradient(90deg,#2f6bff,#64d2ff);}
+.tv-app .ov3cover em{ font-style:normal; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; max-width:60%;}
+
+/* ---- 趋势 ---- */
+.tv-app .fpmode{ align-items:center;  margin:0 0 10px;}
+.tv-app .fpvgap{ flex:0 0 auto; width:1px; height:16px; background:var(--line); margin:0 6px;}
+.tv-app .fptrendbox .fpbars{ height:186px; min-height:186px; padding-top:8px;}
+.tv-app .fptrendbox .fpbar{ height:100%;}
+.tv-app .fpbar b{ display:block; font-size:9.5px; font-weight:700; color:var(--ink);
+  font-variant-numeric:tabular-nums; white-space:nowrap;}
+.tv-app .fpbar.is-focus b{ color:var(--tv-blue);}
+.tv-app .fpbar em{ font-size:9.5px;}
+.tv-app .fpbar i{ max-height:calc(100% - 46px);}
+
+/* ---- 排行：NO.01 大卡 + 02–05 行 ---- */
+.tv-app .fprankfeat{ margin:0 0 10px;}
+.tv-app .fpfeat{ display:flex; width:100%; min-height:150px; border-radius:16px; overflow:hidden;
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1); text-align:left;}
+.tv-app .fpfcov{ position:relative; flex:0 0 268px; overflow:hidden; background:#e6e9ef;}
+.tv-app .fpfcov img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .fpfcov .fpno2{ position:absolute; left:14px; top:12px; font-style:normal; font-size:9px;
+  letter-spacing:1.2px; font-weight:700; color:#15161a; background:rgba(255,255,255,.94);
+  padding:4px 9px; border-radius:7px;}
+.tv-app .fpfcov .fpcnt{ position:absolute; right:12px; bottom:11px; font-style:normal; font-size:10px;
+  font-weight:700; color:#fff; background:rgba(12,14,20,.52); border:1px solid rgba(255,255,255,.18);
+  padding:4px 9px; border-radius:7px; }
+.tv-app .fpfbody{ flex:1 1 auto; min-width:0; padding:18px 26px; display:flex; flex-direction:column;
+  justify-content:center; }
+.tv-app .fpfk{ font-style:normal; font-size:8.5px; letter-spacing:2px; color:var(--dim2);}
+/* 地名可能很长（「安徽省 · 安庆市 · 桐城市」），这里不再用 nowrap + 省略号硬切 ——
+   卡住了就换行，宁可两行也不要把「省」字切掉半个。 */
+.tv-app .fpfbody b{ font-size:27px; font-weight:800; letter-spacing:-.035em; line-height:1.16;
+  white-space:normal; overflow:visible; text-overflow:clip; word-break:break-word;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; padding-bottom:1px;}
+.tv-app .fpfm{ font-size:11.5px; color:var(--dim);}
+.tv-app .fpfgo{ display:inline-flex; align-self:flex-start; align-items:center; height:28px;
+  padding:0 13px; margin-top:6px; border-radius:14px; background:var(--ink); color:#fff;
+  font-size:11px; font-weight:600;}
+/* 头条卡右侧：首末日期 + 记录天数，把整幅宽度用起来 */
+.tv-app .fpfside{ display:flex; flex-direction:column; align-items:flex-end; justify-content:center;
+   margin-left:auto; padding-right:26px; text-align:right;}
+.tv-app .fpfrange{ font-style:normal; font-size:11px; color:var(--dim2); letter-spacing:.02em;
+  font-variant-numeric:tabular-nums;}
+.tv-app .fpfdays{ font-size:10.5px; color:var(--dim2);}
+.tv-app .fpfdays b{ font-size:22px; font-weight:800; letter-spacing:-.03em; color:var(--ink);
+  margin-right:4px; font-variant-numeric:tabular-nums;}
+.tv-app .fpfeat.is-focus .fpfgo{ background:var(--tv-blue);}
+
+.tv-app .fprankrow{ margin:0 0 6px;}
+.tv-app .fpr2{ display:flex; align-items:center;  width:100%; height:54px; padding:0 14px 0 6px;
+  border-radius:12px; text-align:left;}
+.tv-app .fpr2 .rn{ font-style:normal; font-size:10px; font-weight:700; color:var(--dim2);
+  width:22px; flex:0 0 22px; text-align:center; font-variant-numeric:tabular-nums;}
+.tv-app .fpr2 .rc{ width:52px; height:38px; flex:0 0 52px; border-radius:9px; overflow:hidden;
+  background:#eceef2;}
+.tv-app .fpr2 .rc img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .fpr2 .rb{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; }
+.tv-app .fpr2 .rt{ display:flex; align-items:baseline; }
+.tv-app .fpr2 .rt b{ font-size:12.5px; font-weight:650; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap;}
+.tv-app .fpr2 .rt em{ font-style:normal; font-size:10.5px; color:var(--dim2); margin-left:auto;
+  font-variant-numeric:tabular-nums;}
+.tv-app .fpr2 .rline{ height:4px; border-radius:2px; background:rgba(0,0,0,.05); overflow:hidden;}
+.tv-app .fpr2 .rline i{ display:block; height:100%; border-radius:2px;
+  background:linear-gradient(90deg,#2f6bff,#7fb2ff);}
+.tv-app .fpr2.is-focus{ background:var(--tv-blue);}
+.tv-app .fpr2.is-focus .rn{ color:rgba(255,255,255,.72);}
+.tv-app .fpr2.is-focus .rt b, .tv-app .fpr2.is-focus .rt em{ color:#fff;}
+.tv-app .fpr2.is-focus .rline{ background:rgba(255,255,255,.28);}
+.tv-app .fpr2.is-focus .rline i{ background:#fff;}
+.tv-app .fpfmore{ margin-top:8px; font-size:10.5px; color:var(--dim2);}
+
+/* ---- 拍摄日历 ---- */
+.tv-app .fpcalyears,
+.tv-app .fpcalmons{ align-items:center;  margin:0 0 8px;}
+.tv-app .fpcalyears{ flex:0 0 auto;}
+/* 年份 / 月份步进器：一颗胶囊，中间是当前值，两边 ◀▶。
+   年份一多（十几二十年）再「一行铺开」必然溢出屏幕；步进器只占一颗的位置，
+   遥控器左右直接换年换月，OK 展开全部列表，永不溢出。 */
+.tv-app .calstepwrap{ position:relative; flex:1 1 auto; min-width:0;}
+.tv-app .calstep{ display:inline-flex; align-items:center; justify-content:space-between;
+  min-width:280px; max-width:100%; height:38px; padding:0 14px; 
+  border-radius:12px; background:#fff; border:1px solid var(--line); box-shadow:var(--sh1);}
+.tv-app .calstep .csa{ font-style:normal; font-size:11px; color:var(--tv-blue); flex:0 0 auto;}
+.tv-app .calstep b{ display:inline-flex; align-items:baseline;  font-size:15px;
+  font-weight:700; color:var(--ink); letter-spacing:.01em; white-space:nowrap;}
+.tv-app .calstep b em{ font-style:normal; font-size:10px; font-weight:600; color:var(--tv-blue);
+  background:rgba(0,113,227,.08); padding:2px 7px; border-radius:7px;}
+.tv-app .calstep small{ font-size:9px; color:var(--dim2); white-space:nowrap;}
+.tv-app .calstep.is-focus{ background:var(--tv-blue); border-color:var(--tv-blue);}
+.tv-app .calstep.is-focus b,.tv-app .calstep.is-focus b em,.tv-app .calstep.is-focus small,
+.tv-app .calstep.is-focus .csa{ color:#fff;}
+.tv-app .calstep.is-focus b em{ background:rgba(255,255,255,.20);}
+/* 全部年份 / 月份浮层：贴着步进器展开，多列网格，绝不下推日历 */
+.tv-app .calpick{ position:absolute; top:calc(100% + 6px); left:0; z-index:410;
+  width:max-content; max-width:520px; padding:9px 10px 10px; border-radius:14px;
+  background:#fff; border:1px solid var(--line); box-shadow:0 18px 40px rgba(12,20,36,.20);}
+.tv-app .calpick .cpphead{ display:flex; align-items:baseline; justify-content:space-between;
+   padding:1px 4px 7px;}
+.tv-app .calpick .cpphead b{ font-size:11.5px; color:var(--ink2);}
+.tv-app .calpick .cpphead i{ font-style:normal; font-size:9px; color:var(--dim2);}
+.tv-app .calpick .cprow{ display:flex;  margin-bottom:5px;}
+.tv-app .calpick .cprow:last-child{ margin-bottom:0;}
+.tv-app .calpick .cpitem{ min-width:74px; height:30px; justify-content:center; font-size:11.5px;}
+.tv-app .calwrap{ position:relative; overflow:hidden; margin-top:10px; border-radius:14px;
+  background:var(--tint); padding:10px 12px 12px;}
+/* 当月照片虚化背景：只在底层铺一层，日期/数量照旧画在上面的格子里；
+   再盖一层半透明白纱，保证深色数字和蓝色张数胶囊始终看得清。 */
+.tv-app .calwrap::before{ content:''; position:absolute; top:0;right:0;bottom:0;left:0; z-index:0; pointer-events:none;
+  opacity:0; transition:opacity .5s ease;}
+.tv-app .calwrap.hasbg::before{ opacity:1; background-image:var(--calbg); background-size:cover;
+  background-position:center; filter:blur(22px) saturate(1.2); transform:scale(1.12);}
+.tv-app .calwrap::after{ content:''; position:absolute; top:0;right:0;bottom:0;left:0; z-index:0; pointer-events:none;
+  opacity:0; background:linear-gradient(180deg,rgba(245,247,252,.70),rgba(245,247,252,.78));}
+.tv-app .calwrap.hasbg::after{ opacity:1;}
+.tv-app .calwrap > *{ position:relative; z-index:1;}
+.tv-app .calweek{ display:flex;  padding:0 2px 6px;}
+.tv-app .calweek em{ flex:1 1 0; text-align:center; font-style:normal; font-size:9.5px; color:var(--dim2);}
+.tv-app .calrow{  margin:0 0 6px;}
+.tv-app .calrow:last-child{ margin-bottom:0;}
+/* 格子里有两个数字，必须一眼分出谁是谁：
+   左边是「日期」（大、深色、靠左），右边是「当天张数」（小胶囊、灰底、带「张」字）。
+   上一版两个数字一样大、并排居中，成了「5 1」，用户根本读不懂。 */
+.tv-app .calcell{ flex:1 1 0; min-width:0; height:40px; border-radius:9px; display:flex;
+  align-items:center; justify-content:space-between;  padding:0 8px 0 11px;
+  background:rgba(255,255,255,.72); border:1px solid transparent;}
+.tv-app .calcell b{ font-size:14.5px; font-weight:700; color:var(--dim2); letter-spacing:-.02em;
+  font-variant-numeric:tabular-nums; line-height:1;}
+.tv-app .calcell em{ font-style:normal; font-size:9px; font-weight:600; line-height:1;
+  padding:3px 5px; border-radius:6px; white-space:nowrap; background:rgba(0,0,0,.05); color:var(--dim);}
+.tv-app .calcell.none{ background:transparent; }
+.tv-app .calcell.none b{ color:rgba(0,0,0,.20); font-weight:500;}
+.tv-app .calcell.pad{ background:transparent;}
+.tv-app .calcell.has{ background:#fff; border-color:var(--line); box-shadow:var(--sh1);}
+.tv-app .calcell.has b{ color:var(--ink);}
+.tv-app .calcell.has em{ color:var(--tv-blue); background:rgba(0,113,227,.10);}
+/* 图例：说明「日期 / 张数」两个数字各是什么 */
+.tv-app .callegend{ display:flex; align-items:center; justify-content:flex-end; 
+  margin:10px 2px 0; font-size:9.5px; color:var(--dim2);}
+.tv-app .callegend span{ display:inline-flex; align-items:center; }
+.tv-app .callegend b{ font-size:13px; font-weight:700; color:var(--ink);}
+.tv-app .callegend em{ font-style:normal; font-size:9px; font-weight:600; padding:3px 5px;
+  border-radius:6px; background:rgba(0,113,227,.10); color:var(--tv-blue);}
+.tv-app .calcell.has.lv1{ background:rgba(0,113,227,.10); border-color:rgba(0,113,227,.18);}
+.tv-app .calcell.has.lv2{ background:rgba(0,113,227,.26); border-color:rgba(0,113,227,.30);}
+.tv-app .calcell.has.lv2 b, .tv-app .calcell.has.lv2 em{ color:#0a2a55;}
+.tv-app .calcell.has.lv3{ background:rgba(0,113,227,.62); border-color:rgba(0,113,227,.62);}
+.tv-app .calcell.has.lv3 b, .tv-app .calcell.has.lv3 em{ color:#fff;}
+.tv-app .calcell.has.lv2 em, .tv-app .calcell.has.lv3 em{ background:rgba(255,255,255,.55);}
+.tv-app .calcell.has.lv3 em{ background:rgba(255,255,255,.24);}
+.tv-app .calcell.is-focus{ background:var(--tv-blue);}
+.tv-app .calcell.is-focus b, .tv-app .calcell.is-focus em{ color:#fff;}
+.tv-app .calcell.is-focus::after{ box-shadow:inset 0 0 0 2px #fff, inset 0 0 0 5px var(--tv-blue);}
+
+/* ---- 人物足迹 ---- */
+.tv-app .pphead{ display:flex; align-items:center;  margin:14px 0 8px;}
+.tv-app .pphead:first-of-type{ margin-top:4px;}
+.tv-app .pphead .pn{ font-style:normal; font-size:10px; font-weight:700; color:var(--dim2);
+  font-variant-numeric:tabular-nums;}
+.tv-app .pphead .pav{ width:38px; height:38px; flex:0 0 38px; border-radius:50%; overflow:hidden;
+  background:#eceef2; display:block;}
+.tv-app .pphead .pav img{ width:100%; height:100%; object-fit:cover;}
+.tv-app .pphead b{ font-size:14px; font-weight:700;}
+.tv-app .pphead .pm{ font-size:10.5px; color:var(--dim2);}
+.tv-app .ppplaces{  margin-bottom:4px;}
+.tv-app .ppplace{ flex:0 0 calc((100% - 24px) / 3); min-width:0; padding:12px 14px 13px; border-radius:13px;
+  background:#fff; border:1px solid var(--line); box-shadow:var(--sh1); text-align:left;
+  display:flex; flex-direction:column; }
+.tv-app .ppplace .ppt{ display:flex; align-items:baseline; }
+.tv-app .ppplace .ppt b{ font-size:13.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap;}
+.tv-app .ppplace .ppt em{ font-style:normal; font-size:10.5px; color:var(--dim2); margin-left:auto;
+  white-space:nowrap; font-variant-numeric:tabular-nums;}
+.tv-app .ppplace .pps{ font-size:10px; color:var(--dim2); overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap;}
+.tv-app .ppplace .ppb{ height:3px; border-radius:2px; background:rgba(0,0,0,.05); overflow:hidden;}
+.tv-app .ppplace .ppb i{ display:block; height:100%; border-radius:2px; background:#2f6bff;}
+.tv-app .ppplace .ppd{ display:flex; justify-content:space-between;  font-size:9.5px;
+  color:var(--dim2);}
+.tv-app .ppplace .ppd em{ font-style:normal;}
+.tv-app .ppplace.is-focus{ background:var(--tv-blue); border-color:var(--tv-blue);}
+.tv-app .ppplace.is-focus b,
+.tv-app .ppplace.is-focus .ppt em,
+.tv-app .ppplace.is-focus .pps,
+.tv-app .ppplace.is-focus .ppd em,
+.tv-app .ppplace.is-focus .ppd span{ color:#fff;}
+.tv-app .ppplace.is-focus .ppb{ background:rgba(255,255,255,.28);}
+.tv-app .ppplace.is-focus .ppb i{ background:#fff;}
+.tv-app .ppempty{ font-size:11px; color:var(--dim2); padding:2px 0 6px;}
+
+/* ---- 多日记录 / 最近记录：同一栏左右两块，等高对称 ----
+   每块 3 列 × 2 行封面卡（和网格视图同款），默认 6 个，下面是「查看全部」。
+   行与行之间用 data-hrow 配成「视觉带」：◀▶ 在同一行跨过中线，
+   ▲▼ 沿着你所在的那一列往下走 —— 想看的在哪边，焦点就留在哪边。 */
+.tv-app .fpduo{ position:relative; margin-bottom:14px; padding:14px 20px 12px;}
+.tv-app .fpduo::before{ content:''; position:absolute; left:50%; top:46px; bottom:50px; width:1px;
+  background:linear-gradient(180deg, transparent, var(--line) 10%, var(--line) 90%, transparent);}
+.tv-app .fpduogrid{ display:grid; grid-template-columns:1fr 1fr; column-gap:38px; row-gap:10px;}
+.tv-app .fpduorow{ display:contents;}
+.tv-app .fpduohd{ display:flex; align-items:baseline; justify-content:space-between; }
+.tv-app .fpduohd b{ font-size:14px; font-weight:700; letter-spacing:-.012em;}
+.tv-app .fpduohd span{ font-size:10px; color:var(--dim2); white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis;}
+.tv-app .fpduocells{ display:flex;  min-width:0;}
+.tv-app .fpduocells .fpcard{ flex:1 1 0; min-width:0;}
+.tv-app .fpduocells .fpcard .fcover{ height:104px;}
+.tv-app .fpduocells .fpcard .fcap b{ font-size:12px;}
+/* 这一版的卡窄（176px），右下角「15210 张」比「安庆市」还长，
+   fcap 的右边界要让到 60px，两个角标才不会压在一起 */
+.tv-app .fpduocells .fpcard .fcap{ right:60px;}
+.tv-app .fpduocells .fpcard .fnum{ font-size:8.5px; padding:1px 5px; border-radius:6px;}
+.tv-app .fpduocells .fpcard .fwhen{ font-size:8.5px; padding:1px 6px;}
+.tv-app .fpball{ display:flex; align-items:center; justify-content:space-between; width:100%;
+  height:34px; padding:0 13px; border-radius:10px; background:rgba(0,0,0,.032);
+  border:1px solid var(--line2); font-size:11px; font-weight:600; color:var(--ink2);}
+.tv-app .fpball i{ font-style:normal; font-size:14px; line-height:1; opacity:.5;}
+.tv-app .fpball.is-focus{ background:var(--tv-blue); color:#fff; border-color:var(--tv-blue);
+  box-shadow:0 8px 18px rgba(0,113,227,.24);}
+.tv-app .fpball.is-focus i{ opacity:.9;}
+
+.tv-app .fpr2{ height:auto; min-height:54px; padding-top:8px; padding-bottom:8px;}
+.tv-app .fpr2 .rmeta{ font-size:9.5px; color:var(--dim2); letter-spacing:.01em;
+  font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.tv-app .fpr2.is-focus .rmeta{ color:rgba(255,255,255,.78);}
+
+/* ========== 焦点强化（电视端远距离观看） ==========
+   原来只画一条 3px 蓝环，远看和「已选中」的蓝底按钮混在一起，分不清焦点在哪。
+   现在统一成「内蓝环 + 白衬 + 蓝白双外环 + 光晕 + 投影」四层，任何底色上都一眼认出。 */
+.tv-app .f.is-focus{
+  z-index:9;
+  box-shadow:0 0 0 2px rgba(255,255,255,.96), 0 0 0 5px var(--tv-blue),
+             0 0 22px 7px rgba(0,113,227,.34), 0 16px 36px rgba(10,16,28,.18);}
+.tv-app .f.is-focus::after{ content:''; position:absolute; top:0;right:0;bottom:0;left:0; border-radius:inherit;
+  z-index:30; pointer-events:none;
+  box-shadow:inset 0 0 0 4px var(--tv-blue), inset 0 0 0 6px rgba(255,255,255,.88);}
+/* 蓝底胶囊：内衬与外环都用白色，避免在蓝底上糊成一片 */
+.tv-app :is(.chip,.tab,.btn2,.ipg,.ipbtn,.pchip,.dockbtn,.vact,.roll,.rollmore,.fpbar,.calstep,.cpitem).is-focus{
+  box-shadow:0 0 0 3px rgba(255,255,255,.98), 0 0 0 6px var(--tv-blue),
+             0 0 22px 7px rgba(0,113,227,.38), 0 10px 24px rgba(0,113,227,.24);}
+.tv-app :is(.chip,.tab,.btn2,.ipg,.ipbtn,.pchip,.dockbtn,.vact,.roll,.rollmore,.fpbar,.calstep,.cpitem).is-focus::after{
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.92);}
+/* 圆角画在子元素上的卡片：外环画到那层子元素上，本体不画（否则「圆角卡片 + 方角框」） */
+.tv-app :is(.alcard,.fpcard,.tcard,.memc).is-focus{ box-shadow:none;}
+.tv-app :is(.alcard,.fpcard,.tcard,.memc).is-focus::after{ content:none; display:none;}
+.tv-app .alcard.is-focus .cover,
+.tv-app .fpcard.is-focus .fcover,
+.tv-app .tcard.is-focus .tpic,
+.tv-app .memc.is-focus .mtop{
+  box-shadow:0 0 0 4px var(--tv-blue), 0 0 0 7px rgba(255,255,255,.96),
+             0 0 24px 8px rgba(0,113,227,.30), 0 16px 38px rgba(10,16,28,.20);}
+.tv-app .alcard.is-focus .cover::after,
+.tv-app .fpcard.is-focus .fcover::after,
+.tv-app .tcard.is-focus .tpic::after,
+.tv-app .memc.is-focus .mtop::after{ content:none; display:none;}
+/* 圆角就在自己身上的卡片：环贴自身 */
+.tv-app :is(.pc,.pmore,.tilecard,.catcard,.fpbig,.quad,.hero).is-focus{
+  box-shadow:0 0 0 4px var(--tv-blue), 0 0 0 7px rgba(255,255,255,.96),
+             0 0 24px 8px rgba(0,113,227,.30), 0 18px 40px rgba(10,16,28,.20);}
+.tv-app :is(.pc,.pmore,.tilecard,.catcard,.fpbig,.quad,.hero).is-focus::after{
+  box-shadow:inset 0 0 0 3px rgba(255,255,255,.55);}
+
+/* ============================================================
+   焦点 · 苹果风格（统一覆盖上面所有历史定义）
+   ------------------------------------------------------------
+   克制、柔和、有质感：轻微放大 + 柔和投影 + 极细单描边。
+   彻底去掉白衬 / 双环 / 蓝色光晕 —— 那些在近看像贴纸、在窄条目上糊成一团。
+   ============================================================ */
+/* 白底按钮 / 条目：细蓝环 + 柔和投影 */
+.tv-app .f.is-focus{
+  z-index:9;
+  transform:scale(1.025);
+  box-shadow:0 10px 26px rgba(16,24,40,.16), 0 2px 6px rgba(16,24,40,.07);}
+.tv-app .f.is-focus::after{
+  content:''; position:absolute; top:0;right:0;bottom:0;left:0; border-radius:inherit;
+  z-index:30; pointer-events:none;
+  box-shadow:inset 0 0 0 2px var(--tv-blue);}
+/* 蓝底胶囊：蓝底本身就是焦点态，改画一条细白环，避免蓝上叠蓝 */
+.tv-app :is(.chip,.tab,.btn2,.ipg,.ipbtn,.pchip,.dockbtn,.vact,.roll,.rollmore,
+            .fpbar,.calstep,.cpitem,.yritem,.calcell,.sbox,.field,.btn).is-focus{
+  transform:scale(1.025);
+  box-shadow:0 10px 26px rgba(16,24,40,.18), 0 2px 6px rgba(16,24,40,.08);}
+.tv-app :is(.chip,.tab,.btn2,.ipg,.ipbtn,.pchip,.dockbtn,.vact,.roll,.rollmore,
+            .fpbar,.calstep,.cpitem,.yritem,.calcell,.sbox,.field,.btn).is-focus::after{
+  box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.88);}
+/* 圆角在子元素上的卡片：本体不画环，放大 + 细环画到那层圆角子元素上 */
+.tv-app :is(.alcard,.fpcard,.tcard,.memc).is-focus{ transform:none; box-shadow:none;}
+.tv-app :is(.alcard,.fpcard,.tcard,.memc).is-focus::after{ display:none;}
+.tv-app .alcard.is-focus .cover,
+.tv-app .fpcard.is-focus .fcover,
+.tv-app .tcard.is-focus .tpic,
+.tv-app .memc.is-focus .mtop{
+  transform:scale(1.015);
+  box-shadow:0 12px 30px rgba(16,24,40,.18), 0 0 0 2px var(--tv-blue);}
+/* 圆角就在自己身上的卡片：环贴自身 */
+.tv-app :is(.pc,.pmore,.tilecard,.catcard,.fpbig,.quad,.hero).is-focus{
+  transform:scale(1.02);
+  box-shadow:0 12px 30px rgba(16,24,40,.18), 0 0 0 2px var(--tv-blue);}
+.tv-app :is(.pc,.pmore,.tilecard,.catcard,.fpbig,.quad,.hero).is-focus::after{ display:none;}
+
+/* ============================================================
+   beta1.0 修正 · 电视端收口（本节必须放在文件最后，覆盖上面所有历史规则）
+   ------------------------------------------------------------
+   1) 大图卡片焦点不再缩放：1080p 下每缩放一次都要重新栅格化整张照片，
+      电视 GPU 扛不住，遥控器连按时就是明显掉帧。改成「描边 + 投影」，视觉几乎一样。
+   2) 去掉全部 backdrop-filter：这是电视 WebView 上最贵的一项合成，
+      磨砂玻璃在电视上收益很低、代价很高。改用不透明度更高的纯色底。
+   ============================================================ */
+.tv-app :is(.pc,.pmore,.tilecard,.catcard,.fpbig,.quad,.hero).is-focus{ transform:none;}
+.tv-app :is(.alcard,.fpcard,.tcard,.memc).is-focus :is(.cover,.fcover,.tpic,.mtop){ transform:none;}
+
+.tv-app :is(.dockbtn,.memc .mbadge,.fpcard .fwhen,.tnum,.lg-card.onphoto,.modal,
+            .vact,.vinfo,.vmedia .vkind,.vmedia .vplaymark,.fpfcov .fpcnt,.hero .badge2){
+   }
+/* 去磨砂后把底色补实一点，保证文字对比度不下降 */
+.tv-app .dockbtn{ background:rgba(255,255,255,.985);}
+.tv-app .lg-card.onphoto{ background:linear-gradient(158deg, rgba(255,255,255,.975), rgba(255,255,255,.94));}
+.tv-app .vact{ background:rgba(20,22,29,.82);}
+.tv-app .vinfo{ background:rgba(12,14,20,.72);}
+.tv-app .modal{ background:rgba(8,10,16,.62);}
+
+/* ---------------- 登录：输入法弹出时不遮挡输入框 ----------------
+   电视键盘是从底部顶起的大面板，会把整张登录卡盖住。
+   键盘一弹就用 .imeopen 收起标题/说明/提示，只留三个输入框和按钮，
+   并把卡片顶到屏幕上方 —— 账号密码、正在输入的字段始终看得见。 */
+.tv-app .login.imeopen{ align-items:flex-start; padding-top:18px;}
+.tv-app .login.imeopen .brand2,
+.tv-app .login.imeopen h1,
+.tv-app .login.imeopen .lead,
+.tv-app .login.imeopen .remrow,
+.tv-app .login.imeopen .lg-tip,
+.tv-app .login.imeopen .found,
+.tv-app .login.imeopen .dnote,
+.tv-app .login.imeopen .lgcap{ display:none;}
+.tv-app .login.imeopen .lg-card,
+.tv-app .login.imeopen .lg-card.onphoto{
+  width:min(880px, 84vw); padding:16px 20px 14px; border-radius:20px;
+  box-shadow:0 16px 40px rgba(12,16,30,.26);}
+.tv-app .login.imeopen .lg-actions{ margin-top:8px;}
+.tv-app .login.imeopen .fields{ }
+
+/* ---------------- hero 顶部压暗 ----------------
+   照片顶边常有一条很亮的水泥/反光边，贴着搜索条看就像一条白线。
+   顶部给一层很轻的深色渐隐，让它和界面自然过渡。 */
+.tv-app .hero .veil{
+  background:linear-gradient(180deg, rgba(8,10,16,.42) 0%, rgba(8,10,16,.10) 9%, rgba(8,10,16,0) 16%),
+             linear-gradient(90deg,rgba(0,0,0,.82) 0%,rgba(0,0,0,.48) 48%,rgba(0,0,0,.02) 80%),
+             linear-gradient(0deg,rgba(0,0,0,.62),transparent 54%);}
+
+/* 播放器：黑边量准之前先别显示信息栏 / 操作栏。
+   以前它们按默认（底部一行）先画出来，等图片解码再改成左侧竖排 ——
+   用户看到的就是「先旧样式、不到一秒又变新样式」。 */
+.tv-app .vw .vacts{ transition:right .22s var(--ease), opacity .16s var(--ease);}
+.tv-app .vw .vinfo{ transition:opacity .16s var(--ease);}
+.tv-app .vw:not(.barsready) .vinfo,
+.tv-app .vw:not(.barsready) .vacts{ opacity:0;}
+
+/* 焦点动效缩短一半：电视上 220ms 的 transform/box-shadow 过渡会持续重绘，
+   连按方向键时看起来就是"跟不上手"。160ms 手感更利落，视觉差别很小。 */
+.tv-app .f{ transition:background .12s, color .12s;}
+
+/* 首屏收紧一点：hero / 四宫格 / 分区间距各让一点高度，
+   让「具体人物」整排能落在首屏里（1080p 是 1280×720 版式放大 1.5 倍，
+   原来这一排正好被挤到框外）。 */
+.tv-app .herorow{ height:266px;}
+.tv-app .quad{ height:148px;}
+.tv-app .sect{ margin:12px 0 6px;}
+.tv-app .shelf{ padding:7px 16px;}
+/* 人物 / 分类 / 尾卡统一降到 128 高，两条货架在首屏里都放得下 */
+.tv-app .tilecard,
+.tv-app .catcard,
+.tv-app .pmore{ height:128px;}
+
+
+/* ===== 兼容老 WebView：不支持 :is() 时的等价展开写法 =====
+   下面每条规则与上面同名规则完全一致，只是把 :is(A,B) 拆成 A、B 两条。
+   老内核会整条丢弃 :is() 规则，靠这份展开版保证焦点框仍然显示。 */
+.tv-app .chip.is-focus::after,
+.tv-app .tab.is-focus::after,
+.tv-app .btn2.is-focus::after,
+.tv-app .ipg.is-focus::after,
+.tv-app .ipbtn.is-focus::after,
+.tv-app .pchip.is-focus::after,
+.tv-app .dockbtn.is-focus::after,
+.tv-app .vact.is-focus::after,
+.tv-app .roll.is-focus::after,
+.tv-app .rollmore.is-focus::after,
+.tv-app .fpbar.is-focus::after{box-shadow:inset 0 0 0 1px rgba(255,255,255,.30);}
+.tv-app .alcard.is-focus::after,
+.tv-app .fpcard.is-focus::after,
+.tv-app .tcard.is-focus::after,
+.tv-app .memc.is-focus::after{content:none; display:none; box-shadow:none;}
+.tv-app .pc .flive,
+.tv-app .pc .fvid,
+.tv-app .pc .flive,
+.tv-app .tpic .fvid,
+.tv-app .pc .flive,
+.tv-app .fpcard .fcover .fvid,
+.tv-app .pc .flive,
+.tv-app .fpbpic .fvid,
+.tv-app .tpic .flive,
+.tv-app .pc .fvid,
+.tv-app .tpic .flive,
+.tv-app .tpic .fvid,
+.tv-app .tpic .flive,
+.tv-app .fpcard .fcover .fvid,
+.tv-app .tpic .flive,
+.tv-app .fpbpic .fvid,
+.tv-app .fpcard .fcover .flive,
+.tv-app .pc .fvid,
+.tv-app .fpcard .fcover .flive,
+.tv-app .tpic .fvid,
+.tv-app .fpcard .fcover .flive,
+.tv-app .fpcard .fcover .fvid,
+.tv-app .fpcard .fcover .flive,
+.tv-app .fpbpic .fvid,
+.tv-app .fpbpic .flive,
+.tv-app .pc .fvid,
+.tv-app .fpbpic .flive,
+.tv-app .tpic .fvid,
+.tv-app .fpbpic .flive,
+.tv-app .fpcard .fcover .fvid,
+.tv-app .fpbpic .flive,
+.tv-app .fpbpic .fvid{position:absolute; right:7px; top:7px; z-index:3;
+  display:inline-flex; align-items:center;  height:18px; padding:0 7px; border-radius:6px;
+  font-style:normal; font-size:9px; font-weight:600; letter-spacing:.02em; color:#fff;
+  background:rgba(12,14,20,.56); border:1px solid rgba(255,255,255,.18);
+  }
+.tv-app .chip.is-focus,
+.tv-app .tab.is-focus,
+.tv-app .btn2.is-focus,
+.tv-app .ipg.is-focus,
+.tv-app .ipbtn.is-focus,
+.tv-app .pchip.is-focus,
+.tv-app .dockbtn.is-focus,
+.tv-app .vact.is-focus,
+.tv-app .roll.is-focus,
+.tv-app .rollmore.is-focus,
+.tv-app .fpbar.is-focus,
+.tv-app .calstep.is-focus,
+.tv-app .cpitem.is-focus{box-shadow:0 0 0 3px rgba(255,255,255,.98), 0 0 0 6px var(--tv-blue),
+             0 0 22px 7px rgba(0,113,227,.38), 0 10px 24px rgba(0,113,227,.24);}
+.tv-app .chip.is-focus::after,
+.tv-app .tab.is-focus::after,
+.tv-app .btn2.is-focus::after,
+.tv-app .ipg.is-focus::after,
+.tv-app .ipbtn.is-focus::after,
+.tv-app .pchip.is-focus::after,
+.tv-app .dockbtn.is-focus::after,
+.tv-app .vact.is-focus::after,
+.tv-app .roll.is-focus::after,
+.tv-app .rollmore.is-focus::after,
+.tv-app .fpbar.is-focus::after,
+.tv-app .calstep.is-focus::after,
+.tv-app .cpitem.is-focus::after{box-shadow:inset 0 0 0 2px rgba(255,255,255,.92);}
+.tv-app .alcard.is-focus,
+.tv-app .fpcard.is-focus,
+.tv-app .tcard.is-focus,
+.tv-app .memc.is-focus{box-shadow:none;}
+.tv-app .alcard.is-focus::after,
+.tv-app .fpcard.is-focus::after,
+.tv-app .tcard.is-focus::after,
+.tv-app .memc.is-focus::after{content:none; display:none;}
+.tv-app .pc.is-focus,
+.tv-app .pmore.is-focus,
+.tv-app .tilecard.is-focus,
+.tv-app .catcard.is-focus,
+.tv-app .fpbig.is-focus,
+.tv-app .quad.is-focus,
+.tv-app .hero.is-focus{box-shadow:0 0 0 4px var(--tv-blue), 0 0 0 7px rgba(255,255,255,.96),
+             0 0 24px 8px rgba(0,113,227,.30), 0 18px 40px rgba(10,16,28,.20);}
+.tv-app .pc.is-focus::after,
+.tv-app .pmore.is-focus::after,
+.tv-app .tilecard.is-focus::after,
+.tv-app .catcard.is-focus::after,
+.tv-app .fpbig.is-focus::after,
+.tv-app .quad.is-focus::after,
+.tv-app .hero.is-focus::after{box-shadow:inset 0 0 0 3px rgba(255,255,255,.55);}
+.tv-app .chip.is-focus,
+.tv-app .tab.is-focus,
+.tv-app .btn2.is-focus,
+.tv-app .ipg.is-focus,
+.tv-app .ipbtn.is-focus,
+.tv-app .pchip.is-focus,
+.tv-app .dockbtn.is-focus,
+.tv-app .vact.is-focus,
+.tv-app .roll.is-focus,
+.tv-app .rollmore.is-focus,
+.tv-app .fpbar.is-focus,
+.tv-app .calstep.is-focus,
+.tv-app .cpitem.is-focus,
+.tv-app .yritem.is-focus,
+.tv-app .calcell.is-focus,
+.tv-app .sbox.is-focus,
+.tv-app .field.is-focus,
+.tv-app .btn.is-focus{transform:scale(1.025);
+  box-shadow:0 10px 26px rgba(16,24,40,.18), 0 2px 6px rgba(16,24,40,.08);}
+.tv-app .chip.is-focus::after,
+.tv-app .tab.is-focus::after,
+.tv-app .btn2.is-focus::after,
+.tv-app .ipg.is-focus::after,
+.tv-app .ipbtn.is-focus::after,
+.tv-app .pchip.is-focus::after,
+.tv-app .dockbtn.is-focus::after,
+.tv-app .vact.is-focus::after,
+.tv-app .roll.is-focus::after,
+.tv-app .rollmore.is-focus::after,
+.tv-app .fpbar.is-focus::after,
+.tv-app .calstep.is-focus::after,
+.tv-app .cpitem.is-focus::after,
+.tv-app .yritem.is-focus::after,
+.tv-app .calcell.is-focus::after,
+.tv-app .sbox.is-focus::after,
+.tv-app .field.is-focus::after,
+.tv-app .btn.is-focus::after{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.88);}
+.tv-app .alcard.is-focus,
+.tv-app .fpcard.is-focus,
+.tv-app .tcard.is-focus,
+.tv-app .memc.is-focus{transform:none; box-shadow:none;}
+.tv-app .alcard.is-focus::after,
+.tv-app .fpcard.is-focus::after,
+.tv-app .tcard.is-focus::after,
+.tv-app .memc.is-focus::after{display:none;}
+.tv-app .pc.is-focus,
+.tv-app .pmore.is-focus,
+.tv-app .tilecard.is-focus,
+.tv-app .catcard.is-focus,
+.tv-app .fpbig.is-focus,
+.tv-app .quad.is-focus,
+.tv-app .hero.is-focus{transform:scale(1.02);
+  box-shadow:0 12px 30px rgba(16,24,40,.18), 0 0 0 2px var(--tv-blue);}
+.tv-app .pc.is-focus::after,
+.tv-app .pmore.is-focus::after,
+.tv-app .tilecard.is-focus::after,
+.tv-app .catcard.is-focus::after,
+.tv-app .fpbig.is-focus::after,
+.tv-app .quad.is-focus::after,
+.tv-app .hero.is-focus::after{display:none;}
+.tv-app .pc.is-focus,
+.tv-app .pmore.is-focus,
+.tv-app .tilecard.is-focus,
+.tv-app .catcard.is-focus,
+.tv-app .fpbig.is-focus,
+.tv-app .quad.is-focus,
+.tv-app .hero.is-focus{transform:none;}
+.tv-app .alcard.is-focus .cover,
+.tv-app .alcard.is-focus .fcover,
+.tv-app .alcard.is-focus .tpic,
+.tv-app .alcard.is-focus .mtop,
+.tv-app .fpcard.is-focus .cover,
+.tv-app .fpcard.is-focus .fcover,
+.tv-app .fpcard.is-focus .tpic,
+.tv-app .fpcard.is-focus .mtop,
+.tv-app .tcard.is-focus .cover,
+.tv-app .tcard.is-focus .fcover,
+.tv-app .tcard.is-focus .tpic,
+.tv-app .tcard.is-focus .mtop,
+.tv-app .memc.is-focus .cover,
+.tv-app .memc.is-focus .fcover,
+.tv-app .memc.is-focus .tpic,
+.tv-app .memc.is-focus .mtop{transform:none;}
+.tv-app .dockbtn,
+.tv-app .memc .mbadge,
+.tv-app .fpcard .fwhen,
+.tv-app .tnum,
+.tv-app .lg-card.onphoto,
+.tv-app .modal,
+.tv-app .vact,
+.tv-app .vinfo,
+.tv-app .vmedia .vkind,
+.tv-app .vmedia .vplaymark,
+.tv-app .fpfcov .fpcnt,
+.tv-app .hero .badge2{ }
+
+
+/* ================= flex gap 降级垫片 =================
+   实测：这台电视的 WebView 内核 < Chrome 84，flex 的 `gap` 整条被丢弃 ——
+   卡片会贴在一起，整行还会短掉 (列数-1)*gap（右侧与头条卡对不齐）。
+   这里把所有 flex 行的间距改成「相邻兄弟 margin」，任何内核都生效。 */
+.tv-app .topbar > * + *{ margin-left:20px;}
+.tv-app .topmeta > * + *{ margin-left:26px;}
+.tv-app .tmwrap > * + *{ margin-left:26px;}
+.tv-app .frow > * + *{ margin-left:var(--cardgap);}
+.tv-app .dock .dockrow > * + *{ margin-left:10px;}
+.tv-app .dockbtn > * + *{ margin-left:10px;}
+.tv-app .herorow > * + *{ margin-left:16px;}
+.tv-app .hero .acts > * + *{ margin-left:10px;}
+.tv-app .pill > * + *{ margin-left:7px;}
+.tv-app .hero .badge2 > * + *{ margin-left:8px;}
+.tv-app .hero .hdots > * + *{ margin-left:5px;}
+.tv-app .rolllist .vscroll > * + *{ margin-top:2px;}
+.tv-app .roll > * + *{ margin-left:9px;}
+.tv-app .rollmore > * + *{ margin-left:4px;}
+.tv-app .quadrow > * + *{ margin-left:var(--cardgap);}
+.tv-app .chips > * + *{ margin-left:8px;}
+.tv-app .chip > * + *{ margin-left:5px;}
+.tv-app .tabs > * + *{ margin-left:8px;}
+.tv-app .phtools > * + *{ margin-left:10px;}
+.tv-app .phtools.oneline > * + *{ margin-left:9px;}
+.tv-app .phtools .phtabs > * + *{ margin-left:6px;}
+.tv-app .btn2 > * + *{ margin-left:8px;}
+.tv-app .ipbar > * + *{ margin-left:8px;}
+.tv-app .ipgroups > * + *{ margin-left:6px;}
+.tv-app .ipg > * + *{ margin-left:5px;}
+.tv-app .ipvals > * + *{ margin-left:7px;}
+.tv-app .daybar > * + *{ margin-left:9px;}
+.tv-app .gridrow > * + *{ margin-left:var(--cardgap);}
+.tv-app .gridmore > * + *{ margin-left:14px;}
+.tv-app .memc .mtop > * + *{ margin-left:4px;}
+.tv-app .memc .mstrip > * + *{ margin-top:4px;}
+.tv-app .memc .mmeta > * + *{ margin-left:8px;}
+.tv-app .mmrow > * + *{ margin-left:8px;}
+.tv-app .pchip > * + *{ margin-left:9px;}
+.tv-app .fplevels > * + *{ margin-left:8px;}
+.tv-app .fptools > * + *{ margin-left:7px;}
+.tv-app .fptools .fptabs > * + *{ margin-left:6px;}
+.tv-app .yrbtn > * + *{ margin-left:6px;}
+.tv-app .yplist > * + *{ margin-top:2px;}
+.tv-app .fphead > * + *{ margin-left:24px;}
+.tv-app .fpnum > * + *{ margin-left:9px;}
+.tv-app .fpkick > * + *{ margin-left:7px;}
+.tv-app .fpgo > * + *{ margin-left:6px;}
+.tv-app .tlprog > * + *{ margin-left:10px;}
+.tv-app .tlsec > * + *{ margin-left:18px;}
+.tv-app .tlrow > * + *{ margin-left:14px;}
+.tv-app .fpbars > * + *{ margin-left:7px;}
+.tv-app .fpbar > * + *{ margin-top:7px;}
+.tv-app .sbox > * + *{ margin-left:12px;}
+.tv-app .aians > * + *{ margin-top:6px;}
+.tv-app .lgcap > * + *{ margin-left:8px;}
+.tv-app .brand2 > * + *{ margin-left:10px;}
+.tv-app .fields > * + *{ margin-top:9px;}
+.tv-app .field > * + *{ margin-left:12px;}
+.tv-app .lg-actions > * + *{ margin-left:10px;}
+.tv-app .remrow > * + *{ margin-left:12px;}
+.tv-app .remember > * + *{ margin-left:11px;}
+.tv-app .found > * + *{ margin-left:10px;}
+.tv-app .exitveil > * + *{ margin-top:12px;}
+.tv-app .vacts > * + *{ margin-top:9px;}
+.tv-app .vacts .vact > * + *{ margin-left:5px;}
+.tv-app .vact > * + *{ margin-left:7px;}
+.tv-app .vinfo > * + *{ margin-top:12px;}
+.tv-app .vw.lbinfo .vinfo > * + *{ margin-top:9px;}
+.tv-app .vstrip > * + *{ margin-left:7px;}
+.tv-app :is(.pc,.tpic,.fpcard .fcover,.fpbpic) .flive > * + *{ margin-left:4px;}
+.tv-app :is(.pc,.tpic,.fpcard .fcover,.fpbpic) .fvid > * + *{ margin-left:4px;}
+.tv-app .vmedia .vkind > * + *{ margin-left:6px;}
+.tv-app .ov3top > * + *{ margin-left:10px;}
+.tv-app .ov3c > * + *{ margin-left:8px;}
+.tv-app .ov3cover > * + *{ margin-left:10px;}
+.tv-app .fpmode > * + *{ margin-left:8px;}
+.tv-app .fpfbody > * + *{ margin-top:5px;}
+.tv-app .fpfside > * + *{ margin-top:8px;}
+.tv-app .fpr2 > * + *{ margin-left:12px;}
+.tv-app .fpr2 .rb > * + *{ margin-top:5px;}
+.tv-app .fpr2 .rt > * + *{ margin-left:10px;}
+.tv-app .fpcalyears > * + *{ margin-left:7px;}
+.tv-app .fpcalmons > * + *{ margin-left:7px;}
+.tv-app .calstep > * + *{ margin-left:10px;}
+.tv-app .calstep b > * + *{ margin-top:8px;}
+.tv-app .calpick .cpphead > * + *{ margin-left:16px;}
+.tv-app .calpick .cprow > * + *{ margin-left:6px;}
+.tv-app .calweek > * + *{ margin-left:8px;}
+.tv-app .calrow > * + *{ margin-left:8px;}
+.tv-app .calcell > * + *{ margin-left:4px;}
+.tv-app .callegend > * + *{ margin-left:14px;}
+.tv-app .callegend span > * + *{ margin-left:5px;}
+.tv-app .pphead > * + *{ margin-left:12px;}
+.tv-app .ppplaces > * + *{ margin-left:12px;}
+.tv-app .ppplace > * + *{ margin-top:5px;}
+.tv-app .ppplace .ppt > * + *{ margin-left:8px;}
+.tv-app .ppplace .ppd > * + *{ margin-left:8px;}
+.tv-app .fpduohd > * + *{ margin-left:12px;}
+.tv-app .fpduocells > * + *{ margin-left:12px;}
+.tv-app .login.imeopen .fields > * + *{ margin-top:8px;}
+.tv-app .pc .flive > * + *{ margin-left:4px;}
+.tv-app .pc .fvid > * + *{ margin-left:4px;}
+.tv-app .pc .flive > * + *{ margin-left:4px;}
+.tv-app .tpic .fvid > * + *{ margin-left:4px;}
+.tv-app .pc .flive > * + *{ margin-left:4px;}
+.tv-app .fpcard .fcover .fvid > * + *{ margin-left:4px;}
+.tv-app .pc .flive > * + *{ margin-left:4px;}
+.tv-app .fpbpic .fvid > * + *{ margin-left:4px;}
+.tv-app .tpic .flive > * + *{ margin-left:4px;}
+.tv-app .pc .fvid > * + *{ margin-left:4px;}
+.tv-app .tpic .flive > * + *{ margin-left:4px;}
+.tv-app .tpic .fvid > * + *{ margin-left:4px;}
+.tv-app .tpic .flive > * + *{ margin-left:4px;}
+.tv-app .fpcard .fcover .fvid > * + *{ margin-left:4px;}
+.tv-app .tpic .flive > * + *{ margin-left:4px;}
+.tv-app .fpbpic .fvid > * + *{ margin-left:4px;}
+.tv-app .fpcard .fcover .flive > * + *{ margin-left:4px;}
+.tv-app .pc .fvid > * + *{ margin-left:4px;}
+.tv-app .fpcard .fcover .flive > * + *{ margin-left:4px;}
+.tv-app .tpic .fvid > * + *{ margin-left:4px;}
+.tv-app .fpcard .fcover .flive > * + *{ margin-left:4px;}
+.tv-app .fpcard .fcover .fvid > * + *{ margin-left:4px;}
+.tv-app .fpcard .fcover .flive > * + *{ margin-left:4px;}
+.tv-app .fpbpic .fvid > * + *{ margin-left:4px;}
+.tv-app .fpbpic .flive > * + *{ margin-left:4px;}
+.tv-app .pc .fvid > * + *{ margin-left:4px;}
+.tv-app .fpbpic .flive > * + *{ margin-left:4px;}
+.tv-app .tpic .fvid > * + *{ margin-left:4px;}
+.tv-app .fpbpic .flive > * + *{ margin-left:4px;}
+.tv-app .fpcard .fcover .fvid > * + *{ margin-left:4px;}
+.tv-app .fpbpic .flive > * + *{ margin-left:4px;}
+.tv-app .fpbpic .fvid > * + *{ margin-left:4px;}

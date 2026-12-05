@@ -7,6 +7,7 @@ import { HomePage, PhotosPage, AlbumList, TicketPage } from './commonPages';
 import { loginLocation, safeAuthRedirect } from './authRedirect';
 import { authService } from '@/api/auth';
 import { createDemoEntry } from '@/composables/demoEntry';
+import { isTvEnvironment } from '@/tv/detect';
 
 // 路由懒加载（优化首屏性能，TS 自动推断类型）
 // const AlbumPage = () => import('@/views/AlbumPage.vue');
@@ -155,6 +156,15 @@ const routes: RouteRecordRaw[] = [
     meta: { layout: 'blank', title: '找回密码' },
   },
 
+  // 电视端（大屏 / 遥控器）：单一入口，内部「屏幕栈」由 tvEngine 自己管，
+  // 不走 vue-router 子路由——遥控器返回要能精确回退，用路由会把焦点状态打散。
+  {
+    path: '/tv',
+    name: 'TvApp',
+    component: () => import('@/tv/TvApp.vue'),
+    meta: { layout: 'blank', title: '行影集 · 电视端' },
+  },
+
   // 404 页面（使用空白布局）
   {
     path: '/:pathMatch(.*)*', // 匹配所有未定义路由
@@ -180,6 +190,17 @@ installPageDirection(router);
 
 // 可选：路由守卫 - 动态设置页面标题
 router.beforeEach(async (to, from, next) => {
+  // 电视端：所有访问自动进入 /tv 大屏界面，由 TvApp 内部处理连接与登录。
+  // 必须放在最前：电视上没有触摸、没有浏览器地址栏，任何手机端路由都会让用户卡死。
+  if (isTvEnvironment()) {
+    if (!to.path.startsWith('/tv')) {
+      next({ path: '/tv', query: to.query });
+    } else {
+      next();
+    }
+    return;
+  }
+
   if (to.meta.title) {
     document.title = to.meta.title as string;
   }

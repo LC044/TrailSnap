@@ -142,6 +142,11 @@ export default defineConfig({
     }
   },
   build: {
+    // 电视端 WebView 常年停在 Chrome 80~90，Vite 默认 target 是 Chrome 87+，
+    // 会在产物里保留 ?. / ?? 之外的新语法和较新的 CSS 处理假设。
+    // 只有电视构建（CI 注入 VITE_FORCE_TV=1）才降到 chrome80，
+    // 手机 / 桌面 / PWA 构建保持默认 target，避免无谓的降级与体积膨胀。
+    target: process.env.VITE_FORCE_TV ? 'chrome80' : undefined,
     rollupOptions: {
       output: {
         // 将稳定的框架运行时拆成独立 chunk，便于长期缓存：
