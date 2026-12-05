@@ -3,12 +3,15 @@
   <el-config-provider :locale="zhCn">
     <!-- 动态渲染当前路由对应的布局 -->
     <component :is="currentLayout" />
-    <NavigationFeedback />
-    <PwaInstallPrompt />
-    <DesktopUpdatePrompt />
-    <DesktopLegacyPrompt />
-    <MobileUpdatePrompt />
-    <UploadCenter v-if="token" />
+    <!-- 电视端是纯遥控器界面：安装/更新提示、上传中心、导航反馈都不要出现 -->
+    <template v-if="!isTvRoute">
+      <NavigationFeedback />
+      <PwaInstallPrompt />
+      <DesktopUpdatePrompt />
+      <DesktopLegacyPrompt />
+      <MobileUpdatePrompt />
+      <UploadCenter v-if="token" />
+    </template>
   </el-config-provider>
 </template>
 
@@ -49,6 +52,7 @@ const {
 provideNavItems();
 
 const route = useRoute();
+const isTvRoute = computed(() => route.path.startsWith('/tv'));
 
 // 布局映射：路由 meta.layout 对应实际布局组件
 const layoutMap = {

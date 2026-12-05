@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 电视没有触摸屏：声明为「非必需」，否则 Play Store / 电视应用商店会判定不兼容 -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- 电视端需要 Leanback 才能装上，但没有 Leanback 的手机端仍可安装，所以不设为必需 -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
@@ -8,6 +12,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:resizeableActivity="true"
         android:supportsRtl="true"
+        android:banner="@drawable/banner"
         android:theme="@style/AppTheme">
         <!-- 华为/荣耀平板与折叠屏：显式声明全屏单窗口适配，避免系统启用平行视界切分或竖屏旋转兼容 -->
         <meta-data android:name="EasyGoClient" android:value="true" />
@@ -30,6 +35,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 电视启动器入口：Android TV / Google TV 的主屏只展示带 LEANBACK_LAUNCHER 的应用，
+                 没有这一项在电视上根本找不到图标。手机端会忽略这个 filter，不受影响。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

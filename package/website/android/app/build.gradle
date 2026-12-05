@@ -13,6 +13,14 @@ def appVersionCode = semver.group(1).toInteger() * 10000 +
     semver.group(2).toInteger() * 100 +
     semver.group(3).toInteger()
 
+// 允许 CI / 电视构建用 -PappVersionName / -PappVersionCode 临时覆盖版本号
+// （电视 beta 包的版本和主线 package.json 不一致，不能直接改 package.json）。
+// 没有传参时仍然回落到上面的 package.json 推导，手机端发版逻辑完全不变。
+if (project.hasProperty('appVersionName') && project.hasProperty('appVersionCode')) {
+    appVersionName = project.property('appVersionName')
+    appVersionCode = project.property('appVersionCode').toString().toInteger()
+}
+
 android {
     namespace = "cn.trailsnap.app"
     compileSdk = rootProject.ext.compileSdkVersion

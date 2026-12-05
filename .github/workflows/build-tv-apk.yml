@@ -1,0 +1,183 @@
+name: Build TV APK
+
+# 电视端（Android TV）测试包：纯云端编译，本地不需要 JDK / Android SDK。
+# 产物：TrailSnap-TV-<version_name>-debug.apk
+#
+# 触发方式：
+#   1) 仓库页面 → Actions → Build TV APK → Run workflow（可改版本号）
+#   2) 推送 tag，例如 tv-beta1.0
+#
+# 安全约定：
+#   · inputs.* 一律先写进 env，再在 shell 里引用环境变量 —— 绝不把
+#     ${{ inputs.x }} 直接插进 run:，否则一条带 `"; rm -rf /` 的输入
+#     就能在工作流里执行任意命令（GitHub 官方脚本注入规则）。
+#   · 顶层权限只给 contents: read，只有需要发 Release 的那一步单独提权。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: '版本名（显示在设置-应用信息里）'
+        required: true
+        default: 'beta1.0'
+      version_code:
+        description: '版本号（整数，只用于覆盖安装判断）'
+        required: true
+        default: '27'
+  push:
+    tags:
+      - 'tv-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-tv-apk:
+    name: Build Android TV debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: package/website
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 电视端源码如果没跟着上传，这里立刻报错，省得跑 10 分钟才发现打出来的是旧界面
+      - name: Sanity check (TV sources present)
+        shell: bash
+        run: |
+          missing=0
+          for f in src/tv/tvEngine.ts src/tv/TvApp.vue src/tv/tv.css src/tv/detect.ts \
+                   android/app/src/main/java/cn/trailsnap/app/MainActivity.java \
+                   android/app/src/main/AndroidManifest.xml \
+                   android/app/src/main/res/drawable-xhdpi/banner.png; do
+            if [ ! -f "$f" ]; then
+              echo "::error file=package/website/$f::缺少文件 $f —— 说明上次上传不完整，请重新上传 package 目录"
+              missing=1
+            fi
+          done
+          if [ "$missing" = "1" ]; then exit 1; fi
+          echo "电视端源码检查通过"
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        # 输入通过 env 传入，脚本里只引用环境变量（防脚本注入）
+        env:
+          IN_VERSION_NAME: ${{ inputs.version_name }}
+          IN_VERSION_CODE: ${{ inputs.version_code }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            NAME="$IN_VERSION_NAME"
+            CODE="$IN_VERSION_CODE"
+          else
+            NAME="${REF_NAME#tv-}"
+            CODE="1"
+          fi
+          # 只允许字母数字点和短横线，避免版本号被用来拼接奇怪路径
+          if ! printf '%s' "$NAME" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+            echo "::error::version_name 含有非法字符：$NAME"
+            exit 1
+          fi
+          if ! printf '%s' "$CODE" | grep -Eq '^[0-9]+$'; then
+            echo "::error::version_code 必须是整数：$CODE"
+            exit 1
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "TV build version: $NAME ($CODE)"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.3
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: package/website/pnpm-lock.yaml
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web assets
+        # 电视包必须打开这个开关：Sony/LG 等机型的 WebView UA 里既没有 "Android TV"
+        # 也没有 "BRAVIA"，靠 UA/触摸点判断会失败，装上去跑的是手机界面。
+        env:
+          VITE_FORCE_TV: '1'
+        run: pnpm build
+
+      - name: Sync Capacitor (Android)
+        run: npx cap sync android
+
+      - name: Gradle assembleDebug (TV version)
+        working-directory: package/website/android
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.name }}
+          VERSION_CODE: ${{ steps.ver.outputs.code }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug \
+            -PappVersionName="$VERSION_NAME" \
+            -PappVersionCode="$VERSION_CODE" \
+            --no-daemon
+
+      - name: Prepare artifact
+        id: apk
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.name }}
+        run: |
+          SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+          OUT="artifacts/TrailSnap-TV-${VERSION_NAME}-debug.apk"
+          mkdir -p artifacts
+          mv "$SRC" "$OUT"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrailSnap-TV-${{ steps.ver.outputs.name }}-debug
+          path: package/website/${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      # tag 触发时顺手发个预发布 Release，方便直接在电视浏览器里下载安装
+      - name: Attach APK to release
+        if: startsWith(github.ref, 'refs/tags/tv-')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 行影集 TV ${{ steps.ver.outputs.name }}
+          prerelease: true
+          generate_release_notes: true
+          files: package/website/${{ steps.apk.outputs.path }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

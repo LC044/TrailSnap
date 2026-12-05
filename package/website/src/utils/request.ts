@@ -170,7 +170,10 @@ service.interceptors.response.use(
           // user goes to switch servers before logging in. A stale token there
           // must be cleared silently — redirecting to /login would bounce them
           // back ("登录已过期" while trying to reach the login flow).
-          const publicPages = ['/login', '/register', '/forgot-password', '/server-settings'];
+          // /tv 同理：电视端是单页引擎，登录页画在 TvApp 内部，
+          // 走 router.replace('/login') 会被电视守卫再拽回 /tv，来回抖动；
+          // 交给引擎自己处理（它会切到内置登录屏），这里只静默清 token。
+          const publicPages = ['/login', '/register', '/forgot-password', '/server-settings', '/tv'];
           const userStore = useUserStore();
 
           const originalRequest = error.config as (InternalAxiosRequestConfig & { _desktopSessionRetried?: boolean }) | undefined;

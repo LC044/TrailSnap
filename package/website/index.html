@@ -13,6 +13,90 @@
     <!-- Capacitor 使用 viewport-fit=cover 暴露异形屏安全区，布局通过 env() 留白。 -->
     <title>行影集 ✨</title>
     <script>
+      /* 运行时兼容层：电视端 WebView 常年停在 Chrome 80~90（厂商不给升级），
+         而构建产物按 Chrome 87+ 输出，会留下 at() / hasOwn() / replaceAll() 这类
+         新运行时方法。它们不是"语法"，构建工具不会降级；一旦调用就 TypeError，
+         整个入口脚本当场中断 —— 表现就是永远停在启动页。
+         这段必须用 ES5 写、并且排在所有模块脚本之前同步执行。 */
+      (function () {
+        var def = function (obj, name, fn) {
+          try { Object.defineProperty(obj, name, { value: fn, writable: true, configurable: true }); }
+          catch (e) { obj[name] = fn; }
+        };
+        var toInt = function (v) {
+          v = Number(v);
+          if (isNaN(v)) return 0;
+          return v < 0 ? Math.ceil(v) : Math.floor(v);
+        };
+        if (!Array.prototype.at) {
+          def(Array.prototype, 'at', function (n) {
+            var o = Object(this), len = o.length >>> 0, i = toInt(n);
+            if (i < 0) i += len;
+            return i < 0 || i >= len ? undefined : o[i];
+          });
+        }
+        if (!String.prototype.at) {
+          def(String.prototype, 'at', function (n) {
+            var s = String(this), len = s.length, i = toInt(n);
+            if (i < 0) i += len;
+            return i < 0 || i >= len ? undefined : s.charAt(i);
+          });
+        }
+        if (!Object.hasOwn) def(Object, 'hasOwn', function (o, k) {
+          return Object.prototype.hasOwnProperty.call(o, k);
+        });
+        if (!String.prototype.replaceAll) {
+          def(String.prototype, 'replaceAll', function (find, rep) {
+            var s = String(this);
+            if (find instanceof RegExp) return String.prototype.replace.call(s, find, rep);
+            return String.prototype.split.call(s, String(find)).join(String(rep));
+          });
+        }
+        if (!Array.prototype.flat) def(Array.prototype, 'flat', function (depth) {
+          var d = depth === undefined ? 1 : toInt(depth), out = [];
+          (function walk(arr, level) {
+            for (var i = 0; i < arr.length; i++) {
+              var v = arr[i];
+              if (Array.isArray(v) && level > 0) walk(v, level - 1);
+              else out.push(v);
+            }
+          })(this, d);
+          return out;
+        });
+        if (!Array.prototype.flatMap) def(Array.prototype, 'flatMap', function (fn, ctx) {
+          return Array.prototype.map.call(this, fn, ctx).flat();
+        });
+        if (!Array.prototype.findLast) def(Array.prototype, 'findLast', function (fn, ctx) {
+          for (var i = this.length - 1; i >= 0; i--) if (fn.call(ctx, this[i], i, this)) return this[i];
+          return undefined;
+        });
+        if (!Array.prototype.findLastIndex) def(Array.prototype, 'findLastIndex', function (fn, ctx) {
+          for (var i = this.length - 1; i >= 0; i--) if (fn.call(ctx, this[i], i, this)) return i;
+          return -1;
+        });
+        if (!Object.fromEntries) def(Object, 'fromEntries', function (it) {
+          var o = {};
+          Array.prototype.forEach.call(it, function (p) { o[p[0]] = p[1]; });
+          return o;
+        });
+        if (!Promise.allSettled) {
+          Promise.allSettled = function (list) {
+            return Promise.all(Array.prototype.map.call(list, function (p) {
+              return Promise.resolve(p).then(
+                function (v) { return { status: 'fulfilled', value: v }; },
+                function (e) { return { status: 'rejected', reason: e }; }
+              );
+            }));
+          };
+        }
+        if (typeof window.globalThis === 'undefined') window.globalThis = window;
+        if (!window.queueMicrotask) window.queueMicrotask = function (cb) { Promise.resolve().then(cb); };
+        if (!window.structuredClone) window.structuredClone = function (v) {
+          try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; }
+        };
+      })();
+    </script>
+    <script>
       /* 同步标记 iOS 浏览器：只有它的刘海/home 指示条真正遮挡网页内容。
          安卓浏览器（vivo 自带浏览器、部分 OEM WebView）即使 env(safe-area-inset-top)
          返回非 0，状态栏也是浮在网页之上的系统层，据此避让会多出一条空白带。

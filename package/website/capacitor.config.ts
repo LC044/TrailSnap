@@ -15,6 +15,10 @@ const config: CapacitorConfig = {
   android: {
     // Self-hosted instances are often exposed on a LAN over HTTP.
     allowMixedContent: true,
+    // 遥控器按键不算「用户手势」，而实况照片/视频是进页面就自动播的。
+    // WebView 默认要求手势才允许出声播放，这里放开，否则电视上一进播放器就是黑屏不动。
+    // 网页侧仍然只在需要时调 <video>.play()：实况静音循环、普通视频按 OK 全屏后才播。
+    mediaPlaybackRequiresUserGesture: false,
   },
   plugins: {
     // MainActivity handles insets consistently on all Android/WebView versions.
