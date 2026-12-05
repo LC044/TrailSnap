@@ -83,7 +83,7 @@
             @click="uiStore.openAgent()"
           >
             <span class="search-mode-icon"><Bot class="h-5 w-5" /></span>
-            <strong class="block text-sm font-bold text-[var(--ts-color-text)]">AI 寻影助手</strong>
+            <strong class="block text-sm font-bold text-[var(--ts-color-text)]">AI 助手</strong>
             <span class="block text-xs text-[var(--ts-color-text-secondary)]">用日常对话找回模糊的旅途记忆</span>
           </button>
         </div>

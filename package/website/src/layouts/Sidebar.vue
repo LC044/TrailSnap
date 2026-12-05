@@ -4,11 +4,41 @@
     class="lm-rail shrink-0 z-40"
     :class="{ 'is-open': pinned }"
   >
+    <!-- 折叠态右缘悬浮展开小耳朵：绝对定位不占纵向空间，确保导航项折叠前后 0 位移 -->
+    <button
+      v-if="!pinned"
+      type="button"
+      class="lm-rail-edge-ear"
+      :class="{ 'is-hinting': showExploreHint }"
+      aria-expanded="false"
+      aria-label="展开导航"
+      title="展开导航"
+      @click="togglePin"
+    >
+      <ChevronRight class="h-3.5 w-3.5" />
+    </button>
+
     <div class="lm-rail-shell">
       <div class="lm-rail-brand">
-        <RouterLink to="/" class="lm-rail-logo" aria-label="行影集首页">
+        <RouterLink
+          to="/"
+          class="lm-rail-logo"
+          :tabindex="pinned ? 0 : -1"
+          aria-label="行影集首页"
+        >
           <img src="@/assets/logo.svg" alt="" />
         </RouterLink>
+        <button
+          v-if="!pinned"
+          type="button"
+          class="lm-rail-logo-expand"
+          aria-expanded="false"
+          aria-label="展开导航"
+          title="展开导航"
+          @click="togglePin"
+        >
+          <PanelLeftOpen class="h-4 w-4" />
+        </button>
         <div class="lm-rail-brand-copy">
           <span class="lm-rail-word">行影集</span>
           <span class="lm-rail-edition">ATELIER</span>
@@ -23,21 +53,6 @@
           @click="togglePin"
         >
           <PanelLeftClose class="h-4 w-4" />
-        </button>
-      </div>
-
-      <div v-if="!pinned" class="lm-rail-handle">
-        <button
-          type="button"
-          class="lm-rail-toggle"
-          :class="{ 'is-hinting': showExploreHint }"
-          :aria-expanded="pinned"
-          aria-label="展开导航"
-          title="展开导航"
-          @click="togglePin"
-        >
-          <ChevronRight class="lm-rail-toggle-icon h-[18px] w-[18px] shrink-0" />
-          <span class="lm-rail-label" aria-hidden="true">展开导航</span>
         </button>
       </div>
 
@@ -272,7 +287,7 @@
             <Bot class="h-[15px] w-[15px]" />
             <span v-if="proactiveUnread > 0" class="lm-rail-dot" aria-hidden="true" />
           </span>
-          <span class="lm-rail-label">AI 寻影助手</span>
+          <span class="lm-rail-label">AI 助手</span>
           <Sparkles class="lm-rail-ai-spark h-3.5 w-3.5" />
         </button>
 
@@ -364,6 +379,7 @@ import {
   ChevronDown,
   ChevronRight,
   PanelLeftClose,
+  PanelLeftOpen,
   Sun,
   MoonStar,
   UserCircle,
@@ -1189,51 +1205,82 @@ watch(
   background: linear-gradient(to right, var(--ts-color-border), transparent);
 }
 
-/* ——— 展开 / 收起：贴在品牌下方 ——— */
-.lm-rail-handle {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-shrink: 0;
-  padding-bottom: 2px;
+/* ——— 折叠态右边缘悬浮展开小耳朵 & Logo 悬停展开（0 纵向高度占用） ——— */
+.lm-rail-edge-ear {
+  position: absolute;
+  z-index: 6;
+  top: 30px;
+  left: calc(14px + var(--rail-compact-width) - 10px);
+  display: grid;
+  width: 20px;
+  height: 36px;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--ts-glass-border);
+  color: var(--ts-color-text-tertiary);
+  background: var(--ts-glass-panel);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  transition: color 160ms ease, transform 180ms var(--ts-ease-spring), border-color 160ms ease, background-color 160ms ease;
 }
 
-.lm-rail-toggle {
-  display: flex;
-  width: 100%;
-  height: 34px;
-  align-items: center;
-  gap: var(--rail-gap);
-  padding-inline: var(--rail-pad);
-  border-radius: 12px;
-  color: var(--ts-color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: color 180ms ease, background-color 180ms ease;
+.lm-rail-edge-ear:hover {
+  color: var(--ts-journal-focus);
+  border-color: color-mix(in srgb, var(--ts-glass-border) 40%, var(--ts-journal-focus));
+  transform: translateX(2px) scale(1.04);
 }
-.lm-rail-toggle-icon { margin-inline: 2px; transition: transform var(--rail-transition); }
-.lm-rail.is-open .lm-rail-toggle-icon { transform: rotate(180deg); }
-.lm-rail-toggle:hover { color: var(--ts-color-text); background: color-mix(in srgb, var(--ts-color-surface-muted) 72%, transparent); }
-.lm-rail-toggle:focus-visible { outline: 2px solid var(--ts-journal-focus); outline-offset: -2px; }
 
-/* 首次使用提示：不弹气泡（会压住页面标题），改成让开关自己「呼吸」三下 */
+.lm-rail-edge-ear:active {
+  transform: scale(0.95);
+}
+
+.lm-rail-edge-ear:focus-visible {
+  outline: 2px solid var(--ts-journal-focus);
+  outline-offset: 2px;
+}
+
+.lm-rail-logo-expand {
+  position: absolute;
+  z-index: 3;
+  top: 6px;
+  left: calc((var(--rail-inner-width) - 32px) / 2);
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--ts-journal-focus);
+  background: var(--ts-color-surface);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12), inset 0 0 0 1px var(--ts-color-border);
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 160ms ease, transform 180ms var(--ts-ease-spring);
+}
+
+.lm-rail:not(.is-open) .lm-rail-brand:hover .lm-rail-logo-expand,
+.lm-rail-logo-expand:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.lm-rail:not(.is-open) .lm-rail-brand:hover .lm-rail-logo {
+  opacity: 0;
+}
+
 @keyframes lm-handle-nudge {
   0%, 100% { transform: translateX(0); box-shadow: 0 0 0 0 rgba(var(--theme-rgb), 0); }
-  35% { transform: translateX(2px); box-shadow: 0 0 0 4px rgba(var(--theme-rgb), .16); }
+  35% { transform: translateX(2.5px); box-shadow: 0 0 0 4px rgba(var(--theme-rgb), .18); }
   70% { transform: translateX(0); box-shadow: 0 0 0 0 rgba(var(--theme-rgb), 0); }
 }
-.lm-rail-toggle.is-hinting {
+.lm-rail-edge-ear.is-hinting {
   border-color: color-mix(in srgb, var(--ts-color-border) 30%, var(--ts-journal-focus));
   color: var(--ts-journal-accent-text);
   animation: lm-handle-nudge 1.6s var(--ts-ease-breathe) 400ms 3;
 }
 @media (prefers-reduced-motion: reduce) {
-  .lm-rail-toggle.is-hinting { animation: none; }
+  .lm-rail-edge-ear.is-hinting { animation: none; }
 }
-
-/* 展开时在开关下加一条发丝线，和搜索分开；用阴影画，不占高度 */
-.lm-rail-handle { box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ts-color-divider) calc(var(--rail-copy-opacity) * 100%), transparent); transition: box-shadow var(--rail-transition); }
 
 .lm-rail-ai { color: var(--ts-color-text); font-weight: 600; }
 

@@ -153,7 +153,7 @@
         </button>
       </div>
 
-      <!-- AI 寻影助手横幅卡 -->
+      <!-- AI 助手横幅卡 -->
       <button
         type="button"
         class="more-bento-ai mb-3 flex w-full items-center gap-3 rounded-2xl p-3.5 text-left"
@@ -164,7 +164,7 @@
         </span>
         <span class="min-w-0 flex-1">
           <span class="flex items-center gap-1.5 text-sm font-bold text-[var(--ts-color-text)]">
-            AI 寻影助手
+            AI 助手
             <Sparkles class="h-3.5 w-3.5 text-[var(--ts-journal-focus)]" />
           </span>
           <span class="ts-muted block truncate text-xs">对话式寻找记忆、整理旅行或体检图库</span>

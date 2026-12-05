@@ -238,7 +238,7 @@ const visualPrompts = ['海边金色日落', '雨夜街角霓虹', '猫咪打盹
 
 const studioDestinations: Array<{ key: string; title: string; subtitle: string; badge: string; href?: string; action?: () => void; icon: Component; keywords: string }> = [
   { key: 'upload', title: '导入新影像', subtitle: '上传本地照片与实况视频至馆藏', badge: '动作', icon: Plus, keywords: 'upload import 上传 导入 添加', action: () => { close(); uploadStore.open() } },
-  { key: 'ai', title: '唤醒 AI 寻影助手', subtitle: '对话式整理旅行、体检相册或寻找记忆', badge: 'AI', icon: Bot, keywords: 'ai agent assistant 助手 智能 对话', action: () => { close(); uiStore.openAgent() } },
+  { key: 'ai', title: '唤醒 AI 助手', subtitle: '对话式整理旅行、体检相册或寻找记忆', badge: 'AI', icon: Bot, keywords: 'ai agent assistant 助手 智能 对话', action: () => { close(); uiStore.openAgent() } },
   { key: 'home', title: '影像手记 · 首页', subtitle: '那年今日、精选展映与馆藏脉搏', badge: '视图', href: '/', icon: Home, keywords: 'home 首页 手记' },
   { key: 'photos', title: '光影长卷 · 全部照片', subtitle: '年月日时间透镜、瀑布流与朋友圈模式', badge: '图库', href: '/photos', icon: ImageIcon, keywords: 'photos gallery 照片 图库 时间轴' },
   { key: 'albums', title: '典藏画册 · 相册书架', subtitle: '智能相册、条件相册与个人影集', badge: '图库', href: '/album', icon: Images, keywords: 'album 相册 画册 影集' },
