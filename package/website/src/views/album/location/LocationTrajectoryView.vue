@@ -750,7 +750,9 @@ onUnmounted(() => {
 .trajectory-muted { color: var(--location-muted); }
 .trajectory-map-stage { isolation: isolate; background: var(--location-bg); }
 #trajectory-map { background: var(--location-bg); }
-.trajectory-dark #trajectory-map :deep(.tdt-tile-pane img) {
+.trajectory-dark #trajectory-map :deep(.tdt-tile-pane img),
+.trajectory-dark #trajectory-map :deep(.leaflet-tile-pane img),
+.trajectory-dark #trajectory-map :deep(.leaflet-gl-layer) {
   filter: invert(0.88) hue-rotate(175deg) saturate(0.65) brightness(0.66) contrast(1.14);
 }
 .map-vignette {

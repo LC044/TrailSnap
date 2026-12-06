@@ -22,6 +22,7 @@ import type * as Cesium from 'cesium'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import { settingsApi } from '@/api/settings'
 import { toServerUrl } from '@/config/server'
+import { tileTemplates } from '@/utils/map/providerUrls'
 import { injectTheme } from '@/composables/useTheme'
 import { thumbnailUrl } from '@/utils/mediaUrl'
 import { arcCoordinates, boundaryLines, validPosition, type ArcPosition, type BoundaryLine } from '@/utils/footprintScene'
@@ -394,6 +395,34 @@ async function setTerrain() {
   }
 }
 
+/** Globe imagery of the selected map provider, always through the Server proxy. */
+function globeImagery(runtime: any): { template: string, credit: string, status: string } | null {
+  const accessToken = runtime?.access_token
+  if (!accessToken) return null
+  if (runtime.provider === 'tianditu') {
+    return {
+      template: toServerUrl(`/api/system/map-proxy/${encodeURIComponent(accessToken)}/t0.tianditu.gov.cn/DataServer?T=img_w&x={x}&y={y}&l={z}`),
+      credit: '影像 © 天地图',
+      status: '天地图卫星影像 · WGS84 足迹',
+    }
+  }
+  if (runtime.provider === 'maptiler') {
+    return {
+      template: tileTemplates({ provider: 'maptiler', accessToken }).satellite!,
+      credit: '影像 © MapTiler © OpenStreetMap contributors',
+      status: 'MapTiler 卫星影像 · WGS84 足迹',
+    }
+  }
+  if (runtime.provider === 'osm') {
+    return {
+      template: tileTemplates({ provider: 'osm', accessToken }).streets,
+      credit: '© OpenStreetMap contributors',
+      status: 'OpenStreetMap 地图 · WGS84 足迹',
+    }
+  }
+  return null
+}
+
 async function loadImagery() {
   if (!viewer) return
   const fallback = new C.UrlTemplateImageryProvider({
@@ -407,8 +436,9 @@ async function loadImagery() {
   try {
     const runtime = await settingsApi.getMapRuntime()
     if (disposed || !viewer) return
-    if (runtime?.provider !== 'tianditu' || !runtime?.access_token) throw Object.assign(new Error('没有卫星影像配置'), { code: 'MAP_KEY_MISSING' })
-    const template = toServerUrl(`/api/system/map-proxy/${encodeURIComponent(runtime.access_token)}/t0.tianditu.gov.cn/DataServer?T=img_w&x={x}&y={y}&l={z}`)
+    const imagery = globeImagery(runtime)
+    if (!imagery) throw Object.assign(new Error('没有卫星影像配置'), { code: 'MAP_KEY_MISSING' })
+    const template = imagery.template
     // Probe once before Cesium fans out tile requests. A configured key can
     // still be temporarily unreachable; in that case Natural Earth remains
     // visible without flooding the console and proxy with failed requests.
@@ -417,7 +447,7 @@ async function loadImagery() {
     if (!probe.ok) throw new Error('卫星影像服务不可用')
     const satellite = new C.UrlTemplateImageryProvider({
       url: template, tilingScheme: new C.WebMercatorTilingScheme(), minimumLevel: 1, maximumLevel: 18,
-      credit: new C.Credit('影像 © 天地图', true),
+      credit: new C.Credit(imagery.credit, true),
     })
     const layer = viewer.imageryLayers.addImageryProvider(satellite)
     layer.brightness = 0.66; layer.contrast = 1.12; layer.saturation = 0.64; layer.gamma = 0.9
@@ -430,7 +460,7 @@ async function loadImagery() {
         requestRender()
       }
     }))
-    emit('status', '天地图卫星影像 · WGS84 足迹')
+    emit('status', imagery.status)
   } catch (error: any) {
     if (!disposed) {
       imageryError.value = error?.code || (error?.response?.data?.detail === 'Map API Key is missing' ? 'MAP_KEY_MISSING' : 'SETTINGS_ERROR')
