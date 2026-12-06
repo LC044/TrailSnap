@@ -256,6 +256,33 @@ def test_osm_needs_no_key_and_identifies_trailsnap():
     assert sent["headers"]["Accept-Language"] == "zh-CN"
 
 
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        # Starlette hands over {path} already decoded: "#" and "?" must not
+        # turn into a fragment or query string upstream.
+        (
+            "geocoding/Cafe #1.json",
+            "https://api.maptiler.com/geocoding/Cafe%20%231.json",
+        ),
+        ("geocoding/why?.json", "https://api.maptiler.com/geocoding/why%3F.json"),
+        ("geocoding/100%.json", "https://api.maptiler.com/geocoding/100%25.json"),
+        (
+            "geocoding/白马寺.json",
+            "https://api.maptiler.com/geocoding/%E7%99%BD%E9%A9%AC%E5%AF%BA.json",
+        ),
+        (
+            "maps/streets-v4/256/3/6/2.png",
+            "https://api.maptiler.com/maps/streets-v4/256/3/6/2.png",
+        ),
+    ],
+)
+def test_upstream_path_is_encoded(path, expected):
+    response, session = _proxy("api.maptiler.com", path, _config())
+    assert response.status_code == 200
+    assert session.get.call_args.args[0] == expected
+
+
 def test_upstream_failure_becomes_502():
     session = _upstream()
     session.get = MagicMock(side_effect=system_api.aiohttp.ClientError("boom"))

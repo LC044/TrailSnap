@@ -215,3 +215,13 @@ def test_mask_sensitive_preserves_map_keys_for_demo_map_loading():
     assert payload["map"]["api_keys"] == ["map-key-1"]
     assert payload["ai"]["api_keys"] == []
     assert payload["ai"]["api_key"] == "******"
+
+
+def test_mask_sensitive_hides_server_side_maptiler_keys():
+    payload = {"map": {"provider": "maptiler", "api_keys": ["tdt-key"], "maptiler_api_keys": ["test-maptiler-key"]}}
+
+    demo_mode.mask_sensitive(payload)
+
+    assert payload["map"]["maptiler_api_keys"] == []
+    assert payload["map"]["api_keys"] == ["tdt-key"]
+    assert "maptiler_api_keys" not in demo_mode.PUBLIC_MAP_KEY_FIELDS

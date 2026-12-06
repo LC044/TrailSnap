@@ -3,6 +3,7 @@ import random
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 import aiohttp
+from yarl import URL
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from jose import JWTError, jwt
@@ -376,7 +377,9 @@ async def _proxy_provider_resource(
     language = request.headers.get("accept-language")
     if language:
         headers["Accept-Language"] = language
-    upstream = f"https://{host.lower()}/{path}"
+    # Starlette has already decoded %23/%3F in {path}; encode the path again so a
+    # search such as "Cafe #1" stays in the path instead of becoming a fragment.
+    upstream = str(URL.build(scheme="https", host=host.lower(), path=f"/{path}"))
     timeout = aiohttp.ClientTimeout(total=30, connect=8)
     try:
         async with (

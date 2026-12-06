@@ -156,6 +156,15 @@ export function createTiandituCompat(
     : useVector
       ? [['streets', '街道'], ['satellite', '卫星'], ['hybrid', '混合']]
       : [['streets', '街道'], ['satellite', '卫星']]
+  /** Saved street/satellite choice, limited to what this map offers (hybrid only when drawn locally). */
+  const currentMapType = (): string => {
+    const saved = readMapType()
+    return mapTypes.some(([type]) => type === saved) ? saved : 'streets'
+  }
+  /** Marks the container so dark mode only darkens the street map, never satellite imagery. */
+  const markMapType = (el: HTMLElement | null | undefined, type: string) => {
+    if (el?.setAttribute) el.setAttribute('data-map-type', type)
+  }
 
   // ---------- basic types ----------
   function toLL(p: any) {
@@ -222,7 +231,10 @@ export function createTiandituCompat(
     cachedStyle ||= doFetch(tiles.style!, { credentials: 'omit' }).then(response => {
       if (!response.ok) throw new Error(`style ${response.status}`)
       return response.json()
-    }).then(localizeStyleLabels)
+    }).then(localizeStyleLabels).catch(error => {
+      cachedStyle = null
+      throw error
+    })
     return cachedStyle
   }
   const satelliteSource = () => ({ type: 'raster', tileSize: 256, maxzoom: 20, tiles: [tiles.satellite] })
@@ -261,7 +273,7 @@ export function createTiandituCompat(
       minZoom: opt.minZoom || 1,
       maxZoom: opt.maxZoom || 18,
     })
-    layer.on('add', () => applyVectorType(layer, readMapType()))
+    layer.on('add', () => applyVectorType(layer, currentMapType()))
     return layer
   }
   function applyVectorType(layer: any, type: string) {
@@ -275,9 +287,10 @@ export function createTiandituCompat(
     this._opt = opt
     this._isVector = useVector
     this._l = useVector ? vectorLayer(opt) : rasterLayer(
-      readMapType() === 'satellite' && tiles.satellite ? tiles.satellite : tiles.streets, opt)
+      currentMapType() === 'satellite' && tiles.satellite ? tiles.satellite : tiles.streets, opt)
   }
   BaseLayer.prototype.setType = function (type: string) {
+    markMapType(this._l._map?.getContainer?.(), type)
     if (this._isVector) { applyVectorType(this._l, type); return }
     this._l.setUrl(type === 'satellite' && tiles.satellite ? tiles.satellite : tiles.streets)
   }
@@ -323,7 +336,7 @@ export function createTiandituCompat(
       return box
     },
     _mark(this: any) {
-      const current = readMapType()
+      const current = currentMapType()
       for (const button of Array.from(this._box.children) as HTMLElement[]) {
         button.className = button.getAttribute('data-type') === current ? 'on' : ''
       }
@@ -333,7 +346,13 @@ export function createTiandituCompat(
   // ---------- Map ----------
   function TMap(this: any, container: any, opt: any = {}) {
     const el = typeof container === 'string' ? document.getElementById(container) : container
-    if (el && el._leaflet_id) el._leaflet_id = undefined // pages re-create maps in the same element
+    // Pages re-create maps in the same element: release the previous one first,
+    // so its WebGL context, worker and listeners do not pile up.
+    if (el) {
+      try { el.__tsCompatMap?.remove() } catch { /* already gone */ }
+      el.__tsCompatMap = this
+      if (el._leaflet_id) el._leaflet_id = undefined
+    }
     this._m = L.map(el, {
       zoomControl: false, attributionControl: true, minZoom: 1, maxZoom: 18,
       worldCopyJump: true, doubleClickZoom: true, scrollWheelZoom: false, zoomSnap: 1,
@@ -343,6 +362,7 @@ export function createTiandituCompat(
     const layers = opt.layers && opt.layers.length ? opt.layers : [new (TileLayer as any)('?T=vec_w')]
     for (const layer of layers) (layer._l || layer).addTo(this._m)
     const base = layers.find((layer: any) => layer._base)?._base
+    markMapType(el, base ? currentMapType() : 'streets')
     // Only on maps big enough for the switch (not on small previews)
     if (TypeControl && base && el && el.clientWidth >= 300 && el.clientHeight >= 220) {
       new TypeControl(base).addTo(this._m)
@@ -421,7 +441,13 @@ export function createTiandituCompat(
   }
   M.containerPointToLngLat = function (pt: any) { return fromLL(this._m.containerPointToLatLng([pt.x, pt.y])) }
   M.remove = M.destroy = function () {
+    if (this._removed) return
+    this._removed = true
     try { this._resize?.disconnect() } catch { /* ignore */ }
+    try {
+      const el = this._m.getContainer()
+      if (el.__tsCompatMap === this) el.__tsCompatMap = undefined
+    } catch { /* no container */ }
     try { this._m.remove() } catch { /* already removed */ }
   }
 
@@ -524,12 +550,15 @@ export function createTiandituCompat(
   InfoWindow.prototype.setLngLat = function (p: any) { this._pos = p }
 
   // ---------- search & reverse geocoding (through the server proxy) ----------
-  let lastOsmRequest = 0
+  let nextOsmSlot = 0
   const throttle = async () => {
     if (runtime.provider !== 'osm') return
-    const wait = lastOsmRequest + OSM_SEARCH_INTERVAL_MS - Date.now()
-    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
-    lastOsmRequest = Date.now()
+    // Reserve the slot before waiting, so requests made at the same moment
+    // are spaced out instead of all waking up together.
+    const now = Date.now()
+    const slot = Math.max(now, nextOsmSlot)
+    nextOsmSlot = slot + OSM_SEARCH_INTERVAL_MS
+    if (slot > now) await new Promise(resolve => setTimeout(resolve, slot - now))
   }
   const getJson = async (url: string) => {
     await throttle()
@@ -537,8 +566,8 @@ export function createTiandituCompat(
     if (!response.ok) throw new Error(`geocoding ${response.status}`)
     return response.json()
   }
-  // Remember suggestion coordinates, so picking a suggestion lands exactly on
-  // it instead of on the first result of a new search for its name.
+  // Remember the coordinates of the current suggestions, so picking one lands
+  // exactly on it instead of on the first result of a new search for its name.
   const suggestions = new Map<string, SearchItem>()
 
   function SearchResult(this: any, type: number, data: any) { this._t = type; this._d = data }
@@ -562,12 +591,20 @@ export function createTiandituCompat(
       done(new (SearchResult as any)(4, { suggests: text ? [{ name: text, address: '搜索此地点', lonlat: '' }] : [] }))
       return
     }
+    // MapTiler takes the text in the URL path, where "/" is dropped.
+    if (!(runtime.provider === 'maptiler' ? text.replace(/\//g, ' ').trim() : text)) {
+      done(new (SearchResult as any)(type === 4 ? 4 : 1, { suggests: [], pois: [] }))
+      return
+    }
     let proximity: [number, number] | undefined
     try { const c = this._map.getCenter(); proximity = [c.lng, c.lat] } catch { /* no map */ }
     getJson(searchUrl(runtime, text, { limit: this._opt.pageCapacity || 10, proximity, autocomplete: type === 4 }))
       .then(data => {
         const items = parseSearchResults(runtime.provider, data)
         if (type === 4) {
+          // Only the latest list counts: the same name in another city must not
+          // send a later pick back to an old result.
+          suggestions.clear()
           for (const item of items) if (item.name && !suggestions.has(item.name)) suggestions.set(item.name, item)
           done(new (SearchResult as any)(4, { suggests: items }))
         } else {
@@ -619,9 +656,15 @@ const COMPAT_CSS = `
 .ts-map-pin{background:transparent;border:0}
 .ts-map-type{display:flex;background:rgba(255,255,255,.92);border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.25);overflow:hidden;margin-bottom:6px!important}
 .ts-map-type button{border:0;background:transparent;padding:5px 10px;font:12px/1.2 inherit;color:#333;cursor:pointer}
-.ts-map-type button.on{background:#2563eb;color:#fff}
+.ts-map-type button.on{background:var(--theme-primary,#2563eb);color:#fff}
+html.dark .ts-map-type{background:rgba(31,41,55,.92);box-shadow:0 1px 4px rgba(0,0,0,.5)}
+html.dark .ts-map-type button{color:#e5e7eb}
+html.dark .ts-map-type button.on{color:#fff}
 .leaflet-container{font:inherit;background:#e9eef3}
 .leaflet-control-attribution{font-size:9px!important;line-height:12px!important;padding:0 4px!important;background:rgba(255,255,255,.6)!important}
+html.dark .leaflet-container{background:#1f2937}
+html.dark .leaflet-control-attribution{background:rgba(17,24,39,.7)!important;color:#d1d5db}
+html.dark .leaflet-control-attribution a{color:#93c5fd}
 `
 
 let maplibreLoading: Promise<void> | null = null

@@ -19,13 +19,13 @@ export function useMapSettings() {
     maptiler_map_id: 'streets-v4',
   });
   /** Key list of the selected provider (Tianditu and MapTiler keep separate lists). */
-  const activeMapKeys = computed<string[]>(() => {
-    if (mapForm.value.provider === 'maptiler') {
-      if (!mapForm.value.maptiler_api_keys?.length) mapForm.value.maptiler_api_keys = [''];
-      return mapForm.value.maptiler_api_keys;
-    }
-    return mapForm.value.api_keys;
-  });
+  const activeMapKeys = computed<string[]>(() =>
+    mapForm.value.provider === 'maptiler' ? mapForm.value.maptiler_api_keys : mapForm.value.api_keys);
+  /** The key form always shows at least one (empty) row for the selected provider. */
+  const ensureMapKeyRow = () => {
+    if (!mapForm.value.api_keys?.length) mapForm.value.api_keys = [''];
+    if (!mapForm.value.maptiler_api_keys?.length) mapForm.value.maptiler_api_keys = [''];
+  };
   const providerNeedsKey = computed(() => mapForm.value.provider !== 'osm');
   type MapKeyTestState = {
     status: 'idle' | 'testing' | 'valid' | 'invalid';
@@ -42,6 +42,7 @@ export function useMapSettings() {
     mapKeyTests.value[index] = idleMapKeyTest();
   };
   const resetMapKeyTests = () => {
+    ensureMapKeyRow();
     mapKeyTests.value = activeMapKeys.value.map(() => idleMapKeyTest());
   };
   const addMapKey = () => {

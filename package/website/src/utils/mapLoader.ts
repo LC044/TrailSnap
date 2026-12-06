@@ -60,6 +60,16 @@ export const getTiandituTileTemplate = (layer: 'vec_w' | 'cva_w', accessToken: s
   return toServerUrl(serverPath)
 }
 
+/**
+ * Release a map when its page or dialog goes away. Maps from the MapTiler /
+ * OpenStreetMap layer hold a WebGL context, a worker and window listeners
+ * until removed; the Tianditu map has no remove(), so it is left alone.
+ */
+export const releaseMap = (map: any): void => {
+  if (!map || typeof map.remove !== 'function') return
+  try { map.remove() } catch { /* already removed */ }
+}
+
 export const loadMapScript = async (): Promise<string> => {
   if (loadingPromise) return loadingPromise
 

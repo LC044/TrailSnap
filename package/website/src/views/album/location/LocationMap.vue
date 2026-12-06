@@ -30,7 +30,7 @@ import Supercluster from 'supercluster'
 import { locationService } from '@/api/location'
 import { useRouter } from 'vue-router'
 import { useLocationStore } from '@/stores/locationStore'
-import { getTiandituTileTemplate, loadMapScript } from '@/utils/mapLoader'
+import { getTiandituTileTemplate, loadMapScript, releaseMap } from '@/utils/mapLoader'
 import { thumbnailUrl } from '@/utils/mediaUrl'
 import { storeToRefs } from 'pinia'
 import { ElMessageBox, ElMessage } from 'element-plus'
@@ -568,13 +568,19 @@ const openPhotoDetail = (photoId: string) => {
 }
 
 onUnmounted(() => {
-  if (map.value) {
-    // map.value.destroy() // Tianditu might not have destroy, usually safe to leave
-  }
+  releaseMap(map.value)
+  map.value = null
 })
 </script>
 
 <style>
+/* Dark mode: darken the street map only; satellite imagery keeps its colours. */
+html.dark #tianditu-map:not([data-map-type="satellite"]):not([data-map-type="hybrid"]) .tdt-tile-pane img,
+html.dark #tianditu-map:not([data-map-type="satellite"]):not([data-map-type="hybrid"]) .leaflet-tile-pane img,
+html.dark #tianditu-map:not([data-map-type="satellite"]):not([data-map-type="hybrid"]) .leaflet-gl-layer {
+  filter: invert(0.88) hue-rotate(175deg) saturate(0.65) brightness(0.66) contrast(1.14);
+}
+
 /* Ensure label doesn't have default styles interfering */
 .tdt-label {
   box-shadow: none !important;

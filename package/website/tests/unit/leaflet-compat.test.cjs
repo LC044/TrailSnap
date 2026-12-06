@@ -358,3 +358,132 @@ test('reverse geocoding reports success and failure like Tianditu', async () => 
   const failed = await new Promise(resolve => new failing.Geocoder().getLocation(new failing.LngLat(1, 2), resolve))
   assert.equal(failed.getStatus(), 1)
 })
+
+// ---------------------------------------------------------------------------
+// Review fixes: map lifetime, map type, style retry, search edge cases
+// ---------------------------------------------------------------------------
+
+const okJson = body => ({ ok: true, json: async () => body })
+
+function compatWith({ runtime, fetchImpl = async () => okJson({}), savedType = null, useVector }) {
+  const L = fakeLeaflet()
+  const maps = []
+  L.map = el => {
+    const m = {
+      el, removed: 0, getContainer: () => el, setView() { return m }, invalidateSize() {}, remove() { m.removed++ },
+      attributionControl: { setPrefix() {} }, on() {}, off() {},
+    }
+    maps.push(m)
+    return m
+  }
+  const vectorLayers = []
+  L.maplibreGL = () => {
+    const handlers = {}
+    const gl = { styles: [], setStyle(style) { gl.styles.push(style) } }
+    const layer = { gl, on(type, fn) { handlers[type] = fn }, fire(type) { handlers[type]() }, getMaplibreMap: () => gl, addTo() { return this } }
+    vectorLayers.push(layer)
+    return layer
+  }
+  const module = load('map/leafletCompat.ts', { './providerUrls': urls, './labelRegions': regions }, {
+    window: { localStorage: { getItem: () => savedType, setItem() {} }, fetch: fetchImpl },
+    document: { createElement: () => ({ getContext: () => null }) },
+  })
+  return { T: module.createTiandituCompat(L, runtime, { fetch: fetchImpl, useVector }), maps, vectorLayers }
+}
+const element = () => {
+  const attrs = {}
+  return { attrs, clientWidth: 0, clientHeight: 0, setAttribute(name, value) { attrs[name] = value } }
+}
+
+test('a new map in the same element releases the previous one, and remove() runs once', () => {
+  const { T, maps } = compatWith({ runtime: { provider: 'maptiler', accessToken: 't', mode: 'vector' }, useVector: true })
+  const el = element()
+  new T.Map(el)
+  const second = new T.Map(el)
+  assert.equal(maps[0].removed, 1)
+  assert.equal(maps[1].removed, 0)
+  second.remove()
+  second.remove()
+  assert.equal(maps[1].removed, 1)
+  assert.equal(el.__tsCompatMap, undefined)
+})
+
+test('a saved map type the current mode does not offer falls back to streets', () => {
+  const raster = { provider: 'maptiler', accessToken: 't', mode: 'raster' }
+  const hybrid = compatWith({ runtime: raster, savedType: 'hybrid' })
+  const el = element()
+  new hybrid.T.Map(el)
+  assert.equal(el.attrs['data-map-type'], 'streets')
+  assert.match(new hybrid.T.TileLayer('?T=vec_w')._l.url, /maps\/streets-v4\/256/)
+
+  const satellite = compatWith({ runtime: raster, savedType: 'satellite' })
+  const satEl = element()
+  new satellite.T.Map(satEl)
+  assert.equal(satEl.attrs['data-map-type'], 'satellite')
+  assert.match(new satellite.T.TileLayer('?T=vec_w')._l.url, /maps\/satellite\/256/)
+
+  // OpenStreetMap has no switch: always the street map
+  const osm = compatWith({ runtime: { provider: 'osm', accessToken: 't' }, savedType: 'satellite' })
+  const osmEl = element()
+  new osm.T.Map(osmEl)
+  assert.equal(osmEl.attrs['data-map-type'], 'streets')
+})
+
+test('a failed style request is retried the next time the map is shown', async () => {
+  let calls = 0
+  const fetchImpl = async () => (++calls === 1 ? { ok: false, status: 502 } : okJson({ version: 8, sources: {}, layers: [] }))
+  const { T, vectorLayers } = compatWith({ runtime: { provider: 'maptiler', accessToken: 't', mode: 'vector' }, fetchImpl, useVector: true })
+  new T.Map(element())
+  const layer = vectorLayers[0]
+  layer.fire('add')
+  await flush()
+  assert.equal(layer.gl.styles.length, 0)
+  layer.fire('add')
+  await flush()
+  assert.equal(calls, 2)
+  assert.equal(layer.gl.styles.length, 1)
+})
+
+test('OpenStreetMap requests made at the same moment are spaced out (Nominatim policy)', async () => {
+  const sent = []
+  const { T } = compatWith({ runtime: { provider: 'osm', accessToken: 't' }, fetchImpl: async () => { sent.push(Date.now()); return okJson({}) } })
+  const geocoder = new T.Geocoder()
+  await Promise.all([
+    new Promise(resolve => geocoder.getLocation(new T.LngLat(1, 2), resolve)),
+    new Promise(resolve => geocoder.getLocation(new T.LngLat(3, 4), resolve)),
+  ])
+  assert.equal(sent.length, 2)
+  assert.ok(sent[1] - sent[0] >= 1000, `second request after ${sent[1] - sent[0]} ms`)
+})
+
+test('picking a suggestion uses the latest list, not the same name from an earlier search', async () => {
+  const answers = [
+    { features: [{ text: '人民广场', place_name: '人民广场, 上海', center: [121.47, 31.23] }] },
+    { features: [{ text: '人民广场', place_name: '人民广场, 郑州', center: [113.66, 34.75] }] },
+  ]
+  let calls = 0
+  const { T } = compatWith({ runtime: { provider: 'maptiler', accessToken: 't', mode: 'raster' }, fetchImpl: async () => okJson(answers[calls++]) })
+  const results = []
+  const search = new T.LocalSearch({ getCenter: () => ({ lng: 113, lat: 34 }) }, { onSearchComplete: result => results.push(result) })
+  search.search('人民广场', 4)
+  await flush()
+  search.search('人民广场 郑州', 4)
+  await flush()
+  search.search('人民广场', 7)
+  assert.equal(calls, 2)
+  assert.equal(results[2].getPois()[0].lonlat, '113.66,34.75')
+})
+
+test('a MapTiler search with nothing left after dropping "/" sends no request', () => {
+  const calls = []
+  const { T } = compatWith({ runtime: { provider: 'maptiler', accessToken: 't', mode: 'raster' }, fetchImpl: async url => { calls.push(url); return okJson({}) } })
+  const results = []
+  const search = new T.LocalSearch(null, { onSearchComplete: result => results.push(result) })
+  search.search(' / ', 1)
+  search.search('//', 4)
+  assert.equal(calls.length, 0)
+  assert.equal(results[0].getResultType(), '1')
+  assert.equal(results[0].getCount(), 0)
+  assert.equal(results[1].getResultType(), '4')
+  assert.equal(results[1].getCount(), 0)
+})
