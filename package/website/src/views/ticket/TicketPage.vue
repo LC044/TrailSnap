@@ -23,8 +23,16 @@
           class="hidden md:flex items-center rounded-full border border-gray-200/85 bg-white/85 px-3.5 transition-all duration-300 focus-within:w-80 focus-within:border-primary-500/60 focus-within:bg-white dark:border-white/10 dark:bg-white/[0.05] dark:focus-within:bg-[#1b2230]"
           :class="search ? 'w-80' : 'w-64 lg:w-72'"
         >
-          <Search class="h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500" />
+          <button
+            type="button"
+            aria-label="搜索票据"
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:text-gray-700 dark:text-gray-500 dark:hover:text-white"
+            @click="desktopSearchInput?.focus()"
+          >
+            <Search class="h-4 w-4" />
+          </button>
           <input
+            ref="desktopSearchInput"
             v-model="search"
             type="search"
             aria-label="搜索票据"
@@ -81,10 +89,19 @@
                 class="ts-action-row"
                 @click="
                   moreOpen = false;
+                  layoutMode = 'stubs';
+                "
+              >
+                <LayoutGrid />切换卡片视图
+              </button>
+              <button
+                class="ts-action-row"
+                @click="
+                  moreOpen = false;
                   beginSelection();
                 "
               >
-                <CheckSquare />批量选择票据
+                <CheckSquare />选择票据
               </button>
               <button
                 class="ts-action-row"
@@ -102,7 +119,7 @@
                   exportOpen = true;
                 "
               >
-                <Download />导出与纪念票面
+                <Download />导出票据
               </button>
               <button
                 class="ts-action-row"
@@ -439,7 +456,7 @@
         {{
           store.items.length || filterCount || selectedYear || contextId || journey
             ? '没有找到匹配的票据'
-            : '还没有添加票据'
+            : '还没有票据'
         }}
       </h2>
       <p class="mt-2 max-w-sm text-sm leading-relaxed text-gray-500 dark:text-gray-400">
@@ -486,7 +503,7 @@
                   : filtered.map((item) => item.key)
             "
           >
-            {{ selected.length === filtered.length ? '取消全选' : `全选(${filtered.length})` }}
+            {{ selected.length === filtered.length ? '取消全选' : `全选当前结果 ${filtered.length} 张` }}
           </button>
           <span class="text-xs text-gray-500 dark:text-gray-400">
             已选 <strong class="font-mono text-gray-900 dark:text-white">{{ selected.length }}</strong> 张
@@ -513,7 +530,7 @@
             :disabled="!selected.length || busy"
             @click="deleteTickets(selectedItems)"
           >
-            删除
+            删除{{ selected.length ? ` ${selected.length}` : '' }}
           </button>
           <button
             class="ts-button ts-button-sm ts-button-ghost"
@@ -534,7 +551,7 @@
       <div class="space-y-4">
         <label class="block text-sm">
           票据类型
-          <select v-model="draft.type" class="ts-input mt-2 w-full">
+          <select v-model="draft.type" aria-label="类型" class="ts-input mt-2 w-full">
             <option value="all">全部票据</option>
             <option value="transport">全部交通票据</option>
             <option value="train">全部火车票</option>
@@ -614,7 +631,7 @@
 
         <label class="block text-sm">
           排序方式
-          <select v-model="draft.sort" class="ts-input mt-2 w-full">
+          <select v-model="draft.sort" aria-label="排序" class="ts-input mt-2 w-full">
             <option
               v-for="(label, value) in availableSortLabels"
               :key="value"
@@ -638,20 +655,21 @@
             class="ts-button ts-button-primary flex-1"
             @click="applyFilters"
           >
-            应用筛选
+            应用
           </button>
         </div>
       </template>
     </ResponsiveDialog>
 
     <!-- Tactile Ticket Archetype Selector Modal (新增票据) -->
-    <ResponsiveDialog history v-model="typeOpen" title="添加票据">
+    <ResponsiveDialog history v-model="typeOpen" title="新增票据">
       <p class="mb-4 text-xs text-gray-500 dark:text-gray-400">
         选择要录入的票据类型，支持车次时刻自动补全与纪念票面生成。
       </p>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <button
           type="button"
+          aria-label="火车票"
           class="group relative overflow-hidden rounded-2xl border border-sky-200/90 bg-gradient-to-br from-sky-50/90 via-white to-cyan-50/60 p-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-400 hover:shadow-md dark:border-sky-500/25 dark:from-sky-950/40 dark:via-[#19202c] dark:to-cyan-950/20"
           @click="startNew('train')"
         >
@@ -673,6 +691,7 @@
 
         <button
           type="button"
+          aria-label="机票"
           class="group relative overflow-hidden rounded-2xl border border-indigo-200/90 bg-gradient-to-br from-indigo-50/90 via-white to-violet-50/60 p-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-400 hover:shadow-md dark:border-indigo-500/25 dark:from-indigo-950/40 dark:via-[#19202c] dark:to-violet-950/20"
           @click="startNew('flight')"
         >
@@ -739,7 +758,7 @@
     />
 
     <!-- Export Dialog -->
-    <ResponsiveDialog history v-model="exportOpen" title="导出票据与纪念票面">
+    <ResponsiveDialog history v-model="exportOpen" title="导出票据">
       <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">
         当前范围：{{
           exportOnly.length
@@ -748,7 +767,7 @@
               ? `已选 ${selected.length} 张`
               : `当前筛选结果 ${filtered.length} 张`
         }}。批量火车票纪念 PNG 共支持
-        {{ exportItems.filter((item) => item.type === 'train').length }} 张火车票。
+        {{ exportTrainCount }} 张火车票{{ exportSkippedCount ? `，${exportSkippedCount} 张将跳过` : '' }}。
       </p>
       <div class="space-y-2">
         <button
@@ -756,22 +775,22 @@
           :disabled="busy"
           @click="exportData('json')"
         >
-          <Download />票据完整备份（JSON）
+          <Download />票据备份（JSON）
         </button>
         <button
           class="ts-action-row"
           :disabled="busy"
           @click="exportData('csv')"
         >
-          <Download />电子表格数据（CSV）
+          <Download />表格数据（CSV）
         </button>
         <button
           class="ts-action-row"
-          :disabled="busy || !exportItems.some((item) => item.type === 'train')"
+          :disabled="busy || !exportTrainCount"
           @click="exportPng()"
         >
           <Ticket />{{
-            busy ? `正在制票导出 ${exportProgress}%` : '批量导出火车票纪念票面（PNG）'
+            busy ? `正在制票导出 ${exportProgress}%` : '火车票纪念票面（PNG）'
           }}
         </button>
       </div>
@@ -781,7 +800,7 @@
     <ResponsiveDialog
       history
       v-model="paperOpen"
-      title="仿真纪念票面鉴赏"
+      title="纪念票面"
       max-width="56rem"
     >
       <p class="mb-4 text-xs text-gray-500 dark:text-gray-400">
@@ -1002,6 +1021,7 @@ const paperRef = ref<InstanceType<typeof TrainTicket> | null>(null);
 const photoOpen = ref(false);
 const photo = ref<AlbumImage | null>(null);
 const inputFile = ref<HTMLInputElement | null>(null);
+const desktopSearchInput = ref<HTMLInputElement | null>(null);
 
 const contextKind = computed(() => (route.query.album_id ? "album" : "memory"));
 const contextId = computed(() =>
@@ -1187,6 +1207,12 @@ const exportItems = computed(() =>
     : selected.value.length
       ? selectedItems.value
       : filtered.value,
+);
+const exportTrainCount = computed(
+  () => exportItems.value.filter((item) => item.type === "train").length,
+);
+const exportSkippedCount = computed(
+  () => exportItems.value.length - exportTrainCount.value,
 );
 
 watch(exportOpen, (value) => {

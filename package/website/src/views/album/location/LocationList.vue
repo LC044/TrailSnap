@@ -7,118 +7,105 @@
       isImmersiveMap ? 'location-immersive' : '',
       isChoroplethMap ? 'location-choropleth-mode' : '',
       isChoroplethMap && isMapDrawerCollapsed ? 'is-drawer-collapsed' : '',
+      viewMode === 'trajectory' ? 'location-trajectory-mode' : '',
+      viewMode === 'puzzle' ? 'location-puzzle-mode' : '',
       isDarkMode ? 'location-dark' : '',
     ]"
   >
     <!-- Desktop & Mobile Unified Top Navigation / Floating HUD -->
     <header
       :class="[
-        'ts-browse-header location-toolbar mx-auto w-full max-w-screen-2xl flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2.5 lg:gap-4 flex-shrink-0 z-40 transition-all duration-300',
-        isImmersiveMap ? 'pb-0' : 'pb-2',
+        'ts-browse-header location-toolbar mx-auto w-full max-w-screen-2xl flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2.5 lg:gap-4 flex-shrink-0 z-50 transition-all duration-300',
+        isImmersiveMap ? 'pb-0 lg:justify-end' : 'pb-2 lg:justify-between',
       ]"
     >
-      <!-- Left Title Group (Hidden on Desktop Choropleth Map where the Atlas Plaque owns top-left) -->
+      <!-- Desktop Left Title Group (Rendered only on non-immersive views; immersive views own their own panel/stage headers) -->
       <div
-        :class="[
-          'location-toolbar-heading flex w-full shrink-0 items-center justify-between gap-3 lg:w-auto',
-          isImmersiveMap ? 'hidden lg:flex' : 'flex',
-          viewMode === 'map' ? 'lg:invisible lg:pointer-events-none lg:w-0 lg:overflow-hidden' : '',
-        ]"
+        v-if="!isImmersiveMap"
+        class="location-toolbar-heading hidden lg:flex shrink-0 items-center justify-between gap-3 lg:w-auto"
       >
         <div class="location-title-group flex shrink-0 items-center gap-2">
-          <h1 class="journal-page-title whitespace-nowrap">足迹</h1>
+          <h1 class="journal-page-title whitespace-nowrap">位置</h1>
           <p v-if="viewMode === 'grid' && !loading && locations.length" class="location-title-meta">
             <span>{{ locations.length }} {{ levelMeta.unit }}</span>
             <span class="location-title-meta-sep" aria-hidden="true"></span>
             <span>{{ formatCount(totalPhotoCount) }} 帧影像</span>
           </p>
         </div>
-
-        <RouterLink
-          to="/footprint"
-          class="location-footprint-link flex shrink-0 items-center gap-1.5 rounded-full bg-primary-500 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-primary-600 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none lg:hidden"
-          title="3D 地球足迹 · 全屏沉浸查看"
-        >
-          <Globe2 class="h-3.5 w-3.5" />
-          <span>3D 地球</span>
-        </RouterLink>
       </div>
 
-      <!-- Mobile Row 1: Intuitive Labeled Mode Strip + 3D Globe -->
-      <div class="location-mobile-modes flex items-center gap-2 lg:hidden">
-        <div
-          class="location-mobile-mode-strip flex flex-1 min-w-0 items-center gap-1 overflow-x-auto no-scrollbar rounded-full p-1"
-          role="tablist"
-          aria-label="足迹视图模式"
-        >
-          <button
-            v-for="tab in modeTabs"
-            :key="`m-tab-${tab.id}`"
-            type="button"
-            role="tab"
-            :aria-selected="activeModeTab === tab.id"
-            :class="['location-mode-pill shrink-0', { 'is-active': activeModeTab === tab.id }]"
-            @click="switchModeTab(tab.id)"
-          >
-            <component :is="tab.icon" class="h-3.5 w-3.5 shrink-0" />
-            <span>{{ tab.label }}</span>
-          </button>
-        </div>
-        <RouterLink
-          to="/footprint"
-          class="location-globe-pill shrink-0 flex items-center gap-1 rounded-full bg-primary-500 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-primary-600"
-          title="3D 地球足迹"
-        >
-          <Globe2 class="h-3.5 w-3.5" />
-          <span>3D</span>
-        </RouterLink>
-      </div>
-
-      <!-- Mobile Row 2: Contextual Filter Pills (Level / Time / Back / Scene Actions) -->
-      <div
-        v-if="showLevelFilter || showTopYearFilter || parentRegion || level === 'scene'"
-        class="location-mobile-subbar flex items-center gap-1.5 overflow-x-auto no-scrollbar lg:hidden"
-      >
+      <!-- Mobile Single-Row Compact Control Dock (Zero Overflow, Single Row, Zero Duplicate Buttons!) -->
+      <div class="location-mobile-dock flex w-full min-w-0 items-center gap-1 lg:hidden">
+        <!-- Back to National Button when Drilled Down -->
         <button
           v-if="parentRegion"
           type="button"
-          class="location-mobile-chip is-accent shrink-0"
+          class="location-m-btn is-accent shrink-0"
           @click="stepBackRegion"
         >
-          <ArrowLeft class="h-3.5 w-3.5" />
-          <span>全国 · {{ parentRegion }}</span>
+          <ArrowLeft class="h-3.5 w-3.5 shrink-0" />
+          <span class="truncate max-w-[68px]">{{ parentRegion }}</span>
         </button>
 
+        <!-- 1. View Mode Trigger -->
         <button
-          v-if="showLevelFilter"
           type="button"
-          class="location-mobile-chip shrink-0"
+          class="location-m-btn is-mode flex-1 min-w-0 justify-center"
+          @click="openMobileSheet('view')"
+        >
+          <component :is="activeTabMeta.icon" class="h-3.5 w-3.5 text-primary-500 shrink-0" />
+          <span class="truncate font-semibold">{{ activeTabMeta.label }}</span>
+          <ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
+        </button>
+
+        <span v-if="showLevelFilter && !parentRegion" class="location-m-sep" aria-hidden="true" />
+
+        <!-- 2. Level Trigger -->
+        <button
+          v-if="showLevelFilter && !parentRegion"
+          type="button"
+          class="location-m-btn flex-1 min-w-0 justify-center"
           @click="openMobileSheet('level')"
         >
-          <MapPin class="h-3.5 w-3.5 text-primary-500" />
-          <span>{{ currentLevelLabel }}</span>
-          <ChevronDown class="h-3 w-3 opacity-65" />
+          <MapPin class="h-3.5 w-3.5 text-primary-500 shrink-0" />
+          <span class="truncate">{{ currentLevelLabel }}</span>
+          <ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
         </button>
 
+        <span class="location-m-sep" aria-hidden="true" />
+
+        <!-- 3. Time Range Trigger -->
         <button
           type="button"
-          class="location-mobile-chip shrink-0"
+          class="location-m-btn flex-[1.15] min-w-0 justify-center"
           @click="openMobileSheet('time')"
         >
-          <Calendar class="h-3.5 w-3.5 text-primary-500" />
-          <span>{{ yearFilterLabel }}</span>
-          <ChevronDown class="h-3 w-3 opacity-65" />
+          <Calendar class="h-3.5 w-3.5 text-primary-500 shrink-0" />
+          <span class="truncate">{{ yearFilterLabel }}</span>
+          <ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
         </button>
 
+        <!-- Add Scene Quick Icon (Only on Scene Level) -->
         <button
           v-if="level === 'scene'"
           type="button"
-          class="location-mobile-chip is-primary shrink-0"
+          class="location-m-icon-btn shrink-0"
+          title="新增景区"
+          aria-label="新增景区"
           @click="editingScene = null; showAddScene = true"
         >
           <Plus class="h-3.5 w-3.5" />
-          <span>新增景区</span>
         </button>
+
+        <!-- 4. Single 3D Globe Pill -->
+        <RouterLink
+          to="/footprint"
+          class="location-globe-pill shrink-0 flex items-center gap-1 rounded-full bg-primary-500 px-2.5 text-xs font-semibold text-white shadow-sm hover:bg-primary-600"
+          title="3D 地球足迹"
+        >
+          <Globe2 class="h-3.5 w-3.5 shrink-0" />
+          <span>3D</span>
+        </RouterLink>
       </div>
 
       <!-- Desktop Floating Glass Action & Mode Dock -->
@@ -152,7 +139,7 @@
             :key="opt.value"
             type="button"
             @click="filterStatus = opt.value as any"
-            :class="['location-seg-btn', { 'is-active': filterStatus === opt.value }]"
+            :class="['location-seg-btn', { 'is-active text-primary-500': filterStatus === opt.value }]"
           >
             {{ opt.label }}
           </button>
@@ -215,7 +202,7 @@
               @click="selectYear(year); showYearMenu = false"
               :class="['w-full px-3.5 py-1.5 text-left text-xs hover:bg-gray-100 dark:hover:bg-gray-700/70 transition-colors flex items-center justify-between tabular-nums', selectedYear === year ? 'text-primary-500 font-semibold' : 'text-gray-700 dark:text-gray-200']"
             >
-              <span>{{ year }} 年</span>
+              <span>{{ year }}年</span>
               <Check v-if="selectedYear === year" class="h-3.5 w-3.5" />
             </button>
           </div>
@@ -232,7 +219,7 @@
             :key="opt.value"
             type="button"
             @click="changeLevel(opt.value)"
-            :class="['location-seg-btn', { 'is-active': level === opt.value }]"
+            :class="['location-seg-btn', { 'is-active text-primary-500': level === opt.value }]"
           >
             {{ opt.label }}
           </button>
@@ -261,6 +248,7 @@
             :key="tab.id"
             type="button"
             role="tab"
+            :title="tab.title"
             :aria-selected="activeModeTab === tab.id"
             :class="['location-mode-pill', { 'is-active': activeModeTab === tab.id }]"
             @click="switchModeTab(tab.id)"
@@ -299,7 +287,22 @@
           <UnifiedDatePicker v-model="dateRangeEnd" type="date" placeholder="结束日期" value-format="YYYY-MM-DD" class="!w-full" />
         </div>
         <button v-for="year in availableYears" :key="`sheet-${year}`" type="button" :class="{ active: selectedYear === year }" @click="selectYear(year); closeMobileSheet()">
-          <span>{{ year }} 年</span><Check v-if="selectedYear === year" class="h-5 w-5" />
+          <span>{{ year }}年</span><Check v-if="selectedYear === year" class="h-5 w-5" />
+        </button>
+      </div>
+
+      <div v-else-if="activeMobileSheet === 'view'" class="location-view-bento">
+        <button
+          v-for="tab in modeTabs"
+          :key="`sheet-view-${tab.id}`"
+          type="button"
+          :title="tab.title"
+          :class="{ active: activeModeTab === tab.id }"
+          @click="switchModeTab(tab.id); closeMobileSheet()"
+        >
+          <component :is="tab.icon" class="h-5 w-5" />
+          <span>{{ tab.label }}</span>
+          <Check v-if="activeModeTab === tab.id" class="location-view-check h-4 w-4" />
         </button>
       </div>
 
@@ -486,25 +489,31 @@ const lastAdminLevel = ref<AdminLevel>(
 const isFullStageView = computed(() => (
   viewMode.value === 'map' || viewMode.value === 'trajectory' || viewMode.value === 'puzzle'
 ))
-const isImmersiveMap = computed(() => viewMode.value === 'map' || viewMode.value === 'trajectory')
+const isImmersiveMap = computed(() => (
+  viewMode.value === 'map' || viewMode.value === 'trajectory' || viewMode.value === 'puzzle'
+))
 const isChoroplethMap = computed(() => (
   viewMode.value === 'map' && level.value !== 'photo-map' && level.value !== 'scene'
 ))
 
 const modeTabs = [
-  { id: 'map' as ModeTabId, label: '地图', icon: Map },
-  { id: 'photo-map' as ModeTabId, label: '照片点', icon: Images },
-  { id: 'trajectory' as ModeTabId, label: '轨迹', icon: Route },
-  { id: 'puzzle' as ModeTabId, label: '拼图', icon: Shapes },
-  { id: 'timeline' as ModeTabId, label: '时间线', icon: Clock },
-  { id: 'statistics' as ModeTabId, label: '统计', icon: BarChart3 },
-  { id: 'grid' as ModeTabId, label: '列表', icon: LayoutGrid },
+  { id: 'map' as ModeTabId, label: '地图', title: '地图视图', icon: Map },
+  { id: 'photo-map' as ModeTabId, label: '照片点', title: '照片地图', icon: Images },
+  { id: 'trajectory' as ModeTabId, label: '轨迹', title: '轨迹视图', icon: Route },
+  { id: 'puzzle' as ModeTabId, label: '拼图', title: '照片拼图', icon: Shapes },
+  { id: 'timeline' as ModeTabId, label: '时间线', title: '时间轴视图', icon: Clock },
+  { id: 'statistics' as ModeTabId, label: '统计', title: '统计视图', icon: BarChart3 },
+  { id: 'grid' as ModeTabId, label: '列表', title: '网格视图', icon: LayoutGrid },
 ]
 
 const activeModeTab = computed<ModeTabId>(() => {
   if (viewMode.value === 'map' && level.value === 'photo-map') return 'photo-map'
   return viewMode.value as ModeTabId
 })
+
+const activeTabMeta = computed(() => (
+  modeTabs.find(t => t.id === activeModeTab.value) || modeTabs[0]
+))
 
 const switchModeTab = (tabId: ModeTabId) => {
   if (tabId === 'photo-map') {
@@ -535,11 +544,12 @@ const showLevelFilter = computed(() => (
 
 const showTopYearFilter = computed(() => !isChoroplethMap.value)
 
-type MobileSheet = 'time' | 'level'
+type MobileSheet = 'view' | 'time' | 'level'
 const activeMobileSheet = ref<MobileSheet>('time')
 const mobileSheetVisible = ref(false)
 
 const mobileSheetTitle = computed(() => ({
+  view: '切换浏览视图',
   time: '选择时间范围',
   level: '选择地图层级',
 }[activeMobileSheet.value]))
@@ -614,7 +624,7 @@ const levelMeta = computed(() => locationLevelMeta(level.value))
 const totalPhotoCount = computed(() => locations.value.reduce((sum, loc) => sum + (loc.count || 0), 0))
 
 const rangeLabel = computed(() => {
-  if (selectedYear.value) return `${selectedYear.value} 年`
+  if (selectedYear.value) return `${selectedYear.value}年`
   if (isCustomRange.value) {
     const [start, end] = dateRange.value || []
     if (start && end) return `${start.replaceAll('-', '.')} — ${end.replaceAll('-', '.')}`
@@ -624,7 +634,7 @@ const rangeLabel = computed(() => {
 })
 
 const yearFilterLabel = computed(() => {
-  if (selectedYear.value) return `${selectedYear.value} 年`
+  if (selectedYear.value) return `${selectedYear.value}年`
   if (!isCustomRange.value) return '全部时间'
   const [start, end] = dateRange.value || []
   if (!start || !end) return '自定义范围'
@@ -928,13 +938,43 @@ onMounted(() => {
   max-width: none;
   padding: 14px 20px 0;
   pointer-events: none;
-  transition: padding-right 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: padding 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* When right floating drawer is expanded on desktop choropleth map, align dock cleanly to the left of the drawer */
+/* Align floating top dock strictly within the map/canvas stage alongside side panels */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .location-trajectory-mode .location-toolbar {
+    padding-left: 328px;
+  }
+  .location-puzzle-mode .location-toolbar {
+    padding-right: 332px;
+  }
+}
+
 @media (min-width: 1024px) {
   .location-choropleth-mode:not(.is-drawer-collapsed) .location-toolbar {
     padding-right: 386px;
+  }
+  .location-trajectory-mode .location-toolbar {
+    padding-left: 332px;
+  }
+  .location-puzzle-mode .location-toolbar {
+    padding-right: 336px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .location-puzzle-mode .location-toolbar {
+    padding-right: 356px;
+  }
+}
+
+@media (min-width: 1536px) {
+  .location-trajectory-mode .location-toolbar {
+    padding-left: 368px;
+  }
+  .location-puzzle-mode .location-toolbar {
+    padding-right: 400px;
   }
 }
 
@@ -1046,69 +1086,120 @@ onMounted(() => {
   transform: translateY(-0.5px);
 }
 
-/* Compact medium desktop adaptation so labels never wrap awkwardly */
-@media (min-width: 1024px) and (max-width: 1360px) {
-  .location-mode-pill {
-    padding: 0 8.5px;
-    font-size: 12px;
+/* Compact medium desktop adaptation so labels never wrap or collide with side panels */
+@media (min-width: 1024px) and (max-width: 1380px) {
+  .location-toolbar-actions.ts-glass-toolbar {
     gap: 4px;
+    padding: 4px 5px;
+  }
+  .location-mode-pill {
+    padding: 0 7.5px;
+    font-size: 11.5px;
+    gap: 3.5px;
+  }
+  .location-dropdown-pill {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .location-globe-cta {
+    padding: 0 10px;
+    font-size: 11.5px;
   }
 }
 
-/* Mobile Floating Strips */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-.location-mobile-mode-strip {
+/* Mobile Single-Row Compact Control Dock */
+.location-mobile-dock {
+  padding: 4px;
+  border-radius: 999px;
   background: var(--location-control);
   border: 1px solid rgba(var(--theme-rgb), 0.18);
-  box-shadow: 0 8px 24px var(--location-shadow);
+  box-shadow: 0 8px 24px var(--location-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.24);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }
 
-.location-mobile-mode-strip .location-mode-pill {
-  height: 30px;
-  padding: 0 10px;
-  font-size: 12px;
-}
-
-.location-globe-pill {
-  height: 36px;
-  box-shadow: 0 6px 16px -4px rgba(var(--theme-rgb), 0.55);
-}
-
-.location-mobile-chip {
+.location-m-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 11px;
+  gap: 4px;
+  height: 32px;
+  padding: 0 8px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
   color: var(--location-text);
-  background: var(--location-control);
-  border: 1px solid rgba(var(--theme-rgb), 0.18);
-  box-shadow: 0 6px 18px var(--location-shadow);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  background: transparent;
+  transition: background-color 160ms ease, transform 140ms ease;
 }
 
-.location-mobile-chip.is-accent {
+.location-m-btn:active {
+  transform: scale(0.97);
+  background: rgba(var(--theme-rgb), 0.1);
+}
+
+.location-m-btn.is-accent {
   color: var(--theme-primary);
-  border-color: rgba(var(--theme-rgb), 0.36);
+  font-weight: 600;
+  background: rgba(var(--theme-rgb), 0.1);
 }
 
-.location-mobile-chip.is-primary {
-  color: #fff;
-  background: var(--theme-primary);
-  border-color: transparent;
+.location-m-sep {
+  width: 1px;
+  height: 15px;
+  flex-shrink: 0;
+  background: rgba(148, 163, 184, 0.26);
+}
+
+.location-m-icon-btn {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--theme-primary);
+  background: rgba(var(--theme-rgb), 0.12);
+}
+
+.location-globe-pill {
+  height: 32px;
+  box-shadow: 0 4px 12px -3px rgba(var(--theme-rgb), 0.55);
+}
+
+.location-view-bento {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 0 4px;
+}
+
+.location-view-bento button {
+  position: relative;
+  display: flex;
+  min-height: 68px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--ts-color-border);
+  border-radius: 16px;
+  color: var(--ts-color-text);
+  background: var(--ts-color-surface);
+  font-size: 13px;
+  font-weight: 550;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.location-view-bento button.active {
+  border-color: var(--theme-primary);
+  color: var(--theme-primary);
+  font-weight: 650;
+  background: rgba(var(--theme-rgb), 0.08);
+}
+
+.location-view-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
 }
 
 .location-title-meta {
@@ -1163,7 +1254,7 @@ onMounted(() => {
 
 @media (max-width: 767px) {
   .location-list:not(.location-immersive) {
-    padding-top: var(--ts-page-top);
+    padding-top: 10px;
   }
 }
 

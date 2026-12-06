@@ -29,9 +29,9 @@
               <span>{{ globalStats.country_count }} 国 · 全球</span>
             </RouterLink>
           </div>
-          <h2 class="passport-heading mt-0.5">探索中国</h2>
+          <h2 class="passport-heading mt-0.5">足迹概览</h2>
           <p class="passport-sub mt-0.5">
-            已走过 <b>{{ globalStats.province_count || 0 }}</b> / 34 个省级行政区
+            探索中国 · 已走过 <b>{{ globalStats.province_count || 0 }}</b> / 34 个省级行政区
           </p>
         </div>
       </div>

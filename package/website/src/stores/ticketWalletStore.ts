@@ -43,9 +43,14 @@ export const useTicketWalletStore = defineStore("ticket-wallet", () => {
             limit: 1000,
           });
           if (current !== generation) return;
-          all.push(...page.items);
-          total = page.total;
-          if (!page.items.length) break;
+          const pageItems = Array.isArray(page?.items)
+            ? page.items
+            : Array.isArray(page)
+              ? page
+              : [];
+          all.push(...pageItems);
+          total = typeof page?.total === "number" ? page.total : all.length;
+          if (!pageItems.length) break;
         } while (all.length < total);
         items.value = all;
         void loadStats(all, current);

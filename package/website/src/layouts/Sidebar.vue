@@ -204,7 +204,12 @@
         </el-popover>
       </div>
 
-      <nav class="lm-rail-nav">
+      <nav
+        ref="navScrollRef"
+        class="lm-rail-nav"
+        :class="{ 'has-overflow-bottom': navHasOverflowBottom }"
+        @scroll.passive="updateNavOverflow"
+      >
         <!-- One tinted pill travels between destinations instead of blinking. -->
         <span ref="activeGlow" class="lm-rail-glow" aria-hidden="true" />
         <section v-for="(section, sectionIndex) in desktopNavSections" :key="section.label" class="lm-rail-group">
@@ -294,13 +299,13 @@
         <button
           type="button"
           class="lm-rail-item"
-          :aria-label="isDarkMode ? '切换为晨曦浅色模式' : '切换为曜石暗房模式'"
-          :title="pinned ? undefined : (isDarkMode ? '切换浅色模式' : '切换暗房模式')"
+          :aria-label="isDarkMode ? `切换为${lightSkinLabel}` : '切换为曜石暗房模式'"
+          :title="pinned ? undefined : (isDarkMode ? `切换${lightSkinLabel}` : '切换暗房模式')"
           @click="toggleDarkroom"
         >
           <Sun v-if="isDarkMode" class="h-[18px] w-[18px] shrink-0 text-amber-400" />
           <MoonStar v-else class="h-[18px] w-[18px] shrink-0" />
-          <span class="lm-rail-label">{{ isDarkMode ? '晨曦纸本' : '曜石暗房' }}</span>
+          <span class="lm-rail-label">{{ isDarkMode ? lightSkinLabel : '曜石暗房' }}</span>
         </button>
 
         <SidebarTaskManager :is-collapsed="!pinned" />
@@ -411,7 +416,8 @@ const store = usePhotoStore()
 const userStore = useUserStore()
 const uiStore = useUiStore()
 const notificationStore = useNotificationStore()
-const { isDarkMode, setMode } = injectTheme()
+const { isDarkMode, currentSkin, setMode } = injectTheme()
+const lightSkinLabel = computed(() => (currentSkin.value === 'warm' ? '暖调银盐' : '晨曦纸本'))
 
 const toggleDarkroom = () => {
   setMode(isDarkMode.value ? 'light' : 'dark')
@@ -475,10 +481,19 @@ const isDesktopNavActive = (item: AppNavItem) => {
  * the active link in the scroll container's coordinates.
  */
 const sidebarRef = ref<HTMLElement | null>(null)
+const navScrollRef = ref<HTMLElement | null>(null)
+const navHasOverflowBottom = ref(false)
 const activeGlow = ref<HTMLElement | null>(null)
 let glowFrame = 0
 
+function updateNavOverflow() {
+  const nav = navScrollRef.value
+  if (!nav) return
+  navHasOverflowBottom.value = nav.scrollHeight - nav.scrollTop - nav.clientHeight > 4
+}
+
 function placeActiveGlow() {
+  updateNavOverflow()
   const sidebar = sidebarRef.value
   const glow = activeGlow.value
   const nav = glow?.parentElement
@@ -806,6 +821,7 @@ watch(
 
 <style scoped>
 .lm-rail {
+  --rail-outer-left: 14px;
   --rail-compact-width: 64px;
   --rail-icon: 22px;
   --rail-shell-pad: 8px;
@@ -816,7 +832,7 @@ watch(
   --rail-copy-opacity: 0;
   position: relative;
   width: calc(var(--rail-compact-width) + 28px);
-  padding: 14px 0 14px 14px;
+  padding: 14px 0 14px var(--rail-outer-left);
   background: transparent;
   transition: width var(--rail-transition);
 }
@@ -1047,6 +1063,8 @@ watch(
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
+}
+.lm-rail-nav.has-overflow-bottom {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
 }
@@ -1210,7 +1228,7 @@ watch(
   position: absolute;
   z-index: 6;
   top: 30px;
-  left: calc(14px + var(--rail-compact-width) - 10px);
+  left: calc(var(--rail-outer-left) + var(--rail-compact-width) - 10px);
   display: grid;
   width: 20px;
   height: 36px;
@@ -1340,6 +1358,48 @@ watch(
 .lm-rail-account-caret { flex-shrink: 0; margin-left: auto; color: var(--ts-color-text-tertiary); opacity: var(--rail-copy-opacity); transition: opacity var(--rail-transition); }
 
 .lm-rail-foot :deep(.el-dropdown) { width: 100%; }
+
+/* 笔记本常见视口高度（≤860px）紧凑纵向节律，展开与收起保持完全一致（0 纵向位移） */
+@media (max-height: 860px) {
+  .lm-rail {
+    --rail-outer-left: 12px;
+    padding: 10px 0 10px var(--rail-outer-left);
+  }
+  .lm-rail-shell {
+    gap: 2px;
+    padding-block: 9px;
+  }
+  .lm-rail-brand {
+    height: 38px;
+  }
+  .lm-rail-logo-expand {
+    top: 3px;
+  }
+  .lm-rail-search {
+    padding: 1px 0 3px;
+  }
+  .lm-rail-search-field,
+  .lm-rail-search-icon,
+  .lm-rail-input {
+    height: 34px;
+    min-height: 34px;
+  }
+  .lm-rail-group-heading {
+    height: 17px;
+  }
+  .lm-rail-item,
+  .lm-rail-ai,
+  .lm-rail-account,
+  .lm-rail-add {
+    height: 34px;
+  }
+  .lm-rail-foot {
+    padding-top: 2px;
+  }
+  .lm-rail-foot::before {
+    margin: 1px 10px 3px;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .lm-rail, .lm-rail-shell, .lm-rail-word, .lm-rail-label,

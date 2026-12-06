@@ -54,7 +54,7 @@
           <article v-for="album in displayedAlbums" :key="album.id" class="album-book">
             <RouterLink :to="`/album/${album.id}`" class="album-book-link" :aria-label="`打开相册 ${album.title}`" @click.capture="guardAlbumClick" @touchstart.passive="onAlbumTouchStart(album, $event)">
               <div class="album-book-cover">
-                <img v-if="album.cover.id && !failedAlbumCovers.has(album.cover.thumbnail)" :src="album.cover.preview || album.cover.thumbnail" alt="" loading="lazy" @error="failedAlbumCovers.add(album.cover.thumbnail)" />
+                <img v-if="album.cover?.id && !failedAlbumCovers.has(album.cover.thumbnail)" :src="album.cover.preview || album.cover.thumbnail" alt="" loading="lazy" @error="failedAlbumCovers.add(album.cover.thumbnail)" />
                 <FolderHeart v-else aria-hidden="true" class="album-book-placeholder" />
               </div>
               <div class="album-book-caption">
@@ -415,8 +415,9 @@ const loadMemoryPreviews = async (append = false) => {
   memoryLoadError.value = false
   try {
     const data = await memoryApi.list('confirmed', append ? memoryPreviews.value.length : 0, 12)
-    memoryPreviews.value = append ? [...memoryPreviews.value, ...data.items] : data.items
-    memoryTotal.value = data.total
+    const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : []
+    memoryPreviews.value = append ? [...memoryPreviews.value, ...items] : items
+    memoryTotal.value = typeof data?.total === 'number' ? data.total : memoryPreviews.value.length
   } catch { memoryLoadError.value = true }
   finally { memoryLoading.value = false }
 }

@@ -677,7 +677,7 @@ const handleSelectRegion = async (name: string, count: number) => {
       if (times.length > 0) {
         const minDate = new Date(Math.min(...times))
         const maxDate = new Date(Math.max(...times))
-        regionFirstVisit.value = `${minDate.getFullYear()}.${String(minDate.getMonth() + 1).padStart(2, '0')}.${String(minDate.getDate()).padStart(2, '0')}`
+        regionFirstVisit.value = `${minDate.getFullYear()}年${minDate.getMonth() + 1}月${minDate.getDate()}日`
         if (minDate.getFullYear() === maxDate.getFullYear() && minDate.getMonth() === maxDate.getMonth()) {
           regionTimeSpan.value = `${minDate.getFullYear()}年${minDate.getMonth() + 1}月`
         } else {

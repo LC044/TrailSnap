@@ -92,7 +92,7 @@
           <div class="mb-2.5 flex items-center justify-between">
             <h2 class="flex items-center gap-1.5 text-xs font-bold tracking-wider uppercase text-[var(--ts-color-text-secondary)]">
               <Sparkles class="h-3.5 w-3.5 text-[var(--ts-journal-focus)]" />
-              <span>灵感意境词</span>
+              <span>你可以这样搜</span>
             </h2>
             <IconButton label="隐藏搜索建议" @click="showExamples = false"><X class="h-4 w-4" /></IconButton>
           </div>
@@ -106,7 +106,7 @@
         </section>
         <section v-for="group in browseGroups" :key="group.id">
           <div class="mb-3 flex items-center justify-between"><h2 class="ts-section-title text-gray-900 dark:text-white">{{ group.title }}</h2><button v-if="!embedded" class="flex min-h-11 items-center text-sm text-gray-500 dark:text-gray-400" :aria-label="`查看更多${group.title}`" @click="router.push(group.route)">更多<ChevronRight class="h-4 w-4" /></button></div>
-          <div v-if="group.data?.representatives.length" class="search-cover-strip" @scroll.passive="onGroupScroll(group.id, $event)">
+          <div v-if="group.data?.representatives?.length" class="search-cover-strip" @scroll.passive="onGroupScroll(group.id, $event)">
             <button v-for="item in group.data.representatives" :key="item.entity_id" class="search-cover-card text-left" @click="openRepresentative(group.id, group.route, item)">
               <div class="relative aspect-square overflow-hidden rounded-3xl bg-gray-100 dark:bg-gray-800">
                 <SmartAlbumCover :type="group.id" :icon="group.icon" :data="{ item_count: 1, photo_count: item.photo_count, representatives: [item] }" :alt-prefix="item.name" />

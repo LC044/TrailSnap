@@ -109,16 +109,16 @@ onMounted(() => { if (historyPanel.value && router.currentRoute.value.hash === '
 const titles: Record<string, string> = { organize: '整理文件夹', rename: '批量修改文件名', album: '批量创建相册', cleanup: '照片清理', metadata: '拍摄信息修复', undo: '恢复原路径' }
 const paths: Record<ToolKind, string> = { organize: '/toolbox/organize', rename: '/toolbox/rename', album: '/toolbox/albums', cleanup: '/toolbox/duplicate', metadata: '/toolbox/time-from-filename' }
 const toolGroups = [
-  { title: '底片净化 · 清理冗余', tools: [
-    { path: '/toolbox/duplicate', title: '重复照片清理', desc: '精准识别哈希一致的完全重复文件', icon: Copy },
-    { path: '/toolbox/similar', title: '相似连拍比对', desc: '聚合连拍与相近构图，挑出最佳一帧', icon: Images },
-    { path: '/toolbox/cleanup', title: '低质量与废片清理', desc: '筛查模糊、过曝或无意义截图', icon: Trash2 },
+  { title: '照片清理', tools: [
+    { path: '/toolbox/duplicate', title: '重复照片', desc: '精准识别哈希一致的完全重复文件', icon: Copy },
+    { path: '/toolbox/similar', title: '相似照片', desc: '聚合连拍与相近构图，挑出最佳一帧', icon: Images },
+    { path: '/toolbox/cleanup', title: '低质量照片', desc: '筛查模糊、过曝或无意义截图', icon: Trash2 },
   ] },
-  { title: '馆藏编目 · 归档整理', tools: [
-    { path: '/toolbox/organize', title: '智能目录整理', desc: '按拍摄年月或地点自动重排物理目录', icon: FolderOpen },
-    { path: '/toolbox/rename', title: '批量规则重命名', desc: '统一照片命名模板，注入时间与相机信息', icon: Tag },
-    { path: '/toolbox/albums', title: '按规则批量建册', desc: '根据目录或时间段一键生成多本影集', icon: Images },
-    { path: '/toolbox/time-from-filename', title: '修正拍摄时间戳', desc: '从文件名解析并写回缺失的 EXIF 时间', icon: Clock3 },
+  { title: '照片整理', tools: [
+    { path: '/toolbox/organize', title: '整理文件夹', desc: '按拍摄年月或地点自动重排物理目录', icon: FolderOpen },
+    { path: '/toolbox/rename', title: '批量修改文件名', desc: '统一照片命名模板，注入时间与相机信息', icon: Tag },
+    { path: '/toolbox/albums', title: '批量创建相册', desc: '根据目录或时间段一键生成多本影集', icon: Images },
+    { path: '/toolbox/time-from-filename', title: '修正拍摄信息', desc: '从文件名解析并写回缺失的 EXIF 时间', icon: Clock3 },
   ] },
 ]
 const basename = (path: string) => path.split(/[\\/]/).at(-1) || path

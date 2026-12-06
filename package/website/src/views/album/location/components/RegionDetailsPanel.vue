@@ -32,10 +32,10 @@
       <div class="relative z-10 px-3.5 pb-3.5 pt-6">
         <h2 class="region-hero__title">{{ selectedRegion }}</h2>
         <div class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-white/85 tabular-nums">
-          <span><b>{{ selectedRegionCount.toLocaleString() }}</b> 张影像</span>
+          <span><span>照片数量</span> <b>{{ selectedRegionCount.toLocaleString() }}</b> 张</span>
           <template v-if="regionFirstVisit">
             <span class="opacity-50">·</span>
-            <span>首次点亮 {{ regionFirstVisit }}</span>
+            <span><span>首次点亮</span> <span>{{ regionFirstVisit }}</span></span>
           </template>
         </div>
       </div>
@@ -82,7 +82,7 @@
     <div v-if="regionSubLevel && regionTotalCount > 0" class="region-progress-card p-3.5 rounded-2xl">
       <div class="flex justify-between items-baseline mb-2">
         <div>
-          <div class="text-xs font-bold">{{ selectedRegion }}探索度</div>
+          <div class="text-xs font-bold">{{ selectedRegion }}探索进度</div>
           <div class="text-[11px] opacity-70 mt-0.5 tabular-nums">
             已点亮 {{ regionExploredCount }} / {{ regionTotalCount }} 个{{ regionSubLevel === 'city' ? '城市' : '区县' }}
           </div>
@@ -174,7 +174,7 @@
     <div v-if="regionSubLevel && regionRecentVisits.length > 0" class="space-y-2">
       <h3 class="section-title flex items-center gap-1.5">
         <MapPin class="w-3.5 h-3.5 text-primary-500" />
-        <span>最近到访</span>
+        <span>最近去过</span>
       </h3>
       <div class="space-y-1.5">
         <div

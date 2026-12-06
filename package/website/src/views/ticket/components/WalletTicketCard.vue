@@ -168,6 +168,13 @@
             </div>
           </div>
 
+          <div
+            v-if="hasCustomTitle"
+            class="mt-1.5 truncate text-xs font-semibold text-gray-700 dark:text-gray-200"
+          >
+            {{ ticket.title }}
+          </div>
+
           <!-- Bottom Time & Mobile Seat Row -->
           <div class="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
             <span class="font-mono tracking-tight">
@@ -272,7 +279,7 @@
                   emit('edit');
                 "
               >
-                <Pencil />编辑票据
+                <Pencil />编辑
               </button>
               <button
                 class="ts-action-row text-red-600 dark:text-red-400"
@@ -393,6 +400,17 @@ const props = defineProps<{
   compact?: boolean;
   showYear?: boolean;
 }>();
+
+const hasCustomTitle = computed(() => {
+  const { from, to, title } = props.ticket;
+  if (!from || !to || !title) return false;
+  const normalized = title.trim();
+  return (
+    normalized !== `${from} → ${to}` &&
+    normalized !== `${from}-${to}` &&
+    normalized !== `${from} - ${to}`
+  );
+});
 
 const emit = defineEmits<{
   open: [];

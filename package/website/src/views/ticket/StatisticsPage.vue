@@ -3,7 +3,7 @@
     <!-- ================= 1. EDITORIAL HEADER & FILTER DECK ================= -->
     <header class="mb-5 flex flex-wrap items-center justify-between gap-4">
       <div class="flex items-center gap-3 min-w-0">
-        <BackButton label="返回票夹" @click="goBack" />
+        <BackButton label="返回列表" @click="goBack" />
         <div class="min-w-0">
           <h1 class="journal-page-title">出行概览</h1>
         </div>
@@ -111,7 +111,7 @@
             </div>
 
             <div class="mt-4 flex items-baseline gap-2">
-              <span class="font-mono text-3xl sm:text-4xl md:text-[42px] font-black leading-none tracking-tight text-gray-900 dark:text-white">
+              <span class="metric-value font-mono text-3xl sm:text-4xl md:text-[42px] font-black leading-none tracking-tight text-gray-900 dark:text-white">
                 {{ formatNumber(animatedDistance) }}
               </span>
               <span class="font-mono text-sm font-medium text-gray-400 dark:text-gray-500">
@@ -162,7 +162,7 @@
               </span>
             </div>
             <div class="my-3 flex items-baseline gap-1.5">
-              <span class="font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
+              <span class="metric-value font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
                 {{ formatNumber(animatedCount) }}
               </span>
               <span class="text-xs text-gray-400 dark:text-gray-500">段</span>
@@ -184,7 +184,7 @@
               </span>
             </div>
             <div class="my-3 flex items-baseline gap-1.5">
-              <span class="font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
+              <span class="metric-value font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
                 {{ formatNumber(animatedHours) }}
               </span>
               <span class="text-xs text-gray-400 dark:text-gray-500">小时</span>
@@ -206,7 +206,7 @@
               </span>
             </div>
             <div class="my-3 flex items-baseline gap-1.5">
-              <span class="font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
+              <span class="metric-value font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
                 {{ formatNumber(animatedCities) }}
               </span>
               <span class="text-xs text-gray-400 dark:text-gray-500">座</span>
@@ -231,7 +231,7 @@
               </span>
             </div>
             <div class="my-3 flex items-baseline gap-1 min-w-0">
-              <span class="truncate font-mono text-xl sm:text-2xl md:text-[28px] font-extrabold tracking-tight text-gray-900 dark:text-white">
+              <span class="metric-value truncate font-mono text-xl sm:text-2xl md:text-[28px] font-extrabold tracking-tight text-gray-900 dark:text-white">
                 {{ formattedAmount }}
               </span>
               <span class="shrink-0 text-xs text-gray-400 dark:text-gray-500">元</span>

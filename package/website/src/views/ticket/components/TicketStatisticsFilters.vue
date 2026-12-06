@@ -1,31 +1,19 @@
 <template>
   <div class="stats-filter-deck flex flex-wrap items-center gap-2 sm:gap-2.5">
-    <!-- Transport Mode Quick Segmented Capsule -->
-    <div
-      class="inline-flex max-w-full items-center overflow-x-auto rounded-full border border-gray-200/85 bg-white/85 p-1 shadow-sm backdrop-blur-md ts-scrollbar-hidden dark:border-white/10 dark:bg-[#181e28]/90"
-      role="group"
-      aria-label="交通方式"
-    >
-      <button
-        v-for="item in modeOptions"
-        :key="item.key"
-        type="button"
-        :aria-pressed="transport === item.key"
-        class="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 sm:px-3 text-xs font-medium transition-all duration-200"
-        :class="
-          transport === item.key
-            ? 'bg-gray-900 text-white shadow-sm dark:bg-white dark:text-gray-900'
-            : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'
-        "
-        @click="transport = item.key"
+    <!-- Period, Passenger & Transport Selectors + Refresh -->
+    <div class="flex flex-1 sm:flex-initial flex-wrap items-center gap-2 min-w-0">
+      <el-select
+        v-model="transport"
+        aria-label="交通方式"
+        size="default"
+        class="stats-pill-select flex-1 sm:w-[132px] sm:flex-none"
       >
-        <component :is="item.icon" v-if="item.icon" class="h-3 w-3 shrink-0" />
-        <span>{{ item.label }}</span>
-      </button>
-    </div>
+        <el-option label="全部交通" value="all" />
+        <el-option label="高铁动车" value="highspeed" />
+        <el-option label="普速列车" value="normal" />
+        <el-option label="航空机票" value="flight" />
+      </el-select>
 
-    <!-- Period & Passenger Selectors + Refresh -->
-    <div class="flex flex-1 sm:flex-initial items-center gap-2 min-w-0">
       <el-select
         v-model="period"
         aria-label="时间范围"
@@ -87,7 +75,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { RefreshCw, RotateCcw, TrainFront, Plane } from "lucide-vue-next";
+import { RefreshCw, RotateCcw } from "lucide-vue-next";
 
 defineProps<{
   years: number[];
@@ -99,13 +87,6 @@ const period = defineModel<string>("period", { required: true });
 const passenger = defineModel<string>("passenger", { required: true });
 const transport = defineModel<string>("transport", { required: true });
 const emit = defineEmits<{ refresh: [] }>();
-
-const modeOptions = [
-  { key: "all", label: "全部", icon: null },
-  { key: "highspeed", label: "高铁", icon: TrainFront },
-  { key: "normal", label: "普速", icon: TrainFront },
-  { key: "flight", label: "飞机", icon: Plane },
-] as const;
 
 const hasActiveFilter = computed(
   () =>

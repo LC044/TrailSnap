@@ -28,6 +28,16 @@
 
     <!-- Detail Studio Content -->
     <template v-else-if="ticket">
+      <!-- Summary Header -->
+      <div class="mb-3 flex items-baseline justify-between gap-2">
+        <h3 class="truncate text-base font-bold text-gray-900 dark:text-white">
+          {{ ticket.title }}
+        </h3>
+        <span class="shrink-0 text-xs font-medium text-gray-500 dark:text-gray-400">
+          {{ ticketLabel(ticket.type) }}{{ ticket.code ? ` · ${ticket.code}` : '' }}
+        </span>
+      </div>
+
       <!-- 1. Interactive 3D Flippable Commemorative Pass Stage -->
       <CommemorativePassCard
         :ticket="ticket"
@@ -318,7 +328,7 @@
                 emit('paper', ticket);
               "
             >
-              <Ticket />大屏纪念票面
+              <Ticket />纪念票面
             </button>
             <button
               class="ts-action-row"

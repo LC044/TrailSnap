@@ -279,7 +279,6 @@
           'hero-subdued': playing || activeRouteIndex >= 0 || !!selectedCity,
           'hero-mobile-hidden': heroAutoHiddenOnMobile,
         }"
-        aria-hidden="true"
       >
         <p class="hero-eyebrow">
           <span class="diamond">✦</span>

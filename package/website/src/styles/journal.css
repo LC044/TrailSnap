@@ -1355,24 +1355,127 @@ html.dark .lm-ambient-img {
 }
 
 @media (max-width: 767px) {
-  .lm-home { --lm-gutter: 16px; padding-top: 14px; padding-bottom: 24px; }
-  .lm-home-head { align-items: flex-end; margin-bottom: 14px; }
-  .lm-home-date { margin-bottom: 5px; font-size: 10px; letter-spacing: .14em; }
-  .lm-home-title { font-size: 29px; }
-  .lm-home-actions { gap: 7px; }
-  .lm-home-round { width: 40px; min-height: 40px; }
-  .lm-home-import { width: 40px !important; min-height: 40px !important; padding: 0 !important; }
+  .lm-home { --lm-gutter: 16px; padding-top: 10px; padding-bottom: 24px; }
+  .lm-home-head { align-items: center; margin-bottom: 10px; }
+  .lm-home-date { margin-bottom: 2px; font-size: 9.5px; letter-spacing: .12em; }
+  .lm-home-title { font-size: 23px; }
+  .lm-home-actions { gap: 6px; padding-bottom: 0; }
+  .lm-home-round { width: 36px; min-height: 36px; }
+  .lm-home-round svg, .lm-home-import svg { width: 15.5px; height: 15.5px; }
+  .lm-home-import { width: 36px !important; min-height: 36px !important; padding: 0 !important; }
   .lm-home-import span { display: none; }
 
-  .lm-hero { min-height: clamp(380px, 108vw, 490px); border-radius: 24px; }
-  .lm-hero-copy { gap: 9px; padding: 18px; }
-  .lm-hero-title { font-size: clamp(28px, 8.2vw, 38px); }
-  .lm-hero-meta { font-size: 12.5px; gap: 8px; }
-  .lm-hero-narrative { font-size: 12.5px; -webkit-line-clamp: 2; }
-  .lm-hero-progress { top: 13px; right: 16px; left: 16px; }
-  .lm-hero-kicker { font-size: 9.5px; letter-spacing: .13em; }
-  .lm-hero-mini-roll { gap: 5px; padding: 3px; }
-  .lm-mini-thumb { width: 30px; height: 30px; border-radius: 7px; }
+  .lm-hero { min-height: clamp(360px, 102vw, 460px); border-radius: 22px; cursor: pointer; }
+  .lm-hero-reticle { display: none; }
+  .lm-hero-progress { top: 12px; right: 14px; left: 14px; gap: 4px; }
+  .lm-hero-seg { height: 2.5px; }
+
+  /* 有照片时：压低遮罩至底部 34%，隐藏大标题与大白按钮，释放 80%+ 纯净画面 */
+  .lm-hero.has-cover-photo .lm-hero-shade {
+    background:
+      linear-gradient(180deg, rgb(6 8 12 / 26%) 0%, transparent 18%),
+      linear-gradient(to top, rgb(5 7 11 / 72%) 0%, rgb(5 7 11 / 28%) 20%, transparent 36%);
+  }
+
+  .lm-hero.has-cover-photo .lm-hero-kicker,
+  .lm-hero.has-cover-photo .lm-hero-title,
+  .lm-hero.has-cover-photo .lm-hero-meta,
+  .lm-hero.has-cover-photo .lm-hero-narrative,
+  .lm-hero.has-cover-photo .lm-hero-bottom-bar {
+    display: none;
+  }
+
+  .lm-hero.has-cover-photo .lm-hero-copy {
+    padding: 14px 16px;
+    gap: 0;
+  }
+
+  .lm-hero-mobile-top {
+    position: absolute;
+    top: 23px;
+    left: 14px;
+    right: 14px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+
+  .lm-hero-m-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2.5px 9px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: rgb(255 255 255 / 94%);
+    background: rgb(8 10 15 / 34%);
+    border: 1px solid rgb(255 255 255 / 18%);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+
+  .lm-hero-m-count {
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    color: rgb(255 255 255 / 82%);
+    background: rgb(8 10 15 / 28%);
+  }
+
+  .lm-hero-mobile-caption {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .lm-hero-m-lead {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: #fff;
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 1.42;
+    letter-spacing: -.01em;
+    text-shadow: 0 2px 12px rgb(0 0 0 / 45%);
+  }
+
+  .lm-hero-m-sub {
+    margin-top: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: rgb(255 255 255 / 78%);
+    font-size: 11.5px;
+    font-weight: 500;
+    text-shadow: 0 1px 8px rgb(0 0 0 / 40%);
+  }
+
+  .lm-hero-m-open {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 999px;
+    color: #fff;
+    background: rgb(255 255 255 / 16%);
+    border: 1px solid rgb(255 255 255 / 24%);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+
+  /* 空状态下的移动端兜底排版 */
+  .lm-hero:not(.has-cover-photo) .lm-hero-copy { gap: 8px; padding: 18px; }
+  .lm-hero:not(.has-cover-photo) .lm-hero-title { font-size: clamp(24px, 7vw, 32px); }
+  .lm-hero:not(.has-cover-photo) .lm-hero-narrative { font-size: 12.5px; -webkit-line-clamp: 2; }
+  .lm-hero-mini-roll { display: none; }
 
   /* 移动端脉搏带：紧凑四宫格感 */
   .lm-pulse-ribbon {

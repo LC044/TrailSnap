@@ -3,20 +3,8 @@
     <div id="tianditu-map" class="w-full h-full z-10 overflow-hidden"></div>
     <MapUnavailable v-if="mapError" :error="mapError" class="absolute inset-0 z-20" retryable @retry="initializeMap" />
 
-    <div class="photo-map-top-veil" aria-hidden="true"></div>
-    <div class="photo-map-title">
-      <p class="la-eyebrow"><span class="la-eyebrow-dot" aria-hidden="true"></span>照片地图 · PHOTO MAP</p>
-      <h2 class="la-display photo-map-name">照片地图</h2>
-      <p class="photo-map-sub">{{ level === 'scene' ? '按景区聚合照片落点' : '按城市聚合照片落点' }} · 缩放地图查看</p>
-    </div>
-    <div class="photo-map-hint">
-      <span>点击聚合点展开</span>
-      <i aria-hidden="true"></i>
-      <span>滚轮缩放</span>
-    </div>
-    
     <!-- Loading Overlay -->
-    <div v-if="loading" class="absolute inset-0 z-50 flex items-center justify-center bg-white/50 backdrop-blur-sm">
+    <div v-if="loading" class="absolute inset-0 z-50 flex items-center justify-center bg-white/50 dark:bg-gray-900/50 backdrop-blur-sm">
       <div class="w-8 h-8 border-4 border-primary-500 border-t-transparent rounded-full animate-spin"></div>
     </div>
   </div>
@@ -586,77 +574,14 @@ onUnmounted(() => {
 }
 
 .photo-map-stage { background: var(--ts-color-page); }
-.photo-map-top-veil {
-  position: absolute;
-  z-index: 11;
-  inset: 0 0 auto;
-  height: 132px;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    var(--ts-color-page) 0%,
-    color-mix(in srgb, var(--ts-color-page) 68%, transparent) 30%,
-    transparent 100%
-  );
+
+html.dark #tianditu-map .tdt-tile-pane img {
+  filter: invert(0.88) hue-rotate(175deg) saturate(0.65) brightness(0.66) contrast(1.14);
 }
-.photo-map-title {
-  position: absolute;
-  z-index: 12;
-  top: 14px;
-  left: 20px;
-  max-width: 300px;
-  padding: 9px 15px 10px;
-  border: 1px solid var(--ts-color-border);
-  border-radius: 18px;
-  background: var(--ts-glass-bg);
-  box-shadow: var(--ts-shadow-glass);
-  -webkit-backdrop-filter: blur(var(--ts-glass-blur-panel)) saturate(var(--ts-glass-saturation));
-  backdrop-filter: blur(var(--ts-glass-blur-panel)) saturate(var(--ts-glass-saturation));
-  pointer-events: none;
-}
-.photo-map-name {
-  margin: 3px 0 0;
-  font-size: 19px;
-  line-height: 1.2;
-}
-.photo-map-sub {
-  margin: 3px 0 0;
-  color: var(--ts-color-text-secondary);
-  font-size: 11px;
-  line-height: 1.4;
-}
-.photo-map-hint {
-  position: absolute;
-  z-index: 12;
-  bottom: 24px;
-  left: 50%;
-  display: flex;
-  transform: translateX(-50%);
-  align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
-  border: 1px solid var(--ts-color-border);
-  border-radius: 999px;
-  background: var(--ts-glass-bg);
-  box-shadow: var(--ts-shadow-glass);
-  -webkit-backdrop-filter: blur(var(--ts-glass-blur-panel));
-  backdrop-filter: blur(var(--ts-glass-blur-panel));
-  color: var(--ts-color-text-secondary);
-  font-size: 10.5px;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-}
-.photo-map-hint i {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--ts-color-text-tertiary);
-}
-@media (max-width: 767px) {
-  .photo-map-title { top: 128px; left: 14px; max-width: calc(100% - 28px); padding: 11px 14px; }
-  .photo-map-name { font-size: 26px; }
-  .photo-map-sub { font-size: 10px; }
-  .photo-map-top-veil { height: 150px; }
-  .photo-map-hint { bottom: calc(var(--ts-tabbar-h, 92px) + 10px); }
+
+@media (max-width: 1023px) {
+  #tianditu-map .tdt-top.tdt-left {
+    top: 58px;
+  }
 }
 </style>

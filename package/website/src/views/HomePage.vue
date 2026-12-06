@@ -44,8 +44,8 @@
         <button
           type="button"
           class="lm-home-round"
-          :aria-label="isDarkMode ? '切换为晨曦纸本' : '切换为曜石暗房'"
-          :title="isDarkMode ? '切换为晨曦纸本' : '切换为曜石暗房'"
+          :aria-label="isDarkMode ? `切换为${currentSkin === 'warm' ? '暖调银盐' : '晨曦纸本'}` : '切换为曜石暗房'"
+          :title="isDarkMode ? `切换为${currentSkin === 'warm' ? '暖调银盐' : '晨曦纸本'}` : '切换为曜石暗房'"
           @click="setMode(isDarkMode ? 'light' : 'dark')"
         >
           <Sun v-if="isDarkMode" class="text-amber-400" />
@@ -75,9 +75,11 @@
       <section
         ref="featuredElement"
         class="lm-hero"
+        :class="{ 'has-cover-photo': Boolean(coverPhoto) }"
         aria-label="精选影像"
         :aria-busy="mediaLoading"
         tabindex="0"
+        @click="handleHeroTap"
         @keydown.left.prevent="turnCover(-1)"
         @keydown.right.prevent="turnCover(1)"
         @pointermove="trackCoverPoint"
@@ -133,11 +135,35 @@
           </button>
         </div>
 
+        <!-- 移动端顶部轻量标签栏：不遮挡画面主体 -->
+        <div v-if="coverPhoto" class="lm-hero-mobile-top md:hidden">
+          <span class="lm-hero-m-pill">
+            {{ [isAnniversary ? '那年今日' : '精选回顾', coverAge].filter(Boolean).join(' · ') }}
+          </span>
+          <span v-if="featuredPhotos.length > 1" class="lm-hero-m-count lm-mono">
+            {{ coverIndex + 1 }} / {{ featuredPhotos.length }}
+          </span>
+        </div>
+
         <div v-if="mediaLoading && !coverPhoto" class="lm-hero-copy lm-hero-copy--idle" role="status">
           <p class="lm-hero-kicker"><span>DARKROOM DEVELOPING</span></p>
           <h2 class="lm-display lm-hero-title">正在显影你的手记…</h2>
         </div>
         <div v-else :key="`copy-${coverIndex}`" class="lm-hero-copy">
+          <!-- 移动端极简两行图注（仅在有照片时启用，把 80%+ 空间还给画面） -->
+          <div v-if="coverPhoto" class="lm-hero-mobile-caption md:hidden">
+            <div class="min-w-0 flex-1">
+              <p class="lm-hero-m-lead">
+                {{ coverPhoto.image_description?.narrative || coverPlace || formatPhotoDate(coverPhoto, true) || '珍藏影像' }}
+              </p>
+              <p v-if="coverPhoto.image_description?.narrative || (coverPlace && formatPhotoDate(coverPhoto, true))" class="lm-hero-m-sub">
+                {{ [formatPhotoDate(coverPhoto, true), coverPlace].filter(Boolean).join(' · ') }}
+              </p>
+            </div>
+            <span class="lm-hero-m-open" aria-hidden="true">
+              <ArrowUpRight class="h-3.5 w-3.5" />
+            </span>
+          </div>
           <p class="lm-hero-kicker">
             <span class="lm-hero-pill-tag">{{ coverPhoto ? (isAnniversary ? '那年今日 · ARCHIVE' : '精选展映 · FEATURED') : mediaError ? '连接中断' : 'FIRST ROLL · 序章' }}</span>
             <span v-if="coverAge" class="lm-hero-age">{{ coverAge }}</span>
@@ -163,7 +189,7 @@
           <div class="lm-hero-bottom-bar">
             <div class="lm-hero-actions">
               <button v-if="coverPhoto" type="button" class="lm-hero-cta lm-sheen" @click="openCover">
-                <span>步入画面</span>
+                <span>打开影像</span>
                 <ArrowUpRight />
               </button>
               <button v-else-if="mediaError" type="button" class="lm-hero-cta" @click="loadMedia">
@@ -270,7 +296,7 @@
         @click="toggleInsights"
       >
         <BarChart3 class="h-4 w-4 text-[var(--ts-journal-focus)]" />
-        <span>{{ insightsExpanded ? '收起数据透视' : '全景数据台' }}</span>
+        <span>{{ insightsExpanded ? '收起概览' : '图库概览' }}</span>
         <ChevronDown class="h-3.5 w-3.5 transition-transform duration-300" :class="{ 'rotate-180': insightsExpanded }" />
       </button>
     </section>
@@ -312,8 +338,8 @@
             <span class="lm-tile-tag">3D GLOBE ATLAS</span>
           </span>
           <span class="lm-tile-text">
-            <strong>足迹博物志</strong>
-            <span v-if="footprintData?.city_count">已点亮 {{ footprintData.city_count }} 座城市 · 旋转地球重温山海</span>
+            <strong>足迹地图</strong>
+            <span v-if="footprintData?.city_count">已走过 {{ footprintData.city_count }} 座城市 · 旋转地球重温山海</span>
             <span v-else>在三维地球与城市拼图上重温远方</span>
           </span>
           <ArrowUpRight class="lm-tile-arrow" aria-hidden="true" />
@@ -350,7 +376,7 @@
           <p class="lm-eyebrow">{{ recentImports ? 'FRESH IMPORTS · 刚刚入藏' : 'LATEST ROLL · 最近显影' }}</p>
           <h2 id="lm-recent-title" class="lm-title">{{ recentImports ? '最近导入' : '最近拍摄' }}</h2>
         </div>
-        <RouterLink to="/photos" class="lm-more">步入光影长卷 <ArrowRight /></RouterLink>
+        <RouterLink to="/photos" class="lm-more">全部照片 <ArrowRight /></RouterLink>
       </div>
       <HorizontalStrip v-if="recentPhotos.length" :label="recentImports ? '最近导入' : '最近拍摄'" strip-class="lm-filmstrip">
         <button
@@ -478,7 +504,7 @@ defineOptions({ name: 'HomePage' })
 
 const uploadStore = useUploadStore()
 const uiStore = useUiStore()
-const { isDarkMode, setMode } = injectTheme()
+const { isDarkMode, currentSkin, setMode } = injectTheme()
 const showDisplayDiagnostics = import.meta.env.DEV && new URLSearchParams(window.location.search).get('displayDiagnostics') === '1'
 const showStorageDialog = ref(false)
 const insightsExpanded = ref(false)
@@ -826,6 +852,12 @@ function openPhoto(photos: Photo[], index: number, event?: MouseEvent) {
   const source = (event?.currentTarget as HTMLElement | null) ?? featuredElement.value
   viewerOrigin = source
   flyPhotoIntoViewer(source, aspectOf(photo?.width, photo?.height), () => openViewer(photos, index))
+}
+
+function handleHeroTap(event: MouseEvent) {
+  if (!coverPhoto.value) return
+  if (event.target instanceof Element && event.target.closest('button, a')) return
+  openCover()
 }
 
 function openCover() {

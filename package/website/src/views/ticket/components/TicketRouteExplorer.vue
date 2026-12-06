@@ -28,7 +28,7 @@
         <div
           class="inline-flex items-center rounded-xl bg-gray-100/90 p-0.5 dark:bg-white/[0.06]"
           role="group"
-          aria-label="地图视图模式"
+          aria-label="地图视图"
         >
           <button
             v-for="tab in tabs"
@@ -50,7 +50,7 @@
         <button
           type="button"
           class="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-gray-200/85 bg-white text-gray-600 shadow-sm transition-all hover:border-primary-500/45 hover:text-primary-600 dark:border-white/10 dark:bg-white/[0.05] dark:text-gray-300 dark:hover:text-primary-400"
-          aria-label="全屏沉浸式地图"
+          aria-label="放大地图"
           title="全屏展开图谱"
           @click="expanded = true"
         >

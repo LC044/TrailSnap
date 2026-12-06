@@ -17,7 +17,7 @@
           </div>
         </div>
         <header class="auth-heading">
-          <h1 id="login-title">欢迎回到影集</h1>
+          <h1 id="login-title">欢迎回来</h1>
           <p>步入你的私人光影博物志，重温每一段旅途与日常</p>
         </header>
         <el-form ref="loginFormRef" :model="loginForm" :rules="rules" label-position="top" size="large" class="auth-form" @submit.prevent="handleLogin">

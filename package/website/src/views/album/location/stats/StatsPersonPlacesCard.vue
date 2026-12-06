@@ -49,7 +49,7 @@ async function fetchPeople() {
   loading.value = true; error.value = false; expanded.clear(); failedCovers.clear()
   try {
     const result = await locationService.getTopPersonPlaces(props.level, props.startDate, props.endDate, props.parentRegion)
-    if (id === request) people.value = result
+    if (id === request) people.value = Array.isArray(result) ? result : []
   } catch { if (id === request) error.value = true }
   finally { if (id === request) loading.value = false }
 }

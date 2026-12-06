@@ -2,34 +2,20 @@
   <div class="commemorative-stage select-none">
     <!-- Top Stage Controls: Style Switcher + 3D Flip + PNG Save -->
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-1.5 rounded-full bg-gray-100/90 p-1 dark:bg-white/[0.06]">
-        <template v-if="ticket.type === 'train'">
-          <button
-            type="button"
-            class="rounded-full px-3 py-1 text-xs font-medium transition-all"
-            :class="
-              paperStyle === 'blue'
-                ? 'bg-sky-600 text-white shadow-sm'
-                : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'
-            "
-            @click="paperStyle = 'blue'"
-          >
-            磁介质蓝票
-          </button>
-          <button
-            type="button"
-            class="rounded-full px-3 py-1 text-xs font-medium transition-all"
-            :class="
-              paperStyle === 'red'
-                ? 'bg-rose-600 text-white shadow-sm'
-                : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'
-            "
-            @click="paperStyle = 'red'"
-          >
-            复古软纸红票
-          </button>
-        </template>
-        <template v-else>
+      <div class="flex items-center gap-1.5">
+        <select
+          v-if="ticket.type === 'train'"
+          v-model="paperStyle"
+          aria-label="票面样式"
+          class="ts-input !h-8 !w-auto !rounded-full !py-0 !pl-3 !pr-7 text-xs font-medium"
+        >
+          <option value="blue">磁介质蓝票</option>
+          <option value="red">复古软纸红票</option>
+        </select>
+        <div
+          v-else
+          class="flex items-center gap-1.5 rounded-full bg-gray-100/90 p-1 dark:bg-white/[0.06]"
+        >
           <button
             type="button"
             class="rounded-full px-3 py-1 text-xs font-medium transition-all"
@@ -54,7 +40,7 @@
           >
             黑金纪念牌
           </button>
-        </template>
+        </div>
       </div>
 
       <div class="flex items-center gap-1.5">

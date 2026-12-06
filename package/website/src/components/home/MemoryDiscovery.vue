@@ -42,8 +42,8 @@ const total = ref(0)
 onMounted(async () => {
   try {
     const data = await memoryApi.list('candidate', 0, 3)
-    items.value = data.items
-    total.value = data.total
+    items.value = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : []
+    total.value = typeof data?.total === 'number' ? data.total : items.value.length
   } catch {
     // 首页模块是增强内容，失败时静默隐藏，不影响首页主数据。
   }
