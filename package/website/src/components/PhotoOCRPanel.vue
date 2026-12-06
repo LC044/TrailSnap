@@ -41,6 +41,7 @@ import {
     ScanText
 } from 'lucide-vue-next'
 import type { OCRRecord } from '@/api/ocr'
+import { copyTextToClipboard } from '@/utils/clipboard'
 import { ElMessage } from 'element-plus'
 
 interface Props {
@@ -53,59 +54,18 @@ interface Props {
 const props = defineProps<Props>()
 const emit = defineEmits(['close', 'click-record'])
 
-const handleOCRClick = (record: OCRRecord) => {
+const handleOCRClick = async (record: OCRRecord) => {
     emit('click-record', record)
 
-    // 复制到剪贴板（带完整容错+降级）
-    if (record?.text) { // 先判断record.text是否存在
+    if (record?.text) {
         const text = record.text.trim()
         if (!text) return ElMessage.warning('无可复制的文本')
-
-        // 方案1：优先使用原生 Clipboard API（现代浏览器）
-        if (navigator?.clipboard) { // 双层判断：navigator和clipboard都存在
-            try {
-                navigator.clipboard.writeText(text)
-                ElMessage.success('复制成功')
-            } catch (err) {
-                // API调用失败，降级到方案2
-                fallbackCopyToClipboard(text)
-            }
-        } 
-        // 方案2：降级到document.execCommand（兼容旧浏览器/非安全上下文）
-        else {
-            fallbackCopyToClipboard(text)
-        }
-    }
-}
-
-// 降级复制方法（无依赖，兼容所有浏览器）
-const fallbackCopyToClipboard = (text: string) => {
-    // 创建隐藏的文本框
-    const textArea = document.createElement('textarea')
-    textArea.value = text
-    // 避免滚动条/页面闪烁
-    textArea.style.position = 'fixed'
-    textArea.style.top = '-9999px'
-    textArea.style.left = '-9999px'
-    textArea.style.opacity = '0'
-    document.body.appendChild(textArea)
-
-    // 选中文本并复制
-    textArea.select()
-    textArea.setSelectionRange(0, text.length) // 兼容移动设备
-
-    try {
-        const isSuccess = document.execCommand('copy')
-        if (isSuccess) {
+        const ok = await copyTextToClipboard(text)
+        if (ok) {
             ElMessage.success('复制成功')
         } else {
             ElMessage.warning('复制失败，请手动选中文本复制')
         }
-    } catch (err) {
-        ElMessage.error('复制失败，请手动选中文本复制')
-    } finally {
-        // 无论成败，都移除临时文本框
-        document.body.removeChild(textArea)
     }
 }
 </script>
