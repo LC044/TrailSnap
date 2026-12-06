@@ -31,9 +31,16 @@
               </ol>
               <p v-if="portable">引用其他位置的原照片时，仍需保留那些文件夹和磁盘。</p>
               <template v-else>
-                <label for="migration-target" class="block">新的空文件夹</label>
-                <el-input id="migration-target" v-model="migrationPath" :disabled="busy" placeholder="输入完整目录路径" />
-                <button class="ts-button ts-button-secondary" :disabled="busy || !migrationPath.trim()" @click="saveMigration">保存搬迁位置</button>
+                <label for="migration-target" class="block">新的空文件夹（本机磁盘或外接移动硬盘）</label>
+                <div class="flex flex-col gap-3 sm:flex-row">
+                  <el-input id="migration-target" v-model="migrationPath" :disabled="busy" placeholder="选择或输入本机/外接移动硬盘上的空目录完整路径" />
+                  <button type="button" class="ts-button ts-button-secondary shrink-0" :disabled="busy" @click="choose('migration')">选择文件夹</button>
+                </div>
+                <p class="text-xs leading-relaxed">支持本机其他分区与 USB / 雷电外接硬盘；不支持 SMB / NFS 等网络共享盘。若原照片存放在 NAS 或共享盘上，无需搬迁数据目录，请直接添加外部照片目录。</p>
+                <div class="flex flex-wrap gap-3">
+                  <button type="button" class="ts-button ts-button-secondary" :disabled="busy || !migrationPath.trim()" @click="saveMigration">保存搬迁位置</button>
+                  <button type="button" class="ts-button ts-button-secondary" :disabled="busy" @click="openExternalGallery">前往照片目录挂载 NAS 原图</button>
+                </div>
               </template>
               <button class="ts-button ts-button-secondary" :disabled="busy" @click="store.safeExit()">安全退出行影集</button>
             </div>
@@ -160,7 +167,7 @@ import { FolderOpen } from 'lucide-vue-next'
 import { ElMessageBox } from 'element-plus'
 import { isTauriApp } from '@/config/server'
 import { useDesktopDataDirectoryStore } from '@/stores/desktopDataDirectory'
-import { openDesktopDataDirectory, openDesktopInstanceDirectory, prepareDesktopMigration, restartDesktop, openPreviousDesktopLibrary, openLinkedDesktopLibrary } from '@/api/desktopDataDirectory'
+import { openDesktopDataDirectory, openDesktopInstanceDirectory, restartDesktop, openPreviousDesktopLibrary, openLinkedDesktopLibrary } from '@/api/desktopDataDirectory'
 const store = useDesktopDataDirectoryStore()
 const sourceMode = ref<'legacy' | 'current'>('current')
 const showCopyForm = ref(false)
@@ -214,12 +221,16 @@ async function load() {
   if (!legacySource.value) legacySource.value = store.discovery?.candidates[0]?.path || ''
   if (!store.discovery?.completed && !store.discovery?.dismissed && (store.discovery?.candidates.length || store.discovery?.notices.length)) selectMode('legacy')
 }
-async function choose(kind: 'source' | 'target') {
+async function choose(kind: 'source' | 'target' | 'migration') {
   choosing.value = true
   try {
     const { open } = await import('@tauri-apps/plugin-dialog')
     const selected = await open({ directory: true, multiple: false, title: kind === 'source' ? '选择旧版本的数据文件夹' : '选择新的空文件夹' })
-    if (typeof selected === 'string') { if (kind === 'source') legacySource.value = selected; else target.value = selected }
+    if (typeof selected === 'string') {
+      if (kind === 'source') legacySource.value = selected
+      else if (kind === 'migration') migrationPath.value = selected
+      else target.value = selected
+    }
   } catch (cause) { store.error = String(cause) }
   finally { choosing.value = false }
 }
@@ -249,13 +260,17 @@ async function openPrevious() {
   try { await openPreviousDesktopLibrary() }
   catch (cause) { store.handleStoppedOperation(cause); restarting.value = false }
 }
+async function openExternalGallery() {
+  const { default: router } = await import('@/router')
+  await router.push({ path: '/settings', hash: '#external' })
+}
 async function saveMigration() { await store.save(migrationPath.value.trim()) }
 async function migrate() {
   try { await ElMessageBox.confirm('等待上传和后台任务结束后重启并复制，原目录保留。', '搬迁图库', { confirmButtonText: '重启并搬迁', cancelButtonText: '取消' }) }
   catch { return }
   restarting.value = true
-  try { await prepareDesktopMigration(); await restartDesktop() }
-  catch (cause) { store.handleStoppedOperation(cause); restarting.value = false }
+  try { await store.startMigration() }
+  finally { restarting.value = false }
 }
 onMounted(() => { if (isTauriApp()) void load() })
 </script>

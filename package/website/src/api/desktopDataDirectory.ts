@@ -25,6 +25,7 @@ export const setDesktopDataDirectory = (path: string | null) =>
   invoke<void>('desktop_set_data_directory', { path })
 export const openDesktopDataDirectory = () => invoke<void>('desktop_open_data_directory')
 export const prepareDesktopMigration = () => invoke<void>('desktop_prepare_migration')
+export const cancelDesktopMigration = () => invoke<void>('desktop_cancel_migration')
 export const openDesktopInstanceDirectory = () => invoke<void>('desktop_open_instance_directory')
 export const previewPortableMigration = (sourcePath?: string) => invoke<PortablePreview>('desktop_migration_preview', { sourcePath: sourcePath || null })
 export const convertPortableInstance = (path: string, copyExternal: boolean, sourcePath?: string, activate = true) => invoke<void>('desktop_convert_portable', { path, copyExternal, sourcePath: sourcePath || null, activate })

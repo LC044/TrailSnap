@@ -14,6 +14,10 @@ impl Drain {
         Self { purpose: purpose.into(), receiver }
     }
 
+    pub fn purpose(&self) -> &str {
+        &self.purpose
+    }
+
     pub fn for_operation(&self, purpose: &str) -> Result<watch::Receiver<Option<Result<(), String>>>, String> {
         if self.purpose != purpose {
             return Err("正在处理另一个图库操作，请等待其结束并重启后重试。".into());

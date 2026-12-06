@@ -4628,6 +4628,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "futures-util",
+ "libc",
  "minisign-verify",
  "reqwest 0.12.28",
  "semver",

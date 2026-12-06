@@ -338,7 +338,167 @@ fn canonical_directory(path: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+pub(crate) fn network_target_error(kind: &str) -> String {
+    format!(
+        "数据目录包含 SQLite 数据库与本地 AI 模型，不支持放在{kind}上（易导致迁移卡死或数据库锁死损坏）。请改选本机磁盘或 USB/雷电外接移动硬盘；若需管理 NAS 或共享盘上的原照片，请前往“设置 → 照片目录”直接添加共享文件夹。"
+    )
+}
+
+pub(crate) fn classify_network_mount(
+    fstype: &str,
+    is_local_flag: Option<bool>,
+    is_unc_or_remote: bool,
+) -> Option<&'static str> {
+    if is_unc_or_remote {
+        return Some("SMB/UNC 网络共享盘");
+    }
+    match fstype.trim().to_ascii_lowercase().as_str() {
+        "smbfs" | "cifs" | "smb" | "smb2" | "smb3" => return Some("SMB 网络共享盘"),
+        "nfs" | "nfs3" | "nfs4" => return Some("NFS 网络共享盘"),
+        "afpfs" | "afp" => return Some("AFP 网络共享盘"),
+        "webdav" | "davfs" | "davfs2" => return Some("WebDAV 网络盘"),
+        "sshfs" | "fuse.sshfs" | "osxfuse_sshfs" | "macfuse_sshfs" | "fuse.rclone" | "9p"
+        | "ncpfs" | "afs" => return Some("网络挂载盘"),
+        _ => {}
+    }
+    if is_local_flag == Some(false) {
+        return Some("网络挂载盘");
+    }
+    None
+}
+
+fn is_unc_path_str(value: &str) -> bool {
+    if value.starts_with(r"\\?\UNC\") || value.starts_with("//") {
+        return true;
+    }
+    if let Some(rest) = value.strip_prefix(r"\\?\") {
+        return rest.starts_with(r"\\");
+    }
+    value.starts_with(r"\\")
+}
+
+#[cfg(target_os = "linux")]
+fn unescape_mountinfo_path(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let bytes = raw.as_bytes();
+    let mut idx = 0;
+    while idx < bytes.len() {
+        if bytes[idx] == b'\\' && idx + 3 < bytes.len() {
+            if let Ok(octal) = std::str::from_utf8(&bytes[idx + 1..idx + 4]) {
+                if let Ok(code) = u8::from_str_radix(octal, 8) {
+                    out.push(code as char);
+                    idx += 4;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[idx] as char);
+        idx += 1;
+    }
+    out
+}
+
+fn detect_network_mount(canonical_ancestor: &Path, raw_target: &Path) -> Option<&'static str> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetDriveTypeW(root_path_name: *const u16) -> u32;
+        }
+        if is_unc_path_str(&raw_target.to_string_lossy())
+            || is_unc_path_str(&canonical_ancestor.to_string_lossy())
+        {
+            return classify_network_mount("", None, true);
+        }
+        if let Some(Component::Prefix(prefix)) = canonical_ancestor.components().next() {
+            let mut root = PathBuf::from(prefix.as_os_str());
+            root.push(r"\");
+            let wide: Vec<u16> = root.as_os_str().encode_wide().chain(Some(0)).collect();
+            if unsafe { GetDriveTypeW(wide.as_ptr()) } == 4 {
+                return Some("映射网络盘");
+            }
+        }
+        None
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{CStr, CString};
+        use std::os::unix::ffi::OsStrExt;
+        let _ = raw_target;
+        let Ok(c_path) = CString::new(canonical_ancestor.as_os_str().as_bytes()) else {
+            return None;
+        };
+        let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statfs(c_path.as_ptr(), &mut stat) } != 0 {
+            return None;
+        }
+        let fstype = unsafe { CStr::from_ptr(stat.f_fstypename.as_ptr()) }.to_string_lossy();
+        let is_local = (stat.f_flags & libc::MNT_LOCAL as u32) != 0;
+        classify_network_mount(&fstype, Some(is_local), false)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = raw_target;
+        let Ok(content) = fs::read_to_string("/proc/self/mountinfo") else {
+            return None;
+        };
+        let target_str = canonical_ancestor.to_string_lossy();
+        let target_trimmed = target_str.trim_end_matches('/');
+        let target_norm = if target_trimmed.is_empty() { "/" } else { target_trimmed };
+        let mut best_fstype: Option<String> = None;
+        let mut best_len = 0usize;
+        for line in content.lines() {
+            let Some((left, right)) = line.split_once(" - ") else {
+                continue;
+            };
+            let left_fields: Vec<&str> = left.split_whitespace().collect();
+            let Some(fstype) = right.split_whitespace().next() else {
+                continue;
+            };
+            if left_fields.len() < 5 {
+                continue;
+            }
+            let mount_raw = unescape_mountinfo_path(left_fields[4]);
+            let mount_trimmed = mount_raw.trim_end_matches('/');
+            let mount = if mount_trimmed.is_empty() { "/" } else { mount_trimmed };
+            let matched = target_norm == mount
+                || (mount == "/" && target_norm.starts_with('/'))
+                || (mount != "/"
+                    && target_norm.starts_with(mount)
+                    && target_norm.as_bytes().get(mount.len()) == Some(&b'/'));
+            if matched && mount.len() >= best_len {
+                best_len = mount.len();
+                best_fstype = Some(fstype.to_string());
+            }
+        }
+        best_fstype
+            .as_deref()
+            .and_then(|fstype| classify_network_mount(fstype, None, false))
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (canonical_ancestor, raw_target);
+        None
+    }
+}
+
 pub(crate) fn validate_target(source: &Path, target: &Path) -> Result<PathBuf, String> {
+    validate_target_with_detector(source, target, detect_network_mount)
+}
+
+pub(crate) fn validate_target_with_detector<F>(
+    source: &Path,
+    target: &Path,
+    detector: F,
+) -> Result<PathBuf, String>
+where
+    F: FnOnce(&Path, &Path) -> Option<&'static str>,
+{
+    #[cfg(windows)]
+    if is_unc_path_str(&target.to_string_lossy()) {
+        return Err(network_target_error("SMB/UNC 网络共享盘"));
+    }
     if !target.is_absolute()
         || target
             .components()
@@ -353,7 +513,11 @@ pub(crate) fn validate_target(source: &Path, target: &Path) -> Result<PathBuf, S
         suffix.push(ancestor.file_name().ok_or("目标目录无效")?.to_os_string());
         ancestor = ancestor.parent().ok_or("目标目录无效")?;
     }
-    let mut target = canonical_directory(ancestor)?;
+    let canonical_ancestor = canonical_directory(ancestor)?;
+    if let Some(kind) = detector(&canonical_ancestor, target) {
+        return Err(network_target_error(kind));
+    }
+    let mut target = canonical_ancestor;
     for component in suffix.into_iter().rev() {
         target.push(component);
     }
@@ -588,6 +752,53 @@ mod tests {
         state.authorize_migration(&root.join("target")).unwrap();
         state.config.lock().unwrap().pending_root = Some(root.join("other"));
         assert!(!state.consume_migration_authorization().unwrap());
+    }
+
+    #[test]
+    fn rejects_network_mounts_before_creating_target_directory() {
+        assert_eq!(
+            classify_network_mount("smbfs", Some(false), false),
+            Some("SMB 网络共享盘")
+        );
+        assert_eq!(
+            classify_network_mount("nfs", Some(false), false),
+            Some("NFS 网络共享盘")
+        );
+        assert_eq!(
+            classify_network_mount("apfs", Some(true), false),
+            None
+        );
+        assert_eq!(
+            classify_network_mount("exfat", Some(true), false),
+            None
+        );
+        assert_eq!(
+            classify_network_mount("customfs", Some(false), false),
+            Some("网络挂载盘")
+        );
+        assert_eq!(
+            classify_network_mount("", None, true),
+            Some("SMB/UNC 网络共享盘")
+        );
+
+        let (root, state) = fixture();
+        let smb_mount = root.join("smb-share");
+        fs::create_dir_all(&smb_mount).unwrap();
+        let smb_target = smb_mount.join("TrailSnap库");
+        let err = validate_target_with_detector(&state.root(), &smb_target, |_, _| {
+            Some("SMB 网络共享盘")
+        })
+        .unwrap_err();
+        assert!(err.contains("不支持放在SMB 网络共享盘上"));
+        assert!(err.contains("照片目录"));
+        assert!(!smb_target.exists(), "must not leave empty target dir on SMB share");
+
+        let external_ssd = root.join("usb-ssd/TrailSnap库");
+        let accepted =
+            validate_target_with_detector(&state.root(), &external_ssd, |_, _| None).unwrap();
+        assert_eq!(accepted, canonical_directory(&external_ssd).unwrap());
+        assert!(external_ssd.is_dir());
+        fs::remove_dir_all(root).unwrap();
     }
 }
 

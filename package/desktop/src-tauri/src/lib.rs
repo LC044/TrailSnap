@@ -21,12 +21,26 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use tauri::{Emitter, Manager, RunEvent};
+
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MigrationProgress {
+    stage: String,
+    completed: u64,
+    total: u64,
+    bytes_done: u64,
+    bytes_total: u64,
+}
 
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,11 +50,17 @@ struct RuntimeStatus {
     phase: String,
     message: Option<String>,
     ready: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    migration_progress: Option<MigrationProgress>,
+    #[serde(default)]
+    cancellable: bool,
 }
 
 #[derive(Default)]
 struct DesktopState {
     child: Mutex<Option<Child>>,
+    migration_child: Arc<Mutex<Option<Child>>>,
+    migration_cancelled: Arc<AtomicBool>,
     status: Arc<Mutex<RuntimeStatus>>,
     activity: Arc<Mutex<(bool, usize)>>,
     drain: Mutex<Option<maintenance_wait::Drain>>,
@@ -177,9 +197,107 @@ async fn drain_desktop(app: &tauri::AppHandle, purpose: &str) -> Result<(), Stri
 
 #[tauri::command]
 async fn desktop_wait_for_drain(app: tauri::AppHandle) -> Result<(), String> {
-    let receiver = app.state::<DesktopState>().drain.lock().expect("drain poisoned")
-        .as_ref().ok_or("没有正在等待的图库操作")?.receiver.clone();
-    maintenance_wait::wait(receiver, Duration::from_secs(30)).await
+    let (purpose, receiver) = {
+        let state = app.state::<DesktopState>();
+        let drain = state.drain.lock().expect("drain poisoned");
+        let active = drain.as_ref().ok_or("没有正在等待的图库操作")?;
+        (active.purpose().to_string(), active.receiver.clone())
+    };
+    maintenance_wait::wait(receiver, Duration::from_secs(30)).await?;
+    if purpose == "migration" {
+        if let Some(target) = app.state::<DataDirectory>().pending() {
+            app.state::<DataDirectory>().authorize_migration(&target)?;
+        }
+    }
+    Ok(())
+}
+
+fn migration_stage_message(stage: &str) -> &'static str {
+    match stage {
+        "scanning" => "正在扫描需要搬迁的图库文件，请勿关闭行影集",
+        "database" => "正在整理图库数据库索引，请勿关闭行影集",
+        "copying" => "正在复制并校验数据目录，请勿关闭行影集",
+        "publishing" => "正在完成数据目录切换，请勿关闭行影集",
+        _ => "正在迁移数据目录，请勿关闭行影集",
+    }
+}
+
+fn resolve_migration_outcome(
+    succeeded: bool,
+    exit_desc: &str,
+    stderr: &str,
+    cancelled: bool,
+) -> Result<(), String> {
+    if succeeded && !cancelled {
+        return Ok(());
+    }
+    if cancelled {
+        return Err("已取消本次数据搬迁，原数据目录完整保留。".into());
+    }
+    let trimmed = stderr.trim();
+    if trimmed.is_empty() {
+        Err(format!(
+            "数据迁移进程异常中止（{exit_desc}），已保留原数据目录。可查看原目录下的 logs/migration.log 了解详情。"
+        ))
+    } else {
+        Err(trimmed.to_string())
+    }
+}
+
+fn cleanup_owned_staging(staging: &Path) {
+    let valid_name = staging
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(".trailsnap-migration-"));
+    if !valid_name {
+        return;
+    }
+    if let Ok(meta) = fs::symlink_metadata(staging) {
+        if !meta.file_type().is_symlink() && meta.is_dir() {
+            let _ = fs::remove_dir_all(staging);
+        }
+    }
+}
+
+#[tauri::command]
+fn desktop_cancel_migration(app: tauri::AppHandle) -> Result<(), String> {
+    let state = app.state::<DesktopState>();
+    let pid = state
+        .migration_child
+        .lock()
+        .expect("migration child poisoned")
+        .as_ref()
+        .map(Child::id)
+        .ok_or("当前没有正在执行的数据搬迁")?;
+    state.migration_cancelled.store(true, Ordering::SeqCst);
+    let current_progress = state
+        .status
+        .lock()
+        .expect("desktop status poisoned")
+        .migration_progress
+        .clone();
+    update_status(
+        &app,
+        RuntimeStatus {
+            phase: "migrating".into(),
+            message: Some("正在取消搬迁并清理临时文件…".into()),
+            migration_progress: current_progress,
+            cancellable: false,
+            ..Default::default()
+        },
+    );
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/pid", &pid.to_string(), "/t", "/f"])
+            .creation_flags(0x08000000)
+            .output();
+    }
+    #[cfg(unix)]
+    unsafe {
+        let _ = libc::kill(pid as i32, libc::SIGTERM);
+    }
+    Ok(())
 }
 
 async fn drain_desktop_inner(app: &tauri::AppHandle) -> Result<(), String> {
@@ -384,6 +502,7 @@ fn spawn_server_attempt(app: tauri::AppHandle, ai_gateway_port: u16, attempt: us
             phase: "starting".into(),
             message: Some("正在启动本地服务".into()),
             ready: false,
+            ..Default::default()
         },
     );
 
@@ -502,6 +621,7 @@ fn spawn_server_attempt(app: tauri::AppHandle, ai_gateway_port: u16, attempt: us
                         phase: "failed".into(),
                         message: Some(message),
                         ready: false,
+                        ..Default::default()
                     },
                 );
                 break;
@@ -521,6 +641,7 @@ fn spawn_server_attempt(app: tauri::AppHandle, ai_gateway_port: u16, attempt: us
                         phase: "failed".into(),
                         message: Some("等待本地服务启动超时，请检查日志".into()),
                         ready: false,
+                        ..Default::default()
                     },
                 );
                 break;
@@ -603,6 +724,7 @@ fn spawn_server_attempt(app: tauri::AppHandle, ai_gateway_port: u16, attempt: us
                                 phase: "ready".into(),
                                 message: None,
                                 ready: true,
+                                ..Default::default()
                             },
                         );
                         break;
@@ -720,6 +842,7 @@ pub fn run() {
             import_flow::desktop_open_linked_library,
             desktop_convert_portable,
             desktop_prepare_migration,
+            desktop_cancel_migration,
             desktop_safe_exit,
             desktop_wait_for_drain,
             desktop_prepare_update,
@@ -761,11 +884,16 @@ pub fn run() {
                         if !authorized {
                             handle.state::<DataDirectory>().finish_migration(Err("上次退出未完成安全准备。请重新保存目录，并使用“安全重启并迁移”等待上传和任务结束。".into()))?;
                         } else {
+                            let state = handle.state::<DesktopState>();
+                            state.migration_cancelled.store(false, Ordering::SeqCst);
+                            let cancelled_flag = state.migration_cancelled.clone();
+                            let migration_slot = state.migration_child.clone();
                             update_status(
                                 &handle,
                                 RuntimeStatus {
                                     phase: "migrating".into(),
                                     message: Some("正在迁移数据目录，请勿关闭行影集".into()),
+                                    cancellable: true,
                                     ..Default::default()
                                 },
                             );
@@ -775,6 +903,7 @@ pub fn run() {
                                 .resource_dir()
                                 .map_err(|err| err.to_string())?;
                             let executable = server_executable(&resource_dir);
+                            let progress_handle = handle.clone();
                             let migrated = tauri::async_runtime::spawn_blocking(move || {
                                 let mut command = Command::new(executable);
                                 command
@@ -784,20 +913,92 @@ pub fn run() {
                                     .arg("--parent-pid")
                                     .arg(std::process::id().to_string())
                                     .env("PYTHONIOENCODING", "utf-8")
-                                    .stdin(Stdio::null());
+                                    .env("TS_MIGRATION_PROGRESS", "1")
+                                    .stdin(Stdio::null())
+                                    .stdout(Stdio::null())
+                                    .stderr(Stdio::piped());
                                 #[cfg(windows)]
                                 command.creation_flags(0x08000000);
-                                let output = command
-                                    .output()
+                                let mut child = command
+                                    .spawn()
                                     .map_err(|err| format!("无法启动数据迁移：{err}"))?;
-                                if output.status.success() {
-                                    Ok(())
-                                } else {
-                                    Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+                                let stderr = child
+                                    .stderr
+                                    .take()
+                                    .ok_or_else(|| "无法读取数据迁移进度流".to_string())?;
+                                *migration_slot.lock().expect("migration child poisoned") =
+                                    Some(child);
+                                let mut error_lines = String::new();
+                                let mut owned_staging: Option<PathBuf> = None;
+                                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                                    if let Ok(payload) = serde_json::from_str::<Value>(&line) {
+                                        if payload["migrationProgress"] == true {
+                                            if let Some(dir) = payload["staging"].as_str() {
+                                                owned_staging = Some(PathBuf::from(dir));
+                                            }
+                                            let stage = payload["stage"]
+                                                .as_str()
+                                                .unwrap_or("copying")
+                                                .to_string();
+                                            let progress = MigrationProgress {
+                                                stage: stage.clone(),
+                                                completed: payload["completed"]
+                                                    .as_u64()
+                                                    .unwrap_or(0),
+                                                total: payload["total"].as_u64().unwrap_or(0),
+                                                bytes_done: payload["bytesDone"]
+                                                    .as_u64()
+                                                    .unwrap_or(0),
+                                                bytes_total: payload["bytesTotal"]
+                                                    .as_u64()
+                                                    .unwrap_or(0),
+                                            };
+                                            let is_cancelled =
+                                                cancelled_flag.load(Ordering::SeqCst);
+                                            update_status(
+                                                &progress_handle,
+                                                RuntimeStatus {
+                                                    phase: "migrating".into(),
+                                                    message: Some(if is_cancelled {
+                                                        "正在取消搬迁并清理临时文件…".into()
+                                                    } else {
+                                                        migration_stage_message(&stage).into()
+                                                    }),
+                                                    migration_progress: Some(progress),
+                                                    cancellable: !is_cancelled,
+                                                    ..Default::default()
+                                                },
+                                            );
+                                            continue;
+                                        }
+                                    }
+                                    if !error_lines.is_empty() {
+                                        error_lines.push('\n');
+                                    }
+                                    error_lines.push_str(&line);
                                 }
+                                let mut child = migration_slot
+                                    .lock()
+                                    .expect("migration child poisoned")
+                                    .take()
+                                    .ok_or_else(|| "数据迁移子进程状态丢失".to_string())?;
+                                let status =
+                                    child.wait().map_err(|err| format!("等待数据迁移结束失败：{err}"))?;
+                                let cancelled = cancelled_flag.load(Ordering::SeqCst);
+                                if (!status.success() || cancelled) && owned_staging.is_some() {
+                                    if let Some(staging) = &owned_staging {
+                                        cleanup_owned_staging(staging);
+                                    }
+                                }
+                                Ok::<Result<(), String>, String>(resolve_migration_outcome(
+                                    status.success(),
+                                    &status.to_string(),
+                                    &error_lines,
+                                    cancelled,
+                                ))
                             })
                             .await
-                            .map_err(|err| err.to_string())?;
+                            .map_err(|err| err.to_string())??;
                             handle.state::<DataDirectory>().finish_migration(migrated)?;
                         }
                     }
@@ -827,6 +1028,7 @@ pub fn run() {
                             phase: "failed".into(),
                             message: Some(message),
                             ready: false,
+                            ..Default::default()
                         },
                     );
                 }
@@ -862,10 +1064,48 @@ pub fn run() {
 
     app.run(|app, event| {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+            let _ = desktop_cancel_migration(app.clone());
             if let Some(gateway) = app.try_state::<AIGateway>() {
                 gateway.stop_sidecar();
             }
             stop_server(app);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_migration_outcome_never_returns_empty_error_on_signal_or_cancel() {
+        assert!(resolve_migration_outcome(true, "exit status: 0", "", false).is_ok());
+        let cancelled = resolve_migration_outcome(false, "signal: 15", "", true).unwrap_err();
+        assert!(cancelled.contains("已取消"));
+        let killed = resolve_migration_outcome(false, "signal: 15", "   ", false).unwrap_err();
+        assert!(!killed.is_empty());
+        assert!(killed.contains("logs/migration.log"));
+        let explicit =
+            resolve_migration_outcome(false, "exit status: 1", "数据迁移失败：空间不足\n", false)
+                .unwrap_err();
+        assert_eq!(explicit, "数据迁移失败：空间不足");
+    }
+
+    #[test]
+    fn cleanup_owned_staging_removes_only_migration_temp_dir() {
+        let root = std::env::temp_dir().join(format!("trailsnap-staging-{}", uuid::Uuid::new_v4()));
+        let staging = root.join(".trailsnap-migration-abc123");
+        let keep = root.join("TrailSnap库");
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(staging.join("partial.bin"), b"123").unwrap();
+        fs::create_dir_all(&keep).unwrap();
+        fs::write(keep.join("keep.txt"), b"keep").unwrap();
+
+        cleanup_owned_staging(&keep);
+        assert!(keep.join("keep.txt").is_file());
+
+        cleanup_owned_staging(&staging);
+        assert!(!staging.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 }
