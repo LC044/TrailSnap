@@ -1616,6 +1616,7 @@ defineExpose({
   [data-photo-id] {
     -webkit-touch-callout: none;
     user-select: none;
+    scroll-margin-top: calc(var(--photo-page-header-height, 80px) + 52px);
   }
 
   /* 已显影动画 */
@@ -1756,9 +1757,11 @@ defineExpose({
   }
   .lm-photo-img { transition: transform 640ms var(--ts-ease-paper); }
   .lm-photo.is-selected {
-    transform: scale(0.935);
-    border-radius: 14px !important;
     box-shadow: 0 0 0 2.5px var(--theme-primary), var(--ts-shadow-card);
+  }
+  .lm-photo.is-selected .lm-photo-img {
+    transform: scale(0.95);
+    border-radius: inherit;
   }
   @media (hover: hover) and (pointer: fine) {
     .lm-photo:not(.is-selected):hover {

@@ -150,8 +150,8 @@
 }
 .ts-page-enter-from { opacity: 0; }
 .ts-page-enter-from:not(.unified-photo-page) {
-  transform: translate3d(0, 8px, 0) scale(0.996);
-  filter: blur(3px);
+  transform: translate3d(0, 3px, 0);
+  filter: blur(2px);
 }
 .ts-page-leave-to { opacity: 0; }
 
@@ -169,8 +169,8 @@
 }
 .ts-page-back-enter-from { opacity: 0; }
 .ts-page-back-enter-from:not(.unified-photo-page) {
-  transform: translate3d(0, -8px, 0) scale(0.996);
-  filter: blur(3px);
+  transform: translate3d(0, -3px, 0);
+  filter: blur(2px);
 }
 .ts-page-back-leave-to { opacity: 0; }
 
