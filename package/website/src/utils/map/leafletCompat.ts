@@ -31,6 +31,12 @@ import {
   type SearchItem,
 } from './providerUrls'
 import { CHINA_OUTLINE, HONG_KONG_OUTLINE, JAPAN_OUTLINE, MACAO_OUTLINE, SINGAPORE_OUTLINE, polygon } from './labelRegions'
+// MapLibre and its Leaflet plugin are served as their prebuilt files and loaded
+// with <script> on demand. Bundling them pushed `vite build` past the default
+// Node heap on the 7 GB macOS runner.
+import maplibreScriptUrl from 'maplibre-gl/dist/maplibre-gl.js?url'
+import maplibreStyleUrl from 'maplibre-gl/dist/maplibre-gl.css?url'
+import maplibreLeafletUrl from '@maplibre/maplibre-gl-leaflet/leaflet-maplibre-gl.js?url'
 
 type AnyLeaflet = any
 
@@ -618,6 +624,36 @@ const COMPAT_CSS = `
 .leaflet-control-attribution{font-size:9px!important;line-height:12px!important;padding:0 4px!important;background:rgba(255,255,255,.6)!important}
 `
 
+let maplibreLoading: Promise<void> | null = null
+
+function addScript(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = src
+    script.onload = () => resolve()
+    script.onerror = () => reject(new Error(`failed to load ${src}`))
+    document.head.appendChild(script)
+  })
+}
+
+/** Load MapLibre GL (sets `window.maplibregl`) and then its Leaflet plugin (adds `L.maplibreGL`). */
+function loadMaplibre(): Promise<void> {
+  if (!maplibreLoading) {
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = maplibreStyleUrl
+    document.head.appendChild(link)
+    maplibreLoading = addScript(maplibreScriptUrl)
+      .then(() => addScript(maplibreLeafletUrl))
+      .catch((error) => {
+        maplibreLoading = null
+        link.remove()
+        throw error
+      })
+  }
+  return maplibreLoading
+}
+
 /** Load Leaflet (and MapLibre for the vector mode) and install `window.T`. */
 export async function installLeafletCompat(runtime: CompatRuntime): Promise<void> {
   const leafletModule: any = await import('leaflet')
@@ -625,11 +661,8 @@ export async function installLeafletCompat(runtime: CompatRuntime): Promise<void
   const L = leafletModule.default || leafletModule
   if (runtime.provider === 'maptiler' && runtime.mode === 'vector' && hasWebGL()) {
     try {
-      const maplibre: any = await import('maplibre-gl')
-      await import('maplibre-gl/dist/maplibre-gl.css')
-      ;(window as any).maplibregl = maplibre.default || maplibre
       ;(window as any).L = L
-      await import('@maplibre/maplibre-gl-leaflet')
+      await loadMaplibre()
     } catch (error) {
       console.warn('[map] vector map unavailable, using standard tiles', error)
     }
