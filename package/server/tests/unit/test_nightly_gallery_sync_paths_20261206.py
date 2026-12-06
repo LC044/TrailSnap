@@ -37,7 +37,9 @@ def test_path_key_normalises_case_and_trailing_separator(tmp_path):
 
     assert gallery_sync.path_key(raw) == expected
     assert gallery_sync.path_key(raw + os.sep) == expected
-    assert gallery_sync.path_key(raw.upper()) == expected or not os.path.normcase
+    if os.path.normcase("A") == "a":
+        # 只有大小写不敏感的平台（Windows）才会折叠大小写
+        assert gallery_sync.path_key(raw.upper()) == expected
 
 
 def test_contains_accepts_children_and_rejects_siblings(tmp_path):
@@ -97,7 +99,9 @@ def test_import_allowed_follows_external_and_managed_roots(tmp_path, monkeypatch
     """导入只允许落在外部图库或主存储内的文件。"""
     external = tmp_path / "external"
     external.mkdir(parents=True, exist_ok=True)
+    # 便携模式会走 instance_root()，CI 里没有配置根目录，这里显式关闭
     monkeypatch.setenv("TS_DESKTOP", "0")
+    monkeypatch.setenv("TS_DESKTOP_PORTABLE", "0")
 
     user = _user({"storage": {"external_directories": [str(external)]}})
     inside = str(external / "photo.jpg")
