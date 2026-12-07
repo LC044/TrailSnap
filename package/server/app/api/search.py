@@ -243,6 +243,8 @@ async def search_by_text(
             response = _build_vector_search_response(db, results, request.threshold)
             return BaseResponse(code=200, msg="搜索成功", data=response)
 
+    except HTTPException:
+        raise
     except Exception as e:
         logging.info(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
