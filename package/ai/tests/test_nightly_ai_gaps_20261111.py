@@ -79,11 +79,9 @@ def test_text_wrapper_reads_max_length_from_config(tmp_path, monkeypatch):
         json.dumps({'max_length': 64}), encoding='utf-8'
     )
 
-    fake_modelscope = types.ModuleType('modelscope')
-    fake_modelscope.AutoTokenizer = types.SimpleNamespace(
-        from_pretrained=lambda *args, **kwargs: object()
+    monkeypatch.setattr(
+        embedding_module.LocalCLIPTokenizer, 'from_pretrained', lambda *a, **k: object()
     )
-    monkeypatch.setitem(sys.modules, 'modelscope', fake_modelscope)
     monkeypatch.setattr(embedding_module, 'create_inference_session', lambda *a, **k: object())
 
     wrapper = ONNXCLIPTextWrapper(str(tmp_path))
@@ -92,11 +90,9 @@ def test_text_wrapper_reads_max_length_from_config(tmp_path, monkeypatch):
 
 def test_text_wrapper_falls_back_to_default_max_length(tmp_path, monkeypatch):
     """Without a config file the wrapper keeps the 128 token default."""
-    fake_modelscope = types.ModuleType('modelscope')
-    fake_modelscope.AutoTokenizer = types.SimpleNamespace(
-        from_pretrained=lambda *args, **kwargs: object()
+    monkeypatch.setattr(
+        embedding_module.LocalCLIPTokenizer, 'from_pretrained', lambda *a, **k: object()
     )
-    monkeypatch.setitem(sys.modules, 'modelscope', fake_modelscope)
     monkeypatch.setattr(embedding_module, 'create_inference_session', lambda *a, **k: object())
 
     wrapper = ONNXCLIPTextWrapper(str(tmp_path))

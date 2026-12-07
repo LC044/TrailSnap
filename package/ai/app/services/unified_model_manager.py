@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 
 class UnifiedModelManager:
+    _downloads_cancelled: bool = False
+
     def __init__(self) -> None:
         data_dir = Path(__file__).resolve().parents[1] / "data"
         self.catalog_path = Path(os.getenv("AI_MODEL_CATALOG_PATH", data_dir.parent / "model_catalog.json"))
@@ -34,6 +36,7 @@ class UnifiedModelManager:
         self._lock = threading.RLock()
         self._download_lock = threading.Lock()
         self._active_download: str | None = None
+        self._downloads_cancelled = False
         self._status: dict[str, str] = {}
         self._errors: dict[str, str | None] = {}
         self._pending_selections: dict[str, str] = {}
@@ -300,6 +303,17 @@ class UnifiedModelManager:
         with self._lock:
             return any(status == "downloading" for status in self._status.values())
 
+    def cancel_downloads(self) -> list[str]:
+        """Stop queued background downloads so desktop maintenance can exit quickly."""
+        cancelled: list[str] = []
+        with self._lock:
+            self._downloads_cancelled = True
+            for model_id, status in list(self._status.items()):
+                if status == "downloading" and model_id != self._active_download:
+                    self._status[model_id] = "ready" if self.is_ready(model_id) else "pending"
+                    cancelled.append(model_id)
+        return cancelled
+
     def _download_snapshot(self, repo_id: str, target: Path, source: dict[str, Any]) -> None:
         from modelscope.hub.snapshot_download import snapshot_download
 
@@ -319,6 +333,9 @@ class UnifiedModelManager:
         with self._download_lock:
             try:
                 with self._lock:
+                    if self._downloads_cancelled:
+                        self._status[model_id] = "ready" if self.is_ready(model_id) else "pending"
+                        return
                     self._active_download = model_id
                 if self.is_ready(model_id):
                     with self._lock:
@@ -360,6 +377,7 @@ class UnifiedModelManager:
         if not spec.get("available", True):
             raise ValueError("该候选模型的 ModelScope 仓库尚未发布")
         with self._lock:
+            self._downloads_cancelled = False
             if self._status.get(model_id) == "downloading":
                 return
             self._status[model_id] = "downloading"
@@ -402,12 +420,16 @@ class UnifiedModelManager:
         ]
         model_ids = list(dict.fromkeys((*selected_ids, *pending_ids)))
         with self._lock:
+            self._downloads_cancelled = False
             for model_id in model_ids:
                 self._status[model_id] = "downloading"
                 self._errors[model_id] = None
 
         def worker() -> None:
             for model_id in model_ids:
+                with self._lock:
+                    if self._downloads_cancelled:
+                        break
                 if not self.is_ready(model_id):
                     self._download(model_id)
 

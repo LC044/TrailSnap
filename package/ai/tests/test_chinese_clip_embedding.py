@@ -29,7 +29,6 @@ def test_text_wrapper_supplies_chinese_clip_three_int64_inputs():
 
 
 def test_npu_pads_to_static_shape_and_preserves_batch_order(tmp_path, monkeypatch):
-    from modelscope import AutoTokenizer
     from app.services import embedding_service as module
 
     (tmp_path / "embedding_config.json").write_text('{"max_length": 4}', encoding="utf-8")
@@ -37,7 +36,7 @@ def test_npu_pads_to_static_shape_and_preserves_batch_order(tmp_path, monkeypatc
         "input_ids": np.array([[101, 12, 102, 0], [101, 34, 102, 0]]),
         "attention_mask": np.array([[1, 1, 1, 0], [1, 1, 1, 0]]),
     })
-    monkeypatch.setattr(AutoTokenizer, "from_pretrained", lambda _: tokenizer)
+    monkeypatch.setattr(module.LocalCLIPTokenizer, "from_pretrained", lambda _: tokenizer)
     monkeypatch.setattr(module, "get_onnx_providers", lambda: (
         ["OpenVINOExecutionProvider", "CPUExecutionProvider"], [{"device_type": "NPU.0"}, {}]
     ))
@@ -85,6 +84,46 @@ def test_old_default_upgrades_once_and_explicit_old_choice_survives_restart(tmp_
     saved['selections']['embedding'] = 'embedding-clip-vit-b32'
     config.write_text(json.dumps(saved), encoding='utf-8')
     assert UnifiedModelManager().get_selected_id('embedding') == 'embedding-clip-vit-b32'
+
+
+def test_local_preprocessors_work_without_modelscope_or_transformers(tmp_path, monkeypatch):
+    import sys
+    from PIL import Image
+    from app.services.embedding_service import (
+        LocalCLIPImageProcessor,
+        LocalCLIPTokenizer,
+        verify_embedding_preprocessors,
+    )
+
+    monkeypatch.setitem(sys.modules, "modelscope", None)
+    monkeypatch.setitem(sys.modules, "transformers", None)
+
+    verify_embedding_preprocessors()
+
+    vocab_dir = tmp_path / "text"
+    vocab_dir.mkdir()
+    (vocab_dir / "vocab.txt").write_text("[PAD]\n[UNK]\n[CLS]\n[SEP]\n海\n边\nclip\n", encoding="utf-8")
+    (vocab_dir / "tokenizer_config.json").write_text(
+        json.dumps({"do_lower_case": True, "pad_token": {"content": "[PAD]"}, "model_max_length": 16}),
+        encoding="utf-8",
+    )
+    tok = LocalCLIPTokenizer.from_pretrained(vocab_dir)
+    unpadded = tok(["海边", "CLIP"], truncation=False, padding=False)
+    assert isinstance(unpadded["input_ids"], list) and len(unpadded["input_ids"]) == 2
+    padded = tok(["海边", "CLIP"], return_tensors="np", padding="max_length", truncation=True, max_length=6)
+    assert padded["input_ids"].shape == (2, 6)
+    assert padded["attention_mask"].shape == (2, 6)
+
+    img_dir = tmp_path / "image"
+    img_dir.mkdir()
+    (img_dir / "preprocessor_config.json").write_text(
+        json.dumps({"size": 224, "crop_size": 224, "do_resize": True, "do_center_crop": True}),
+        encoding="utf-8",
+    )
+    proc = LocalCLIPImageProcessor.from_pretrained(img_dir)
+    out = proc([Image.new("RGBA", (300, 200), color=(10, 20, 30, 255))], return_tensors="np")
+    assert out["pixel_values"].shape == (1, 3, 224, 224)
+    assert out["pixel_values"].dtype == np.float32
 
 
 @pytest.mark.model

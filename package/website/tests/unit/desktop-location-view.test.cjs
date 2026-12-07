@@ -72,3 +72,10 @@ test('open folder uses the instance command for portable mode and the data comma
     app.unmount()
   }
 })
+
+test('legacy-installed mode renders folder picker, network share notice, and external gallery shortcut', async () => {
+  const result = await html({ mode: 'legacy-installed', root: '/Users/demo/Library/Application Support/com.trailsnap.desktop', instanceRoot: null })
+  assert.match(result, /选择文件夹/)
+  assert.match(result, /不支持 SMB \/ NFS 等网络共享盘/)
+  assert.match(result, /前往照片目录挂载 NAS 原图/)
+})

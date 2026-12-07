@@ -13,6 +13,7 @@ function harness(options = {}) {
   const api = {
     getDesktopDataDirectory: async () => ({ root: 'C:/Current/userdata', mode: 'portable' }),
     isDesktopDrainPending: cause => String(cause).startsWith('后台任务仍在结束'),
+    prepareDesktopMigration: options.prepareMigration || (async () => { calls.push('prepare') }),
     waitForDesktopDrain: options.waitForDrain || (async () => {}),
     restartDesktop: options.restart || (async () => { calls.push('restart') }),
     previewPortableMigration: options.preview || (async input => ({ source: input || 'C:/Current/userdata', counts: { photos: 23424 } })),
@@ -150,4 +151,69 @@ test('an obsolete space check cannot clear the newer pending indicator', async (
   await second
   assert.equal(store.checkingSpace.value, false)
   assert.equal(store.space.value.enough, false)
+})
+
+test('startMigration automatically continues waiting across pending drain windows and restarts once ready', async () => {
+  const pending = '后台任务仍在结束或进程尚未退出，请继续等待'
+  let waits = 0
+  const { store, calls } = harness({
+    prepareMigration: async () => { throw pending },
+    waitForDrain: async () => {
+      waits += 1
+      if (waits < 2) throw pending
+    },
+  })
+  await store.startMigration()
+  assert.equal(waits, 2)
+  assert.equal(store.waitingForTasks.value, false)
+  assert.equal(store.needsRestart.value, true)
+  assert.deepEqual(calls, ['restart'])
+})
+
+test('syncBootMigrationUi renders progress percentage and binds cancellation', async () => {
+  const serverSource = fs.readFileSync(path.join(__dirname, '../../src/config/server.ts'), 'utf8')
+    .replace(/import\.meta\.env/g, '({})')
+  const serverCode = ts.transpileModule(serverSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const serverModule = { exports: {} }
+  vm.runInNewContext(`(function(require,module,exports){${serverCode}\n})`)(name => {
+    if (name === '@capacitor/core') return { Capacitor: { isNativePlatform: () => false } }
+    if (name === '@capacitor/preferences') return { Preferences: { get: async () => ({ value: null }), set: async () => {} } }
+    if (name === './nativeNetworkPolicy') return { withTemporaryServerAccess: fn => fn() }
+    throw Error(name)
+  }, serverModule, serverModule.exports)
+
+  let cancelled = 0
+  const elements = {
+    '[data-startup-message]': { textContent: '' },
+    '[data-migration-panel]': { hidden: true },
+    '[data-migration-bar]': { max: 100, value: 0, removeAttribute() { this.value = null } },
+    '[data-migration-detail]': { textContent: '' },
+    '[data-migration-cancel]': { hidden: true, disabled: false, dataset: {}, onclick: null },
+  }
+  const fakeDoc = { querySelector: sel => elements[sel] || null }
+  serverModule.exports.syncBootMigrationUi({
+    apiUrl: '',
+    sessionSecret: '',
+    ready: false,
+    phase: 'migrating',
+    message: '正在复制并校验数据目录，请勿关闭行影集',
+    cancellable: true,
+    migrationProgress: { stage: 'copying', completed: 15, total: 30, bytesDone: 100 * 1024 * 1024, bytesTotal: 200 * 1024 * 1024 },
+  }, async () => { cancelled += 1 }, fakeDoc)
+
+  assert.equal(elements['[data-migration-panel]'].hidden, false)
+  assert.equal(elements['[data-migration-bar]'].value, 50)
+  assert.match(elements['[data-migration-detail]'].textContent, /50%/)
+  assert.match(elements['[data-migration-detail]'].textContent, /15 \/ 30 个文件/)
+  assert.equal(elements['[data-migration-cancel]'].hidden, false)
+  elements['[data-migration-cancel]'].onclick()
+  assert.equal(cancelled, 1)
+
+  serverModule.exports.syncBootMigrationUi({
+    apiUrl: 'http://127.0.0.1:8000',
+    sessionSecret: 's',
+    ready: true,
+    phase: 'ready',
+  }, async () => {}, fakeDoc)
+  assert.equal(elements['[data-migration-panel]'].hidden, true)
 })

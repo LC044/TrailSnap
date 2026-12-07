@@ -178,18 +178,14 @@ export function useBasicSettings() {
         }
         if (settings.map) {
           const mapData = settings.map;
-          if (mapData.api_keys) {
-            mapSettings.mapForm.value = { ...mapData, api_keys: mapData.api_keys.length ? mapData.api_keys : [''] };
-          }
-          else if (mapData.api_key) {
-            mapSettings.mapForm.value = {
-              provider: mapData.provider,
-              api_keys: [mapData.api_key]
-            };
-          }
-          else {
-            mapSettings.mapForm.value = { ...mapData, api_keys: [''] };
-          }
+          const tiandituKeys = mapData.api_keys?.length ? mapData.api_keys : mapData.api_key ? [mapData.api_key] : [''];
+          mapSettings.mapForm.value = {
+            provider: mapData.provider || 'tianditu',
+            api_keys: tiandituKeys,
+            maptiler_api_keys: mapData.maptiler_api_keys?.length ? mapData.maptiler_api_keys : [''],
+            maptiler_mode: mapData.maptiler_mode === 'vector' ? 'vector' : 'raster',
+            maptiler_map_id: mapData.maptiler_map_id || 'streets-v4',
+          };
           mapSettings.resetMapKeyTests();
         }
         if (settings.ai) {

@@ -17,7 +17,7 @@
 
 前端使用 Vue 3、Pinia、CesiumJS 和 ECharts。Cesium 独立懒加载，Workers、Widgets 和地球纹理随前端构建分发，不依赖脚本 CDN 或 Cesium ion 账号。Cesium 的二维与三维模式复用同一个 Viewer。
 
-底图优先使用当前用户配置的天地图卫星影像，由现有服务端 map-proxy 携带受限访问令牌请求；没有地图配置或影像请求失败时显示内置 Natural Earth 地球。地形采用 ArcGIS WorldElevation3D，按需开启；不可用时保留球面，并提示状态。影像、地形来源信息保留在地图署名处。
+底图优先使用当前用户所选地图服务的影像（天地图卫星影像、MapTiler 卫星影像，或 OpenStreetMap 标准地图），由现有服务端 map-proxy 携带受限访问令牌请求；没有地图配置或影像请求失败时显示内置 Natural Earth 地球。地形采用 ArcGIS WorldElevation3D，按需开启；不可用时保留球面，并提示状态。影像、地形来源信息保留在地图署名处。
 
 照片经纬度按 WGS84 使用。天地图不能按高德地图的 GCJ-02 坐标处理。行政区边界复用 `/medias/geojson?level=province`，没有新增 GIS 数据库扩展。
 

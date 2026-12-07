@@ -1,5 +1,5 @@
 import { ref, onUnmounted, nextTick, watch } from 'vue'
-import { getTiandituTileTemplate, loadMapScript, MapLoadError } from '@/utils/mapLoader'
+import { getTiandituTileTemplate, loadMapScript, MapLoadError, releaseMap } from '@/utils/mapLoader'
 import { injectTheme } from '@/composables/useTheme'
 
 declare const T: any
@@ -47,11 +47,9 @@ export function useLocationMap(callbacks?: {
     if (!id) return
     const container = document.getElementById(id)
     if (!container) return
-    if (theme.isDarkMode.value) {
-      container.style.filter = 'invert(0.92) hue-rotate(180deg)'
-    } else {
-      container.style.filter = ''
-    }
+    // The global .ts-map-dark rule skips satellite / hybrid maps (data-map-type).
+    container.style.filter = ''
+    container.classList.toggle('ts-map-dark', theme.isDarkMode.value)
   }
 
   watch(() => theme.isDarkMode.value, () => {
@@ -74,6 +72,8 @@ export function useLocationMap(callbacks?: {
       mapError.value = 'CONTAINER_NOT_FOUND'
       return
     }
+    releaseMap(map)
+    map = null
     container.innerHTML = ''
     activeContainerId = opts.containerId
 

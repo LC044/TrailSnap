@@ -28,6 +28,8 @@ import numpy as np
 import pytest
 
 from app.services.embedding_service import (
+    LocalCLIPImageProcessor,
+    LocalCLIPTokenizer,
     ONNXCLIPImageWrapper,
     ONNXCLIPTextWrapper,
 )
@@ -37,24 +39,21 @@ pytestmark = pytest.mark.smoke
 
 
 def _patch_modelscope(monkeypatch):
-    """Make ``from modelscope import AutoTokenizer`` / AutoImageProcessor return mocks."""
-
-    fake_modelscope = MagicMock(name="modelscope")
+    """Make LocalCLIPTokenizer / LocalCLIPImageProcessor.from_pretrained return mocks."""
 
     tokenize_result = {
         "input_ids": np.zeros((1, 4), dtype=np.int64),
         "attention_mask": np.ones((1, 4), dtype=np.int64),
     }
-    fake_tokenizer = MagicMock(name="AutoTokenizer")
+    fake_tokenizer = MagicMock(name="LocalCLIPTokenizer")
     fake_tokenizer.return_value = tokenize_result
-    fake_modelscope.AutoTokenizer.from_pretrained = MagicMock(return_value=fake_tokenizer)
+    monkeypatch.setattr(LocalCLIPTokenizer, "from_pretrained", MagicMock(return_value=fake_tokenizer))
 
     process_result = {"pixel_values": np.zeros((1, 3, 224, 224), dtype=np.float32)}
-    fake_processor = MagicMock(name="AutoImageProcessor")
+    fake_processor = MagicMock(name="LocalCLIPImageProcessor")
     fake_processor.return_value = process_result
-    fake_modelscope.AutoImageProcessor.from_pretrained = MagicMock(return_value=fake_processor)
+    monkeypatch.setattr(LocalCLIPImageProcessor, "from_pretrained", MagicMock(return_value=fake_processor))
 
-    monkeypatch.setitem(sys.modules, "modelscope", fake_modelscope)
     return fake_tokenizer, fake_processor
 
 
@@ -168,3 +167,10 @@ def test_image_wrapper_encode_image_returns_l2_normalized_embedding(monkeypatch,
     call_kwargs = wrapper.processor.call_args.kwargs
     assert call_kwargs["images"] is images
     assert call_kwargs["return_tensors"] == "np"
+
+
+def test_local_preprocessors_raise_clear_file_not_found(tmp_path):
+    with pytest.raises(FileNotFoundError, match="Tokenizer files not found"):
+        LocalCLIPTokenizer.from_pretrained(tmp_path)
+    with pytest.raises(FileNotFoundError, match="Image processor config not found"):
+        LocalCLIPImageProcessor.from_pretrained(tmp_path)

@@ -6,7 +6,7 @@
     destroy-on-close
     :close-on-click-modal="false"
     @open="initMap"
-    @closed="resetForm"
+    @closed="onClosed"
   >
     <div class="flex gap-4 h-[600px]">
       <!-- Form -->
@@ -93,7 +93,7 @@
 <script setup lang="ts">
 import MapUnavailable from '@/components/MapUnavailable.vue'
 import { ref, reactive, watch, nextTick, computed } from 'vue'
-import { getTiandituTileTemplate, loadMapScript } from '@/utils/mapLoader'
+import { getTiandituTileTemplate, loadMapScript, releaseMap } from '@/utils/mapLoader'
 import { locationService } from '@/api/location'
 import { ElMessage } from 'element-plus'
 import type { SceneCreate, Scene } from '@/types/location'
@@ -152,6 +152,12 @@ let markers: any[] = []
 let searchService: any = null
 let autocompleteCallback: any = null
 
+const onClosed = () => {
+  resetForm()
+  releaseMap(map)
+  map = null
+}
+
 const resetForm = () => {
   Object.assign(form, {
     name: '',
@@ -181,6 +187,8 @@ const initMap = async () => {
   nextTick(() => {
     // Always create new map instance to ensure proper rendering in dialog
     // Clean up old map if needed (though local variable usually suffices)
+    releaseMap(map)
+    map = null
     const container = document.getElementById('add-scene-map')
     if (container) {
         container.innerHTML = '' // clear previous map
