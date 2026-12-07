@@ -1,5 +1,15 @@
 import { settingsApi } from '@/api/settings'
 import { toServerUrl } from '@/config/server'
+import type { CompatRuntime, MapTilerMode } from '@/utils/map/providerUrls'
+
+export type MapProvider = 'tianditu' | 'maptiler' | 'osm'
+
+export interface MapRuntimeInfo {
+  provider: MapProvider
+  accessToken: string
+  mode?: MapTilerMode
+  mapId?: string
+}
 
 export class MapLoadError extends Error {
   code: string
@@ -10,9 +20,20 @@ export class MapLoadError extends Error {
 }
 
 let loadingPromise: Promise<string> | null = null
+let runtimeInfo: MapRuntimeInfo | null = null
+
+/** Provider details of the last successful load (no keys: those stay on the Server). */
+export const getMapRuntimeInfo = (): MapRuntimeInfo | null => runtimeInfo
+
+/** Forget the loaded provider, e.g. after the map settings were changed. */
+export const resetMapLoader = () => {
+  loadingPromise = null
+  runtimeInfo = null
+}
 
 const requiredMapApis = ['Map', 'TileLayer', 'Marker', 'Label', 'Polyline', 'LngLat', 'Point', 'Geocoder', 'LocalSearch']
-const isTiandituReady = () => requiredMapApis.every(name => typeof (window as any).T?.[name] === 'function')
+const isTiandituReady = () => !(window as any).T?.__compat
+  && requiredMapApis.every(name => typeof (window as any).T?.[name] === 'function')
 
 function clearTiandituModuleCache() {
   // SDK localStorage entries contain absolute proxy URLs (including a desktop
@@ -37,6 +58,16 @@ function clearTiandituModuleCache() {
 export const getTiandituTileTemplate = (layer: 'vec_w' | 'cva_w', accessToken: string): string => {
   const serverPath = `/api/system/map-proxy/${encodeURIComponent(accessToken)}/t0.tianditu.gov.cn/DataServer?T=${layer}&x={x}&y={y}&l={z}`
   return toServerUrl(serverPath)
+}
+
+/**
+ * Release a map when its page or dialog goes away. Maps from the MapTiler /
+ * OpenStreetMap layer hold a WebGL context, a worker and window listeners
+ * until removed; the Tianditu map has no remove(), so it is left alone.
+ */
+export const releaseMap = (map: any): void => {
+  if (!map || typeof map.remove !== 'function') return
+  try { map.remove() } catch { /* already removed */ }
 }
 
 export const loadMapScript = async (): Promise<string> => {
@@ -66,11 +97,28 @@ export const loadMapScript = async (): Promise<string> => {
     // 2. Load Provider Script
     if (provider === 'tianditu') {
       await loadTianditu(accessToken)
+      runtimeInfo = { provider, accessToken }
       return accessToken
-    } else {
-        // Placeholder for other providers
-        throw new MapLoadError(`Provider ${provider} is not supported yet`, 'UNSUPPORTED_PROVIDER')
     }
+    if (provider === 'maptiler' || provider === 'osm') {
+      // MapTiler / OpenStreetMap: a Tianditu-compatible API on Leaflet, so the
+      // map pages work unchanged. Tiles and geocoding go through the Server proxy.
+      const compat: CompatRuntime = {
+        provider,
+        accessToken,
+        mode: runtime.mode === 'vector' ? 'vector' : 'raster',
+        mapId: runtime.map_id,
+      }
+      try {
+        const { installLeafletCompat } = await import('@/utils/map/leafletCompat')
+        await installLeafletCompat(compat)
+      } catch {
+        throw new MapLoadError('Failed to load map script', 'SCRIPT_LOAD_ERROR')
+      }
+      runtimeInfo = { ...compat }
+      return accessToken
+    }
+    throw new MapLoadError(`Provider ${provider} is not supported yet`, 'UNSUPPORTED_PROVIDER')
   })()
 
   return loadingPromise.catch(e => {

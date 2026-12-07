@@ -103,8 +103,8 @@ export const settingsApi = {
     const { data } = await request.get('/api/settings/map/runtime')
     return data
   },
-  async testMapKey(apiKey: string) {
-    const { data } = await request.post('/api/settings/map/test-key', { api_key: apiKey })
+  async testMapKey(apiKey: string, provider: 'tianditu' | 'maptiler' = 'tianditu') {
+    const { data } = await request.post('/api/settings/map/test-key', { api_key: apiKey, provider })
     return data
   },
   async getSystemConfig() {

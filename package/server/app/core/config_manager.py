@@ -239,8 +239,17 @@ class FilterSettings(BaseModel):
     )
 
 class MapSettings(BaseModel):
-    provider: str = Field(default="tianditu", description="Map provider (tianditu, amap, baidu)")
-    api_keys: List[str] = Field(default=[], description="Map API Key")
+    provider: str = Field(default="tianditu", description="Map provider (tianditu, maptiler, osm)")
+    api_keys: List[str] = Field(default=[], description="Tianditu API Keys")
+    maptiler_api_keys: list[str] = Field(default=[], description="MapTiler API Keys (server-side only)")
+    maptiler_mode: str = Field(
+        default="raster",
+        description="MapTiler display mode: raster (standard tiles) or vector (drawn locally)",
+    )
+    maptiler_map_id: str = Field(
+        default="streets-v4",
+        description="MapTiler map ID used when drawing locally; may be a custom map ID",
+    )
 
 class NavItemRef(BaseModel):
     entity_type: str = Field(..., description="album | person | location | classification")

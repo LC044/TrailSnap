@@ -1,12 +1,32 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { settingsApi } from '@/api/settings';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { testTiandituServerKey } from '@/utils/mapKeyTester';
+import { testServerMapKey } from '@/utils/mapKeyTester';
+import { resetMapLoader } from '@/utils/mapLoader';
+export type MapProviderOption = 'tianditu' | 'maptiler' | 'osm';
+export const MAP_PROVIDER_LABELS: Record<MapProviderOption, string> = {
+  tianditu: '天地图',
+  maptiler: 'MapTiler',
+  osm: 'OpenStreetMap',
+};
+const MAP_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 export function useMapSettings() {
   const mapForm = ref({
-    provider: 'tianditu',
-    api_keys: [''] as string[]
+    provider: 'tianditu' as string,
+    api_keys: [''] as string[],
+    maptiler_api_keys: [''] as string[],
+    maptiler_mode: 'raster' as 'raster' | 'vector',
+    maptiler_map_id: 'streets-v4',
   });
+  /** Key list of the selected provider (Tianditu and MapTiler keep separate lists). */
+  const activeMapKeys = computed<string[]>(() =>
+    mapForm.value.provider === 'maptiler' ? mapForm.value.maptiler_api_keys : mapForm.value.api_keys);
+  /** The key form always shows at least one (empty) row for the selected provider. */
+  const ensureMapKeyRow = () => {
+    if (!mapForm.value.api_keys?.length) mapForm.value.api_keys = [''];
+    if (!mapForm.value.maptiler_api_keys?.length) mapForm.value.maptiler_api_keys = [''];
+  };
+  const providerNeedsKey = computed(() => mapForm.value.provider !== 'osm');
   type MapKeyTestState = {
     status: 'idle' | 'testing' | 'valid' | 'invalid';
     message: string;
@@ -16,20 +36,21 @@ export function useMapSettings() {
   const testingAllMapKeys = ref(false);
   const savingMapSettings = ref(false);
   const syncMapKeyTests = () => {
-    mapKeyTests.value = mapForm.value.api_keys.map((_, index) => mapKeyTests.value[index] || idleMapKeyTest());
+    mapKeyTests.value = activeMapKeys.value.map((_, index) => mapKeyTests.value[index] || idleMapKeyTest());
   };
   const resetMapKeyTest = (index: number) => {
     mapKeyTests.value[index] = idleMapKeyTest();
   };
   const resetMapKeyTests = () => {
-    mapKeyTests.value = mapForm.value.api_keys.map(() => idleMapKeyTest());
+    ensureMapKeyRow();
+    mapKeyTests.value = activeMapKeys.value.map(() => idleMapKeyTest());
   };
   const addMapKey = () => {
-    mapForm.value.api_keys.push('');
+    activeMapKeys.value.push('');
     mapKeyTests.value.push(idleMapKeyTest());
   };
   const removeMapKey = (index: number) => {
-    mapForm.value.api_keys.splice(index, 1);
+    activeMapKeys.value.splice(index, 1);
     mapKeyTests.value.splice(index, 1);
   };
   const countries = ref<any[]>([]);
@@ -236,18 +257,19 @@ export function useMapSettings() {
     }
   };
   const testMapKey = async (index: number): Promise<boolean> => {
-    const apiKey = mapForm.value.api_keys[index]?.trim();
+    const apiKey = activeMapKeys.value[index]?.trim();
     if (!apiKey) {
       mapKeyTests.value[index] = { status: 'invalid', message: '请先输入 API Key' };
       return false;
     }
-    mapKeyTests.value[index] = { status: 'testing', message: '正在连接天地图…' };
+    const provider = mapForm.value.provider as MapProviderOption;
+    mapKeyTests.value[index] = { status: 'testing', message: `正在连接${MAP_PROVIDER_LABELS[provider] || '地图服务'}…` };
     try {
-      if (mapForm.value.provider !== 'tianditu') {
+      if (provider !== 'tianditu' && provider !== 'maptiler') {
         mapKeyTests.value[index] = { status: 'invalid', message: '暂不支持测试该地图提供商' };
         return false;
       }
-      const result = await testTiandituServerKey(apiKey);
+      const result = await testServerMapKey(apiKey, provider);
       if (result?.valid) {
         mapKeyTests.value[index] = { status: 'valid', message: '连接成功，Key 可用' };
         return true;
@@ -267,7 +289,7 @@ export function useMapSettings() {
     syncMapKeyTests();
     testingAllMapKeys.value = true;
     try {
-      const results = await Promise.all(mapForm.value.api_keys.map((_, index) => testMapKey(index)));
+      const results = await Promise.all(activeMapKeys.value.map((_, index) => testMapKey(index)));
       const allValid = results.length > 0 && results.every(Boolean);
       if (allValid)
         ElMessage.success('所有地图 API Key 均可用');
@@ -277,23 +299,44 @@ export function useMapSettings() {
       testingAllMapKeys.value = false;
     }
   };
+  const mapSettingsPayload = () => {
+    const clean = (keys?: string[]) => [...new Set((keys || []).map(key => key.trim()).filter(Boolean))];
+    return {
+      provider: mapForm.value.provider,
+      api_keys: clean(mapForm.value.api_keys),
+      maptiler_api_keys: clean(mapForm.value.maptiler_api_keys),
+      maptiler_mode: mapForm.value.maptiler_mode === 'vector' ? 'vector' : 'raster',
+      maptiler_map_id: (mapForm.value.maptiler_map_id || '').trim() || 'streets-v4',
+    };
+  };
   const saveMapSettings = async () => {
-    const normalizedKeys = [...new Set(mapForm.value.api_keys.map(key => key.trim()).filter(Boolean))];
-    if (!normalizedKeys.length) {
-      mapKeyTests.value[0] = { status: 'invalid', message: '至少需要填写一个 API Key' };
-      ElMessage.warning('请先填写地图 API Key');
+    if (mapForm.value.provider === 'maptiler'
+      && !MAP_ID_PATTERN.test((mapForm.value.maptiler_map_id || '').trim() || 'streets-v4')) {
+      ElMessage.warning('地图 ID 只能包含字母、数字和连字符');
       return;
     }
-    mapForm.value.api_keys = normalizedKeys;
+    if (providerNeedsKey.value) {
+      const normalizedKeys = [...new Set(activeMapKeys.value.map(key => key.trim()).filter(Boolean))];
+      if (!normalizedKeys.length) {
+        mapKeyTests.value[0] = { status: 'invalid', message: '至少需要填写一个 API Key' };
+        ElMessage.warning('请先填写地图 API Key');
+        return;
+      }
+      activeMapKeys.value.splice(0, activeMapKeys.value.length, ...normalizedKeys);
+    }
     resetMapKeyTests();
     savingMapSettings.value = true;
     try {
-      const allValid = await testAllMapKeys();
-      if (!allValid) {
-        ElMessage.error('存在不可用的地图 API Key，请修正后再保存');
-        return;
+      if (providerNeedsKey.value) {
+        const allValid = await testAllMapKeys();
+        if (!allValid) {
+          ElMessage.error('存在不可用的地图 API Key，请修正后再保存');
+          return;
+        }
       }
-      await settingsApi.updateSettings({ map: mapForm.value });
+      await settingsApi.updateSettings({ map: mapSettingsPayload() });
+      // Map pages load the provider once; the next page picks up the new choice.
+      resetMapLoader();
       ElMessage.success('地图配置已保存');
     }
     catch (e) {
@@ -306,5 +349,5 @@ export function useMapSettings() {
   onMounted(loadMapDataInfo);
   onUnmounted(() => { clearMapTimers(); if (mapFinishTimer)
     clearTimeout(mapFinishTimer); });
-  return { mapForm, idleMapKeyTest, mapKeyTests, testingAllMapKeys, savingMapSettings, syncMapKeyTests, resetMapKeyTest, resetMapKeyTests, addMapKey, removeMapKey, countries, downloadedCountries, selectedCountry, downloadPhase, downloadProgress, downloadingCountryName, downloading, downloadProgressStatus, downloadStatusText, downloadHint, downloadingFiles, refreshingMapData, loadMapDataInfo, handleRefreshMapData, clearMapTimers, resetDownload, startProgressSim, startCompletionPoll, finishDownload, finishFailed, downloadCountry, handleUploadMapData, downloadFile, deleteFile, testMapKey, testAllMapKeys, saveMapSettings };
+  return { mapForm, activeMapKeys, providerNeedsKey, idleMapKeyTest, mapKeyTests, testingAllMapKeys, savingMapSettings, syncMapKeyTests, resetMapKeyTest, resetMapKeyTests, addMapKey, removeMapKey, countries, downloadedCountries, selectedCountry, downloadPhase, downloadProgress, downloadingCountryName, downloading, downloadProgressStatus, downloadStatusText, downloadHint, downloadingFiles, refreshingMapData, loadMapDataInfo, handleRefreshMapData, clearMapTimers, resetDownload, startProgressSim, startCompletionPoll, finishDownload, finishFailed, downloadCountry, handleUploadMapData, downloadFile, deleteFile, testMapKey, testAllMapKeys, saveMapSettings };
 }

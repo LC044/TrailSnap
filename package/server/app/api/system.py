@@ -3,6 +3,7 @@ import random
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 import aiohttp
+from yarl import URL
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from jose import JWTError, jwt
@@ -12,6 +13,7 @@ from app.core.config_manager import config_manager
 from app.api.deps import get_current_user
 from app.dependencies import get_db
 from app.db.models.user import User
+from app.service import map_providers
 from app.service.update_checker import fetch_remote_update_info
 import logging
 import asyncio
@@ -334,6 +336,81 @@ async def _proxy_tianditu_resource(
     raise HTTPException(status_code=502, detail="Map service is unavailable") from last_error
 
 
+async def _proxy_provider_resource(
+    host: str,
+    path: str,
+    request: Request,
+    *,
+    map_token: str,
+    db: Session | None,
+):
+    """Strict reverse proxy for MapTiler and OpenStreetMap resources (REQ-286).
+
+    Only the hosts and path shapes allow-listed in ``map_providers`` are
+    forwarded, and only for the provider the user has selected.  MapTiler keys
+    are injected here and stripped from style/TileJSON documents, so they never
+    reach the browser.
+    """
+    provider = map_providers.provider_for_host(host)
+    if provider is None or not map_providers.is_allowed_path(host, path):
+        raise HTTPException(status_code=404, detail="Unsupported map host")
+    if db is None:
+        raise HTTPException(status_code=500, detail="Map configuration is unavailable")
+    user_id = _map_user_id(map_token)
+    config = config_manager.get_user_config(user_id, db)
+    if map_providers.normalize_provider(config.map.provider) != provider:
+        raise HTTPException(status_code=403, detail="Map provider is not enabled")
+    params = [(name, value) for name, value in request.query_params.multi_items()
+              if name.lower() != "key"]
+    map_key = None
+    if provider == "maptiler":
+        keys = map_providers.provider_keys(config.map, provider)
+        if not keys:
+            raise HTTPException(status_code=400, detail="Map API Key is missing")
+        map_key = random.choice(keys)
+        params.append(("key", map_key))
+    proxy_prefix = f"{_public_origin(request)}/api/system/map-proxy/{map_token}"
+    headers = {
+        "Accept": request.headers.get("accept", "*/*"),
+        "User-Agent": map_providers.PROXY_USER_AGENT,
+    }
+    language = request.headers.get("accept-language")
+    if language:
+        headers["Accept-Language"] = language
+    # Starlette has already decoded %23/%3F in {path}; encode the path again so a
+    # search such as "Cafe #1" stays in the path instead of becoming a fragment.
+    upstream = str(URL.build(scheme="https", host=host.lower(), path=f"/{path}"))
+    timeout = aiohttp.ClientTimeout(total=30, connect=8)
+    try:
+        async with (
+            aiohttp.ClientSession(timeout=timeout) as session,
+            session.get(upstream, params=params, headers=headers) as response,
+        ):
+            body = await response.read()
+            content_type = response.headers.get("Content-Type", "application/octet-stream")
+            if provider == "maptiler" and "json" in content_type:
+                body = map_providers.rewrite_maptiler_json(
+                    body.decode(response.charset or "utf-8", errors="replace"),
+                    proxy_prefix=proxy_prefix,
+                    map_key=map_key,
+                ).encode("utf-8")
+                content_type = content_type.split(";", 1)[0] + "; charset=utf-8"
+            cache_control = "private, max-age=86400" if response.status == 200 else "no-store"
+            return Response(
+                content=body,
+                status_code=response.status,
+                media_type=None,
+                headers={
+                    "Content-Type": content_type,
+                    "Cache-Control": cache_control,
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+    except aiohttp.ClientError as error:
+        logger.warning("Map proxy failed for %s/%s: %s", host, path.split("/", 1)[0], error)
+        raise HTTPException(status_code=502, detail="Map service is unavailable") from error
+
+
 @router.get("/map-proxy/{map_token}/{host}/{path:path}", include_in_schema=False)
 async def proxy_server_tianditu_resource(
     map_token: str,
@@ -342,6 +419,8 @@ async def proxy_server_tianditu_resource(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    if map_providers.provider_for_host(host) is not None:
+        return await _proxy_provider_resource(host, path, request, map_token=map_token, db=db)
     return await _proxy_tianditu_resource(
         host, path, request, map_token=map_token, db=db
     )
