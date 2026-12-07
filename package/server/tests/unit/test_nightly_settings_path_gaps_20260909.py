@@ -35,11 +35,13 @@ def test_path_validator_requires_existing_directory(tmp_path):
     assert "not a directory" in file_exc.value.detail
 
 
-def test_get_storage_root_falls_back_to_uploads_and_closes_db():
+def test_get_storage_root_falls_back_to_uploads_and_closes_db(monkeypatch):
     db = MagicMock()
     config = MagicMock()
     config.storage.photo_storage_path = ""
-    settings_api.config_manager.get_user_config = MagicMock(return_value=config)
+    # config_manager 是模块级单例，必须用 monkeypatch 改写，否则会污染同进程的后续用例。
+    monkeypatch.setattr(settings_api.config_manager, 'get_user_config',
+                        MagicMock(return_value=config))
 
     assert settings_api.get_storage_root("user-id", db) == "uploads"
     db.close.assert_called_once()
