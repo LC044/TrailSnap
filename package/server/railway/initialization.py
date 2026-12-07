@@ -1,11 +1,11 @@
 """Initialize optional railway reference data without blocking authentication."""
 
 import logging
-import os
 import threading
-from pathlib import Path
 
 from fastapi import HTTPException
+
+from app.service.reference_data import reference_file_lock
 
 logger = logging.getLogger(__name__)
 _state = "pending"
@@ -29,38 +29,11 @@ def require_ready():
 def _initialize():
     global _state
     try:
-        # Serialize workers sharing a data directory. OS locks are released even
-        # when the process exits halfway through an import.
-        from app.core.paths import DATA_DIR
-        lock_path = Path(DATA_DIR) / "railway-seed.lock"
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        with lock_path.open("a+b") as lock_file:
-            if os.name == "nt":
-                import msvcrt
-                import time
-                lock_file.write(b"\0")
-                lock_file.flush()
-                while True:
-                    lock_file.seek(0)
-                    try:
-                        msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
-                        break
-                    except OSError:
-                        time.sleep(1)
-            else:
-                import fcntl
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            try:
-                from railway.start import create_database
-                create_database()
-                from railway.history_seed import ensure_history_seed
-                ensure_history_seed()
-            finally:
-                if os.name == "nt":
-                    lock_file.seek(0)
-                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        with reference_file_lock("railway-seed"):
+            from railway.start import create_database
+            create_database()
+            from railway.history_seed import ensure_history_seed
+            ensure_history_seed()
         _state = "ready"
         logger.info("Railway reference data is ready")
     except Exception:
