@@ -78,3 +78,35 @@ def test_set_model_maps_validation_error_to_http_400():
         with pytest.raises(Exception) as exc_info:
             asyncio.run(router_module.set_model(request))
     assert getattr(exc_info.value, "status_code", None) == 400
+
+
+def test_cancel_downloads_marks_queued_models_pending_and_exposes_route():
+    import asyncio
+
+    with patch.object(
+        router_module.ai_model_manager,
+        "cancel_downloads",
+        return_value=["face-buffalo-l"],
+    ) as cancel_mock:
+        result = asyncio.run(router_module.cancel_managed_model_downloads())
+    cancel_mock.assert_called_once_with()
+    assert result == {"status": "cancelled", "cancelled": ["face-buffalo-l"]}
+
+    manager = router_module.ai_model_manager
+    with patch.object(manager, "is_ready", return_value=False):
+        old_status = dict(manager._status)
+        old_active = manager._active_download
+        old_cancelled = manager._downloads_cancelled
+        try:
+            manager._active_download = "ocr-ppocrv6-small"
+            manager._status["ocr-ppocrv6-small"] = "downloading"
+            manager._status["face-buffalo-l"] = "downloading"
+            cancelled = manager.cancel_downloads()
+            assert "face-buffalo-l" in cancelled
+            assert "ocr-ppocrv6-small" not in cancelled
+            assert manager._status["face-buffalo-l"] == "pending"
+            assert manager._downloads_cancelled is True
+        finally:
+            manager._status = old_status
+            manager._active_download = old_active
+            manager._downloads_cancelled = old_cancelled

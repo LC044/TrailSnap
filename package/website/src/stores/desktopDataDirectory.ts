@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { waitForDesktopDrain, restartDesktop, isDesktopDrainPending } from '@/api/desktopDataDirectory'
+import { waitForDesktopDrain, restartDesktop, isDesktopDrainPending, prepareDesktopMigration } from '@/api/desktopDataDirectory'
 import { getDesktopDataDirectory, setDesktopDataDirectory, previewPortableMigration, convertPortableInstance, safeExitDesktop, type DesktopDataDirectory, type PortablePreview, discoverLegacyLibraries, checkImportSpace, resumeDesktopImport, cleanupDesktopImport, type LegacyDiscovery, type ImportSpace, type ImportProgress } from '@/api/desktopDataDirectory'
 
 export const useDesktopDataDirectoryStore = defineStore('desktop-data-directory', () => {
@@ -142,5 +142,41 @@ export const useDesktopDataDirectoryStore = defineStore('desktop-data-directory'
     try { await safeExitDesktop() }
     catch (cause) { handleStoppedOperation(cause); converting.value = false }
   }
-  return { waitingForTasks, waitAndRestart, handleStoppedOperation, discovery, discoveryError, space, progress, checkingSpace, clearSpace, loadDiscovery, inspectSpace, recover, directory, loading, saving, error, preview, converting, inspecting, needsRestart, clearPreview, load, save, inspectPortable, convert, safeExit }
+  async function startMigration() {
+    converting.value = true
+    error.value = ''
+    try {
+      await prepareDesktopMigration()
+      waitingForTasks.value = false
+      needsRestart.value = true
+      await restartDesktop()
+    } catch (cause) {
+      if (!isDesktopDrainPending(cause)) {
+        handleStoppedOperation(cause)
+        converting.value = false
+        return
+      }
+      waitingForTasks.value = true
+      needsRestart.value = false
+      error.value = String(cause)
+      while (waitingForTasks.value) {
+        try {
+          await waitForDesktopDrain()
+          waitingForTasks.value = false
+          needsRestart.value = true
+          error.value = ''
+          await restartDesktop()
+          return
+        } catch (nextCause) {
+          if (!isDesktopDrainPending(nextCause)) {
+            handleStoppedOperation(nextCause)
+            converting.value = false
+            return
+          }
+          error.value = String(nextCause)
+        }
+      }
+    }
+  }
+  return { waitingForTasks, waitAndRestart, startMigration, handleStoppedOperation, discovery, discoveryError, space, progress, checkingSpace, clearSpace, loadDiscovery, inspectSpace, recover, directory, loading, saving, error, preview, converting, inspecting, needsRestart, clearPreview, load, save, inspectPortable, convert, safeExit }
 })

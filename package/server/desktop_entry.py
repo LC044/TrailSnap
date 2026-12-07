@@ -249,14 +249,107 @@ def main() -> None:
         return
 
     if args.migrate_data:
+        from datetime import datetime
+        import json
         from app.utils.desktop_data_migration import migrate_data_directory
 
+        source_path, target_path = (Path(path) for path in args.migrate_data)
+        emit_progress = os.getenv("TS_MIGRATION_PROGRESS") == "1"
+        state = {"stage": "scanning", "completed": 0, "total": 0, "bytesDone": 0, "bytesTotal": 0, "staging": None, "last_emit": 0.0, "interrupted": False}
+
+        def _log_migration(message: str) -> None:
+            try:
+                log_dir = source_path / "logs"
+                log_dir.mkdir(parents=True, exist_ok=True)
+                stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                with (log_dir / "migration.log").open("a", encoding="utf-8") as stream:
+                    stream.write(f"[{stamp}] {message}\n")
+            except OSError:
+                pass
+
+        def _emit(force: bool = False) -> None:
+            if not emit_progress:
+                return
+            now = time.monotonic()
+            if not force and now - state["last_emit"] < 0.2:
+                return
+            state["last_emit"] = now
+            payload = {
+                "migrationProgress": True,
+                "stage": state["stage"],
+                "completed": state["completed"],
+                "total": state["total"],
+                "bytesDone": state["bytesDone"],
+                "bytesTotal": state["bytesTotal"],
+                "staging": state["staging"],
+            }
+            print(json.dumps(payload, ensure_ascii=False), file=sys.stderr, flush=True)
+
+        class _MigrationInterrupted(BaseException):
+            pass
+
+        def _handle_termination(signum, _frame):
+            state["interrupted"] = True
+            raise _MigrationInterrupted(f"收到终止信号 ({signum})，已中止搬迁")
+
+        previous_handlers = {}
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                previous_handlers[sig] = signal.signal(sig, _handle_termination)
+            except (OSError, ValueError):
+                pass
+
+        def _checkpoint() -> None:
+            if state["interrupted"]:
+                raise _MigrationInterrupted("数据搬迁已取消")
+
+        def _on_stage(stage: str) -> None:
+            state["stage"] = stage
+            _log_migration(f"stage={stage}")
+            _emit(force=True)
+
+        def _on_files(done: int, total: int) -> None:
+            state["completed"] = done
+            state["total"] = total
+            _emit(force=done == total)
+
+        def _on_bytes(done: int, total: int) -> None:
+            state["bytesDone"] = done
+            state["bytesTotal"] = total
+            _emit(force=done >= total)
+
+        def _on_staging(staging: Path) -> None:
+            state["staging"] = str(staging)
+            _log_migration(f"staging={staging}")
+            _emit(force=True)
+
+        _log_migration(f"开始迁移数据目录: source={source_path} -> target={target_path}")
         try:
-            migrate_data_directory(*(Path(path) for path in args.migrate_data), skip_browser_state=True)
+            migrate_data_directory(
+                source_path,
+                target_path,
+                skip_browser_state=True,
+                checkpoint=_checkpoint,
+                stage_progress=_on_stage,
+                progress=_on_files if emit_progress else None,
+                byte_progress=_on_bytes if emit_progress else None,
+                staging_callback=_on_staging,
+            )
+            _log_migration("数据目录迁移完成")
+        except _MigrationInterrupted as exc:
+            _log_migration(f"数据迁移已中断并回滚临时文件: {exc}")
+            print(f"数据迁移已取消：{exc}", file=sys.stderr, flush=True)
+            raise SystemExit(130) from None
         except Exception as exc:
-            import sys
-            print(f"数据迁移失败：{exc}", file=sys.stderr)
+            _log_migration(f"数据迁移失败: {exc!r}")
+            print(f"数据迁移失败：{exc}", file=sys.stderr, flush=True)
             raise SystemExit(1) from exc
+        finally:
+            for sig, handler in previous_handlers.items():
+                try:
+                    signal.signal(sig, handler)
+                except (OSError, ValueError):
+                    pass
         return
     if args.port is None:
         parser.error("--port is required when starting the server")

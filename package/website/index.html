@@ -125,7 +125,50 @@
         .boot-splash__tagline { color: #aab3d3; }
         .boot-splash__logo-wrap::before,
         .boot-splash__logo-wrap::after { border-color: rgba(126, 143, 235, 0.3); }
+        .boot-splash__detail { color: #aab3d3; }
+        .boot-splash__cancel {
+          border-color: rgba(126, 143, 235, 0.32);
+          color: #eef2ff;
+          background: rgba(255, 255, 255, 0.06);
+        }
+        .boot-splash__cancel:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
       }
+      .boot-splash__migration {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        width: min(360px, 84vw);
+        margin-top: 14px;
+      }
+      .boot-splash__migration[hidden] { display: none; }
+      .boot-splash__progress {
+        width: 100%;
+        height: 8px;
+        border-radius: 999px;
+        overflow: hidden;
+        accent-color: #0ea5e9;
+      }
+      .boot-splash__detail {
+        margin: 0;
+        font-size: 12px;
+        color: #69739b;
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-splash__cancel {
+        margin-top: 4px;
+        padding: 7px 16px;
+        border-radius: 999px;
+        border: 1px solid rgba(50, 70, 180, 0.22);
+        background: rgba(255, 255, 255, 0.78);
+        color: #25315f;
+        font-size: 12px;
+        cursor: pointer;
+        transition: background 0.15s ease, opacity 0.15s ease;
+      }
+      .boot-splash__cancel:hover:not(:disabled) { background: rgba(255, 255, 255, 0.96); }
+      .boot-splash__cancel:disabled { opacity: 0.55; cursor: not-allowed; }
+      .boot-splash__cancel[hidden] { display: none; }
       @media (prefers-reduced-motion: reduce) {
         .boot-splash *,
         .boot-splash *::before,
@@ -144,6 +187,11 @@
           <p class="boot-splash__tagline" data-startup-message>正在准备你的光影记忆</p>
           <div class="boot-splash__dots" aria-hidden="true">
             <span></span><span></span><span></span>
+          </div>
+          <div class="boot-splash__migration" data-migration-panel hidden>
+            <progress class="boot-splash__progress" data-migration-bar max="100"></progress>
+            <p class="boot-splash__detail" data-migration-detail></p>
+            <button type="button" class="boot-splash__cancel" data-migration-cancel hidden>取消搬迁（保留原位置）</button>
           </div>
         </div>
       </div>

@@ -28,6 +28,12 @@ async def get_managed_models():
     return ai_model_manager.list_models()
 
 
+@router.post("/models/cancel-downloads", response_model=Dict[str, Any])
+async def cancel_managed_model_downloads():
+    cancelled = ai_model_manager.cancel_downloads()
+    return {"status": "cancelled", "cancelled": cancelled}
+
+
 @router.post("/models/{model_id}/download", response_model=Dict[str, Any])
 async def download_managed_model(model_id: str):
     try:
