@@ -39,7 +39,7 @@ class DesktopMaintenance:
         await asyncio.to_thread(scheduler.stop, wait=True)
         while self.active:
             await asyncio.sleep(0.1)
-        from railway.initialization import wait_for_initialization
+        from app.service.reference_data import wait_for_initialization
         await asyncio.to_thread(wait_for_initialization)
         await asyncio.to_thread(manager.drain_for_migration)
 
