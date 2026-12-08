@@ -236,11 +236,14 @@ async def search_by_text(
             # 1. Get Text Embedding from AI Service
             embedding = await async_get_embedding(request.text, user.id, db)
 
-            # 2. Search Vectors
-            results = crud_vector.search_similar_vectors(db, embedding, request.limit, request.skip, user_id=user.id)
+            # 2. Search Vectors & Format Response in threadpool to avoid blocking event loop
+            def _run_text_vector_search():
+                results = crud_vector.search_similar_vectors(
+                    db, embedding, request.limit, request.skip, user_id=user.id
+                )
+                return _build_vector_search_response(db, results, request.threshold)
 
-            # 3. Format Response（批取 Photo，消除原 N+1）
-            response = _build_vector_search_response(db, results, request.threshold)
+            response = await run_in_threadpool(_run_text_vector_search)
             return BaseResponse(code=200, msg="搜索成功", data=response)
 
     except HTTPException:
@@ -291,9 +294,12 @@ async def search_by_photo(
     except OSError:
         raise HTTPException(status_code=404, detail="照片原文件不可用")
     embedding = await _image_query_embedding(content, db, user)
-    results = crud_vector.search_similar_vectors(db, embedding, body.limit + 1, user_id=user.id)
-    results = [row for row in results if row[0].photo_id != body.photo_id][:body.limit]
-    return BaseResponse.success(data=_build_vector_search_response(db, results, body.threshold), msg="搜索成功")
+    def _run_photo_vector_search():
+        results = crud_vector.search_similar_vectors(db, embedding, body.limit + 1, user_id=user.id)
+        filtered = [row for row in results if row[0].photo_id != body.photo_id][:body.limit]
+        return _build_vector_search_response(db, filtered, body.threshold)
+
+    return BaseResponse.success(data=await run_in_threadpool(_run_photo_vector_search), msg="搜索成功")
 
 
 @router.post("/image", response_model=BaseResponse[List[SearchResult]])
@@ -313,5 +319,8 @@ async def search_by_image(
     if not content or len(content) > 20 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="图片不能为空且不能超过 20 MB")
     embedding = await _image_query_embedding(content, db, user)
-    results = crud_vector.search_similar_vectors(db, embedding, limit, user_id=user.id)
-    return BaseResponse(code=200, msg="搜索成功", data=_build_vector_search_response(db, results, threshold))
+    def _run_image_vector_search():
+        results = crud_vector.search_similar_vectors(db, embedding, limit, user_id=user.id)
+        return _build_vector_search_response(db, results, threshold)
+
+    return BaseResponse(code=200, msg="搜索成功", data=await run_in_threadpool(_run_image_vector_search))
