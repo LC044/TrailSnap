@@ -11,7 +11,20 @@ export interface AgentToken {
   is_deleted: boolean
 }
 
-export type AgentTokenScope = 'photos:read' | 'albums:read' | 'people:read' | 'albums:propose'
+export type AgentTokenScope =
+  | 'photos:read'
+  | 'albums:read'
+  | 'people:read'
+  | 'tasks:read'
+  | 'albums:propose'
+  | 'photos:upload'
+  | 'photos:write'
+  | 'albums:write'
+  | 'people:write'
+  | 'stories:write'
+  | 'tasks:write'
+  | 'photos:delete'
+  | 'toolbox:execute'
 
 export interface CreateTokenData {
   name: string
