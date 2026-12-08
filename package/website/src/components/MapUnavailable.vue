@@ -14,7 +14,7 @@ const props = defineProps<{ error?: string | null; retryable?: boolean }>()
 defineEmits<{ retry: [] }>()
 const missing = computed(() => props.error === 'MAP_KEY_MISSING')
 const description = computed(() => {
-  if (missing.value) return '查看地图需要天地图服务密钥，请在「地图与地点」中完成配置。'
+  if (missing.value) return '查看地图需要配置地图服务（天地图或 MapTiler 的服务密钥，或选择无需密钥的 OpenStreetMap），请在「地图与地点」中完成配置。'
   if (props.error === 'UNSUPPORTED_PROVIDER') return '当前地图服务暂不支持，请在「地图与地点」中检查服务选择。'
   if (props.error === 'SETTINGS_ERROR') return '无法获取地图配置，请检查与行影集服务器的连接后重试。'
   return '请检查网络连接，或前往「地图与地点」测试服务密钥是否可用。'

@@ -198,7 +198,7 @@ import { useWindowSize } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import { locationService } from '@/api/location'
 import type { TimelineNode, TrajectoryPoint } from '@/types/location'
-import { getTiandituTileTemplate, loadMapScript } from '@/utils/mapLoader'
+import { getTiandituTileTemplate, loadMapScript, releaseMap } from '@/utils/mapLoader'
 import { thumbnailUrl } from '@/utils/mediaUrl'
 import { ElMessage } from 'element-plus'
 import { injectTheme } from '@/composables/useTheme'
@@ -754,6 +754,8 @@ onMounted(initializeMap)
 
 onUnmounted(() => {
   stopPlayback(false)
+  releaseMap(map.value)
+  map.value = null
 })
 
 </script>
@@ -764,7 +766,9 @@ onUnmounted(() => {
 .trajectory-muted { color: var(--location-muted); }
 .trajectory-map-stage { isolation: isolate; background: var(--location-bg); }
 #trajectory-map { background: var(--location-bg); }
-.trajectory-dark #trajectory-map :deep(.tdt-tile-pane img) {
+.trajectory-dark #trajectory-map:not([data-map-type="satellite"]):not([data-map-type="hybrid"]) :deep(.tdt-tile-pane img),
+.trajectory-dark #trajectory-map:not([data-map-type="satellite"]):not([data-map-type="hybrid"]) :deep(.leaflet-tile-pane img),
+.trajectory-dark #trajectory-map:not([data-map-type="satellite"]):not([data-map-type="hybrid"]) :deep(.leaflet-gl-layer) {
   filter: invert(0.88) hue-rotate(175deg) saturate(0.65) brightness(0.66) contrast(1.14);
 }
 .map-vignette {
@@ -1010,7 +1014,8 @@ onUnmounted(() => {
 }
 
 @media (max-width: 1023px) {
-  #trajectory-map :deep(.tdt-top.tdt-left) {
+  #trajectory-map :deep(.tdt-top.tdt-left),
+  #trajectory-map :deep(.leaflet-top.leaflet-left) {
     top: 58px;
   }
 }

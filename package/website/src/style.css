@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Location picker maps in dark mode (useLocationMap): darken the street map only. */
+.ts-map-dark:not([data-map-type="satellite"]):not([data-map-type="hybrid"]) {
+  filter: invert(0.92) hue-rotate(180deg);
+}
+
 /* TrailSnap design foundation. Theme colors are injected by useTheme.ts. */
 :root {
   /* Android publishes native insets; iOS browsers use their viewport insets. */

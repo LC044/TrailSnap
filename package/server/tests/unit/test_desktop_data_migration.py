@@ -164,3 +164,119 @@ def test_active_old_sidecar_prevents_migration(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="后台服务"):
         migrate_data_directory(source, target)
     assert not target.exists()
+
+
+def test_rejects_smb_and_network_mounts_without_creating_target(tmp_path, monkeypatch):
+    import psutil
+    from app.utils import desktop_data_migration as migration
+
+    assert migration.classify_network_filesystem("smbfs") == "SMB 网络共享盘"
+    assert migration.classify_network_filesystem("cifs") == "SMB 网络共享盘"
+    assert migration.classify_network_filesystem("nfs4") == "NFS 网络共享盘"
+    assert migration.classify_network_filesystem("apfs") is None
+    assert migration.classify_network_filesystem("exfat") is None
+
+    source = tmp_path / "source"
+    smb_mount = tmp_path / "smb_mount"
+    smb_mount.mkdir()
+    target = smb_mount / "TrailSnap库"
+    library(source)
+    monkeypatch.setattr(
+        psutil,
+        "disk_partitions",
+        lambda all=False: [
+            SimpleNamespace(device="//nas/photos", mountpoint=str(smb_mount.resolve()), fstype="smbfs", opts="rw"),
+            SimpleNamespace(device="/dev/disk0", mountpoint=str(tmp_path.resolve()), fstype="apfs", opts="rw,local"),
+        ],
+    )
+    with pytest.raises(ValueError, match="SMB 网络共享盘.*照片目录"):
+        migrate_data_directory(source, target)
+    assert not target.exists()
+    assert not list(smb_mount.glob(".trailsnap-migration-*"))
+
+
+def test_rewrites_wal_database_on_local_temp_without_opening_sqlite_on_target(tmp_path, monkeypatch):
+    source, target = tmp_path / "source", tmp_path / "external_ssd" / "target"
+    database = library(source)
+    conn = sqlite3.connect(database)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("INSERT INTO photos VALUES ('wal2', ?)", (str(source / "data/wal2.jpg"),))
+        conn.commit()
+    finally:
+        conn.close()
+
+    real_connect = sqlite3.connect
+    opened_paths = []
+
+    def guarded_connect(db_arg, *args, **kwargs):
+        opened_paths.append(Path(db_arg).resolve())
+        return real_connect(db_arg, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", guarded_connect)
+    migrate_data_directory(source, target)
+
+    external_root = (tmp_path / "external_ssd").resolve()
+    assert opened_paths, "expected local database preparation to open sqlite"
+    assert all(not p.is_relative_to(external_root) for p in opened_paths), opened_paths
+    assert not (target / "data/trailsnap.sqlite-wal").exists()
+    assert not (target / "data/trailsnap.sqlite-shm").exists()
+    with closing(real_connect(target / "data/trailsnap.sqlite")) as db:
+        row = db.execute("SELECT file_path FROM photos WHERE id='wal2'").fetchone()
+        assert row == (str(target / "data/wal2.jpg"),)
+
+
+def test_copystat_enotsup_falls_back_cleanly_on_external_filesystem(tmp_path, monkeypatch):
+    import errno
+
+    source, target = tmp_path / "source", tmp_path / "target"
+    library(source)
+
+    def enotsup_copystat(_src, _dst):
+        raise OSError(errno.ENOTSUP, "Operation not supported")
+
+    monkeypatch.setattr(shutil, "copystat", enotsup_copystat)
+    migrate_data_directory(source, target, checkpoint=lambda: None)
+    assert (target / "models/model.bin").read_bytes() == b"model"
+
+
+def test_cli_emits_progress_writes_migration_log_and_cleans_staging_on_interrupt(tmp_path):
+    source, target = tmp_path / "source", tmp_path / "target"
+    library(source)
+    entry = Path(__file__).resolve().parents[2] / "desktop_entry.py"
+    result = subprocess.run(
+        [sys.executable, str(entry), "--migrate-data", str(source), str(target)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8", "TS_MIGRATION_PROGRESS": "1"},
+    )
+    assert result.returncode == 0, result.stderr
+    progress_events = [
+        json.loads(line)
+        for line in result.stderr.splitlines()
+        if line.startswith("{") and json.loads(line).get("migrationProgress") is True
+    ]
+    assert any(event["stage"] == "copying" for event in progress_events)
+    assert any(event.get("staging") for event in progress_events)
+    log_text = (source / "logs/migration.log").read_text(encoding="utf-8")
+    assert "开始迁移数据目录" in log_text
+    assert "数据目录迁移完成" in log_text
+
+    # Verify interrupted checkpoint cleans up hidden staging folder on target parent.
+    interrupted_target = tmp_path / "interrupted_target"
+
+    class _Cancel(Exception):
+        pass
+
+    seen_staging = []
+    with pytest.raises(_Cancel):
+        migrate_data_directory(
+            source,
+            interrupted_target,
+            staging_callback=lambda p: seen_staging.append(p),
+            progress=lambda _done, _total: (_ for _ in ()).throw(_Cancel()),
+        )
+    assert seen_staging and not seen_staging[0].exists()
+    assert not interrupted_target.exists()

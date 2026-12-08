@@ -72,9 +72,11 @@ def main() -> None:
         # Importing FaceAnalysis covers InsightFace's transitive imports,
         # including matplotlib, without constructing or downloading a model.
         from insightface.app import FaceAnalysis  # noqa: F401
+        from app.services.embedding_service import verify_embedding_preprocessors
         from fastapi.testclient import TestClient
         from desktop_app import app
 
+        verify_embedding_preprocessors()
         with TestClient(app) as client:
             response = client.get("/health-check")
             response.raise_for_status()

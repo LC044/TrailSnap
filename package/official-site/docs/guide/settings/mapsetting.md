@@ -1,10 +1,10 @@
 ---
-description: "地图设置：申请天地图或高德等地图服务的 API Key，配置后启用足迹地图与城市点亮功能。"
+description: "地图设置：选择天地图、MapTiler 或 OpenStreetMap，配置 API Key 后启用足迹地图与城市点亮功能。"
 ---
 
 # 地图设置指南
 
-TrailSnap 使用地图服务来展示照片的地理位置分布（足迹地图）。为了正常使用地图功能，您需要自行申请并配置地图服务的 API Key。
+TrailSnap 使用地图服务来展示照片的地理位置分布（足迹地图）。可选的地图服务有天地图（默认）、MapTiler 和 OpenStreetMap。天地图和 MapTiler 需要自行申请并配置 API Key；OpenStreetMap 无需 Key。
 
 ## 为什么需要配置 API Key？
 
@@ -59,15 +59,38 @@ TrailSnap 使用地图服务来展示照片的地理位置分布（足迹地图�
    - 防止调用次数过多，您可以在 TrailSnap 中配置多个 Key，系统会随机选择一个用于加载地图。
    - 这在您需要在不同环境（如本地开发、测试环境、生产环境）使用不同 Key 时非常有用。
 
-## 2. 高德地图 (Amap)（暂不支持）
+## 2. MapTiler（中国大陆以外推荐）
+
+天地图对中国大陆以外的网络返回 HTTP 418，海外用户可以改用 [MapTiler](https://www.maptiler.com/)。MapTiler 提供免费额度，需要注册账号并创建 Key。
+
+1. 注册并登录 [MapTiler Cloud](https://cloud.maptiler.com/)。
+2. 在 **Account → API keys** 中复制默认 Key，或新建一个 Key。
+3. 回到 TrailSnap：进入 **设置 → 地图与地点**，地图提供商选择 **MapTiler**，粘贴 Key，点击 **验证并保存**。可以配置多个 Key。
+4. 选择 **显示方式**：
+   - **标准瓦片地图**：使用预渲染的 `streets-v4` 图片瓦片，加载轻，兼容所有设备。地名为英文，缺少英文名称的地方显示当地名称。
+   - **本地绘制地图**：由设备根据矢量数据实时绘制，文字清晰。地名按地区显示：中国大陆和台湾显示中文；日本显示中文、日文和英文；香港、澳门和新加坡显示中文和英文；其他地区显示英文，国家、首都和州 / 省会同时显示中文。**地图 ID** 默认为 `streets-v4`，也可以填写 MapTiler Cloud 中的其他地图或自己创建的地图 ID。设备不支持 WebGL 时自动改用标准瓦片地图。
+
+Key 只保存在 TrailSnap Server，所有地图请求都经服务端代理，浏览器和手机 App 拿不到 Key。
+
+::: tip 自定义地图
+MapTiler 免费套餐下，自定义地图只能用于 **本地绘制地图**；标准瓦片地图使用 MapTiler 自带的地图样式。
+:::
+
+## 3. OpenStreetMap
+
+[OpenStreetMap](https://www.openstreetmap.org/) 无需 Key：地图提供商选择 **OpenStreetMap** 后直接保存即可。地图瓦片来自 tile.openstreetmap.org，地点搜索和地址解析使用 Nominatim。
+
+OpenStreetMap 的公共服务由志愿者维护，适合轻量的个人使用。请遵守其[瓦片使用政策](https://operations.osmfoundation.org/policies/tiles/)和 [Nominatim 使用政策](https://operations.osmfoundation.org/policies/nominatim/)；TrailSnap 会对搜索请求节流，不做边输入边搜索。
+
+## 4. 高德地图 (Amap)（暂不支持）
 
 当前界面尚不支持高德地图，请使用天地图服务端 Key。
 
-## 3. 百度地图 (Baidu)
+## 5. 百度地图 (Baidu)
 
 当前界面尚不支持百度地图。
 
-## 4. 离线地图数据 (Offline Map Data)
+## 6. 离线地图数据 (Offline Map Data)
 
 TrailSnap 支持离线反向地理编码功能，即使在没有网络连接的情况下，也能根据照片的 GPS 坐标解析出所在的城市和地区。该功能依赖于离线城市数据文件。
 
@@ -106,6 +129,9 @@ A:
 2. 确认申请 Key 时选择的**应用类型**是否正确（天地图必须是**服务端**）。
 3. 如果设置了 IP 白名单，请确认填写的是 TrailSnap Server 的公网出口 IP。
 4. 回到设置页点击“测试”，测试请求会由 TrailSnap Server 发起。
+
+**Q: 在中国大陆以外，天地图无法加载（HTTP 418）？**
+A: 天地图只服务中国大陆的网络。请在 **设置 → 地图与地点** 改用 MapTiler 或 OpenStreetMap。
 
 **Q: 天地图配额不够用怎么办？**
 A: 个人开发者的免费配额通常足以满足个人相册的日常浏览需求。如果确实超限，可以考虑注册多个账号或升级企业认证。

@@ -206,8 +206,12 @@ def _mock_config_manager(monkeypatch, existing):
     def fake_update(uid, settings, db):
         captured['merged'] = settings.get('storage', {}).get('external_directories')
 
-    gallery_service.config_manager.get_user_config = MagicMock(return_value=cfg)
-    gallery_service.config_manager.update_user_config = MagicMock(side_effect=fake_update)
+    # 必须用 monkeypatch 改写：config_manager 是模块级单例，直接赋值会永久
+    # 留在 pytest 进程里，污染后续按文件名字母序运行的用例（用户配置不落库）。
+    monkeypatch.setattr(gallery_service.config_manager, 'get_user_config',
+                        MagicMock(return_value=cfg))
+    monkeypatch.setattr(gallery_service.config_manager, 'update_user_config',
+                        MagicMock(side_effect=fake_update))
     return captured
 
 

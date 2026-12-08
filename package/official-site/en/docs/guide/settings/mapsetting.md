@@ -1,10 +1,10 @@
 ---
-description: "Map settings: apply for a Tianditu or Amap API key to enable the footprint map and city lighting."
+description: "Map settings: choose Tianditu, MapTiler or OpenStreetMap and configure an API key to enable the footprint map and city lighting."
 ---
 
 # Map Settings Guide
 
-TrailSnap uses map services to display the geographical distribution of photos (Footprint Map). In order to use the map function normally, you need to apply for and configure the API Key of the map service yourself.
+TrailSnap uses map services to display the geographical distribution of photos (Footprint Map). You can choose Tianditu (default), MapTiler or OpenStreetMap. Tianditu and MapTiler need your own API Key; OpenStreetMap needs none.
 
 ## Why configure an API Key?
 
@@ -55,15 +55,38 @@ Map service providers (such as Tianditu, Amap, Baidu) usually require developers
 
 ---
 
-## 2. Amap (Gaode Map)
+## 2. MapTiler (recommended outside mainland China)
+
+Tianditu answers HTTP 418 to networks outside mainland China. Users elsewhere can use [MapTiler](https://www.maptiler.com/) instead. MapTiler has a free tier; you need an account and a Key.
+
+1. Sign up and log in to [MapTiler Cloud](https://cloud.maptiler.com/).
+2. Under **Account → API keys**, copy the default Key or create a new one.
+3. In TrailSnap, go to **Settings → Maps and locations (地图与地点)**, choose **MapTiler** as the provider, paste the Key and click **Verify and save**. You can add several Keys.
+4. Choose a **display mode**:
+   - **Standard tiles (标准瓦片地图)**: pre-rendered `streets-v4` image tiles. Light to load and works on every device. Place names are in English, or the local name where there is no English one.
+   - **Drawn locally (本地绘制地图)**: the device draws the map from vector data, with sharp text. Place names follow the region: Chinese in mainland China and Taiwan; Chinese, Japanese and English in Japan; Chinese and English in Hong Kong, Macao and Singapore; English elsewhere, with Chinese added for countries, capitals and state / province capitals. The **map ID** defaults to `streets-v4`; you can enter another MapTiler map or one of your own map IDs. Devices without WebGL fall back to standard tiles.
+
+The Key is stored only on TrailSnap Server. All map requests go through the server proxy, so browsers and the mobile app never receive the Key.
+
+::: tip Custom maps
+On MapTiler's free plan, custom maps work only in **Drawn locally** mode; standard tiles use MapTiler's own map style.
+:::
+
+## 3. OpenStreetMap
+
+[OpenStreetMap](https://www.openstreetmap.org/) needs no Key: choose **OpenStreetMap** as the provider and save. Map tiles come from tile.openstreetmap.org, and place search and address lookup use Nominatim.
+
+OpenStreetMap's public servers are run by volunteers and suit light personal use. Please follow the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) and the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/); TrailSnap throttles searches and does not search as you type.
+
+## 4. Amap (Gaode Map)
 
 Amap is not currently supported in the settings interface. Use a Tianditu server-side Key.
 
-## 3. Baidu Map
+## 5. Baidu Map
 
 Baidu Map is not currently supported in the settings interface.
 
-## 4. Offline Map Data
+## 6. Offline Map Data
 
 TrailSnap supports offline reverse geocoding. Even without an internet connection, it can resolve the city and region based on the GPS coordinates of photos. This feature relies on offline city data files.
 
@@ -104,6 +127,9 @@ A:
 2. Confirm the Tianditu application type is **Server Side**.
 3. If an IP whitelist is enabled, enter TrailSnap Server's public outbound IP.
 4. Use the **Test** control in the map settings; the request is made by TrailSnap Server.
+
+**Q: Tianditu does not load outside mainland China (HTTP 418)?**
+A: Tianditu only serves networks in mainland China. Switch to MapTiler or OpenStreetMap under **Settings → Maps and locations (地图与地点)**.
 
 **Q: What if the Tianditu quota is not enough?**
 A: The free quota for individual developers is usually sufficient for daily browsing needs of personal albums. If it really exceeds the limit, you can consider registering multiple accounts or upgrading to enterprise certification.

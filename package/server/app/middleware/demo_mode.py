@@ -53,6 +53,8 @@ SENSITIVE_KEYS = {
     "api_key", "api_keys", "api_base", "ai_api_url",
     "secret_key", "secret", "password", "passwd", "passphrase",
     "photo_storage_path", "external_directories",
+    # MapTiler Key 只在服务端代理中使用，没有浏览器域名白名单保护，演示站也必须脱敏。
+    "maptiler_api_keys",
 }
 
 # 地图 Key 由服务商的域名白名单保护，演示站需要把它返回给浏览器才能正常

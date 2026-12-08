@@ -118,6 +118,42 @@
         0%, 60%, 100% { opacity: 0.25; transform: scale(0.85); }
         30% { opacity: 1; transform: scale(1.3); }
       }
+      .boot-splash__migration {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        width: min(360px, 84vw);
+        margin-top: 14px;
+      }
+      .boot-splash__migration[hidden] { display: none; }
+      .boot-splash__progress {
+        width: 100%;
+        height: 8px;
+        border-radius: 999px;
+        overflow: hidden;
+        accent-color: #1e88e5;
+      }
+      .boot-splash__detail {
+        margin: 0;
+        font-size: 12px;
+        color: #6e6a75;
+        font-variant-numeric: tabular-nums;
+      }
+      .boot-splash__cancel {
+        margin-top: 4px;
+        padding: 7px 16px;
+        border-radius: 999px;
+        border: 1px solid rgba(24, 23, 28, 0.16);
+        background: rgba(255, 255, 255, 0.78);
+        color: #18171c;
+        font-size: 12px;
+        cursor: pointer;
+        transition: background 0.15s ease, opacity 0.15s ease;
+      }
+      .boot-splash__cancel:hover:not(:disabled) { background: rgba(255, 255, 255, 0.96); }
+      .boot-splash__cancel:disabled { opacity: 0.55; cursor: not-allowed; }
+      .boot-splash__cancel[hidden] { display: none; }
       @media (prefers-color-scheme: dark) {
         .boot-splash {
           color: #f4f2ee;
@@ -129,6 +165,13 @@
         .boot-splash__tagline { color: #9a96a3; }
         .boot-splash__logo-wrap::before,
         .boot-splash__logo-wrap::after { border-color: rgba(255, 255, 255, 0.14); }
+        .boot-splash__detail { color: #9a96a3; }
+        .boot-splash__cancel {
+          border-color: rgba(255, 255, 255, 0.18);
+          color: #f4f2ee;
+          background: rgba(255, 255, 255, 0.06);
+        }
+        .boot-splash__cancel:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
       }
       @media (prefers-reduced-motion: reduce) {
         .boot-splash *,
@@ -148,6 +191,11 @@
           <p class="boot-splash__tagline" data-startup-message>正在准备你的光影记忆</p>
           <div class="boot-splash__dots" aria-hidden="true">
             <span></span><span></span><span></span>
+          </div>
+          <div class="boot-splash__migration" data-migration-panel hidden>
+            <progress class="boot-splash__progress" data-migration-bar max="100"></progress>
+            <p class="boot-splash__detail" data-migration-detail></p>
+            <button type="button" class="boot-splash__cancel" data-migration-cancel hidden>取消搬迁（保留原位置）</button>
           </div>
         </div>
       </div>

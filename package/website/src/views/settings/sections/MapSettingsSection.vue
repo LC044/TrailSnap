@@ -8,16 +8,54 @@
                   <KeyRound class="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 class="font-medium text-gray-900 dark:text-white">天地图服务端 API</h3>
-                  <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">配置一个或多个服务端 Key，网页、桌面端和手机 App 均通过 TrailSnap Server 使用，真实 Key 不会进入地图资源 URL。保存前会自动验证每个 Key。</p>
+                  <h3 class="font-medium text-gray-900 dark:text-white">地图服务</h3>
+                  <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">网页、桌面端和手机 App 的地图、地点搜索和逆地理编码都通过 TrailSnap Server 访问地图服务，真实 Key 只保存在服务端，不会进入地图资源 URL。保存前会自动验证每个 Key。</p>
                 </div>
               </div>
               <el-select v-model="mapForm.provider" aria-label="地图提供商" class="w-full sm:w-48" @change="resetMapKeyTests">
                 <el-option label="天地图 (Tianditu)" value="tianditu" />
+                <el-option label="MapTiler" value="maptiler" />
+                <el-option label="OpenStreetMap" value="osm" />
               </el-select>
             </div>
 
-            <div class="mt-4 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+            <div v-if="mapForm.provider === 'maptiler'" class="mt-4 space-y-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
+              <p class="text-sm text-gray-600 dark:text-gray-300">MapTiler 需要你自己的 Key（有免费额度），在中国大陆以外也能使用。</p>
+              <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <span class="shrink-0 text-sm text-gray-700 dark:text-gray-300 sm:w-20">显示方式</span>
+                <el-radio-group v-model="mapForm.maptiler_mode" aria-label="MapTiler 显示方式">
+                  <el-radio-button value="raster">标准瓦片地图</el-radio-button>
+                  <el-radio-button value="vector">本地绘制地图</el-radio-button>
+                </el-radio-group>
+              </div>
+              <p class="text-xs text-gray-500 dark:text-gray-400">
+                {{ mapForm.maptiler_mode === 'vector'
+                  ? '由设备根据矢量数据实时绘制，文字清晰，地名在中国大陆和台湾显示中文，在日本显示中文、日文和英文，在香港、澳门和新加坡显示中文和英文，在其他地区显示英文（国家、首都和州 / 省会同时显示中文），可使用自定义地图样式；需要设备支持 WebGL，不支持时自动改用标准瓦片地图。'
+                  : '使用 MapTiler 预先渲染好的地图图片，加载轻、兼容所有设备；地名按 MapTiler 默认语言显示。' }}
+              </p>
+              <div v-if="mapForm.maptiler_mode === 'vector'" class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <span class="shrink-0 text-sm text-gray-700 dark:text-gray-300 sm:w-20">地图 ID</span>
+                <el-input
+                  v-model="mapForm.maptiler_map_id"
+                  class="min-w-0 flex-1"
+                  placeholder="streets-v4"
+                  aria-label="MapTiler 地图 ID"
+                  clearable
+                />
+              </div>
+              <p v-if="mapForm.maptiler_mode === 'vector'" class="text-xs text-gray-500 dark:text-gray-400">默认 streets-v4；也可以填写 MapTiler Cloud 中的其他地图或自定义地图 ID。</p>
+            </div>
+
+            <div v-if="mapForm.provider === 'osm'" class="mt-4 flex items-start gap-3 rounded-lg border border-gray-200 bg-white p-3 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+              <AlertCircle class="mt-0.5 h-5 w-5 shrink-0 text-primary-500" />
+              <div class="text-sm leading-6">
+                <p>OpenStreetMap 无需 Key，地图瓦片来自 tile.openstreetmap.org，地点搜索使用 Nominatim。适合轻量的个人使用，请遵守 OpenStreetMap 的
+                  <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer" class="text-primary-600 hover:underline dark:text-primary-500">瓦片</a> 与
+                  <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer" class="text-primary-600 hover:underline dark:text-primary-500">Nominatim</a> 使用政策。Nominatim 不支持边输入边搜索，输入地点名后选择“搜索此地点”即可。</p>
+              </div>
+            </div>
+
+            <div v-if="mapForm.provider === 'tianditu'" class="mt-4 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
               <AlertCircle class="mt-0.5 h-5 w-5 shrink-0" />
               <div class="text-sm leading-6">
                 <p class="font-medium">旧版本升级用户需要更换 Key</p>
@@ -25,20 +63,20 @@
               </div>
             </div>
 
-            <div class="mt-5 space-y-3">
+            <div v-if="providerNeedsKey" class="mt-5 space-y-3">
               <div
-                v-for="(_, index) in mapForm.api_keys"
+                v-for="(_, index) in activeMapKeys"
                 :key="index"
                 class="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800"
               >
                 <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <el-input
-                    v-model="mapForm.api_keys[index]"
+                    v-model="activeMapKeys[index]"
                     class="min-w-0 flex-1"
                     type="password"
                     show-password
                     clearable
-                    :placeholder="`API Key ${index + 1}`"
+                    :placeholder="`${mapForm.provider === 'maptiler' ? 'MapTiler' : '天地图'} API Key ${index + 1}`"
                     :aria-label="`地图 API Key ${index + 1}`"
                     @input="resetMapKeyTest(index)"
                   />
@@ -48,7 +86,7 @@
                       circle
                       plain
                       aria-label="删除 API Key"
-                      :disabled="mapForm.api_keys.length === 1"
+                      :disabled="activeMapKeys.length === 1"
                       @click="removeMapKey(index)"
                     >
                       <Trash2 class="h-4 w-4" />
@@ -66,7 +104,7 @@
               </div>
             </div>
 
-            <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div v-if="providerNeedsKey" class="mt-3 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 class="inline-flex items-center gap-1.5 text-sm text-primary-600 hover:text-primary-700 dark:text-primary-500 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none"
@@ -81,11 +119,18 @@
                 rel="noopener noreferrer"
                 class="text-sm text-primary-600 hover:text-primary-700 hover:underline dark:text-primary-500 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none"
               >获取与配置 API Key</a>
+              <a
+                v-else-if="mapForm.provider === 'maptiler'"
+                href="https://cloud.maptiler.com/account/keys/"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-sm text-primary-600 hover:text-primary-700 hover:underline dark:text-primary-500 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none"
+              >获取 MapTiler Key</a>
             </div>
 
             <div class="mt-2 flex flex-wrap items-center justify-end gap-3 border-t ts-divider pt-3">
-              <el-button :loading="testingAllMapKeys" @click="testAllMapKeys">测试全部</el-button>
-              <el-button type="primary" :loading="savingMapSettings" @click="saveMapSettings">验证并保存</el-button>
+              <el-button v-if="providerNeedsKey" :loading="testingAllMapKeys" @click="testAllMapKeys">测试全部</el-button>
+              <el-button type="primary" :loading="savingMapSettings" @click="saveMapSettings">{{ providerNeedsKey ? '验证并保存' : '保存' }}</el-button>
             </div>
           </div>
 
@@ -202,5 +247,5 @@
 import SettingsSection from '@/components/ui/SettingsSection.vue'
 import { useBasicSettingsContext } from '@/composables/settings/useBasicSettings'
 import { CheckCircle2, AlertCircle, Download, Loader2, Trash2, RefreshCw, KeyRound, Plus, XCircle } from 'lucide-vue-next'
-const { activeNames, addMapKey, countries, deleteFile, downloadCountry, downloadFile, downloadHint, downloadPhase, downloadProgress, downloadProgressStatus, downloadStatusText, downloadedCountries, downloading, downloadingFiles, handleRefreshMapData, handleUploadMapData, mapForm, mapKeyTests, refreshingMapData, removeMapKey, resetMapKeyTest, resetMapKeyTests, saveMapSettings, savingMapSettings, selectedCountry, testAllMapKeys, testMapKey, testingAllMapKeys } = useBasicSettingsContext()
+const { activeMapKeys, activeNames, addMapKey, countries, deleteFile, downloadCountry, downloadFile, downloadHint, downloadPhase, downloadProgress, downloadProgressStatus, downloadStatusText, downloadedCountries, downloading, downloadingFiles, handleRefreshMapData, handleUploadMapData, mapForm, mapKeyTests, providerNeedsKey, refreshingMapData, removeMapKey, resetMapKeyTest, resetMapKeyTests, saveMapSettings, savingMapSettings, selectedCountry, testAllMapKeys, testMapKey, testingAllMapKeys } = useBasicSettingsContext()
 </script>

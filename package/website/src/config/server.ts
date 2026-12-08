@@ -47,19 +47,101 @@ export function normalizeServerUrl(value: string): string {
   return url.toString().replace(/\/+$/, '')
 }
 
+export interface DesktopMigrationProgressSnapshot {
+  stage: string
+  completed: number
+  total: number
+  bytesDone: number
+  bytesTotal: number
+}
+
+export interface DesktopRuntimeStatusSnapshot {
+  apiUrl: string
+  sessionSecret: string
+  ready: boolean
+  phase: string
+  message?: string
+  migrationProgress?: DesktopMigrationProgressSnapshot
+  cancellable?: boolean
+}
+
+function formatMigrationBytes(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
+  if (bytes >= 1024) return `${Math.ceil(bytes / 1024)} KB`
+  return `${bytes} B`
+}
+
+export function syncBootMigrationUi(
+  status: DesktopRuntimeStatusSnapshot,
+  onCancel: () => Promise<void>,
+  root: Pick<Document, 'querySelector'> = document,
+): void {
+  if (status.message) {
+    const startupMessage = root.querySelector<HTMLElement>('[data-startup-message]')
+    if (startupMessage) startupMessage.textContent = status.message
+  }
+  const panel = root.querySelector<HTMLElement>('[data-migration-panel]')
+  if (!panel) return
+  if (status.phase !== 'migrating') {
+    panel.hidden = true
+    return
+  }
+  panel.hidden = false
+  const bar = root.querySelector<HTMLProgressElement>('[data-migration-bar]')
+  const detail = root.querySelector<HTMLElement>('[data-migration-detail]')
+  const progress = status.migrationProgress
+  if (bar) {
+    if (progress && progress.bytesTotal > 0) {
+      const percent = Math.min(100, Math.max(0, Math.round((progress.bytesDone / progress.bytesTotal) * 100)))
+      bar.max = 100
+      bar.value = percent
+    } else if (progress && progress.total > 0) {
+      const percent = Math.min(100, Math.max(0, Math.round((progress.completed / progress.total) * 100)))
+      bar.max = 100
+      bar.value = percent
+    } else {
+      bar.removeAttribute('value')
+    }
+  }
+  if (detail) {
+    if (progress && progress.total > 0) {
+      const parts = [`${progress.completed} / ${progress.total} 个文件`]
+      if (progress.bytesTotal > 0) {
+        const pct = Math.min(100, Math.round((progress.bytesDone / progress.bytesTotal) * 100))
+        parts.unshift(`${pct}%（已处理 ${formatMigrationBytes(Math.floor(progress.bytesDone / 2))} / ${formatMigrationBytes(Math.floor(progress.bytesTotal / 2))}）`)
+      }
+      detail.textContent = parts.join(' · ')
+    } else {
+      detail.textContent = '原数据目录保留，完成后再切换'
+    }
+  }
+  const cancelBtn = root.querySelector<HTMLButtonElement>('[data-migration-cancel]')
+  if (cancelBtn) {
+    cancelBtn.hidden = !status.cancellable
+    if (status.cancellable) {
+      cancelBtn.disabled = false
+      if (!cancelBtn.dataset.boundCancel) {
+        cancelBtn.dataset.boundCancel = '1'
+        cancelBtn.onclick = () => {
+          cancelBtn.disabled = true
+          void onCancel().catch(() => { cancelBtn.disabled = false })
+        }
+      }
+    }
+  }
+}
+
 export async function initializeServerConfig(): Promise<void> {
   if (initialized) return
   if (isTauriApp()) {
     const { invoke } = await import('@tauri-apps/api/core')
     let deadline = Date.now() + 60_000
     while (Date.now() < deadline) {
-      const status = await invoke<{ apiUrl: string; sessionSecret: string; ready: boolean; phase: string; message?: string }>('desktop_runtime_status')
+      const status = await invoke<DesktopRuntimeStatusSnapshot>('desktop_runtime_status')
       // Moving a large library can take longer than the normal service timeout.
       if (status.phase === 'migrating' || status.phase === 'starting') deadline = Date.now() + 60_000
-      if (status.message) {
-        const startupMessage = document.querySelector<HTMLElement>('[data-startup-message]')
-        if (startupMessage) startupMessage.textContent = status.message
-      }
+      syncBootMigrationUi(status, () => invoke<void>('desktop_cancel_migration'))
       if (status.apiUrl && status.ready) {
         configuredServerUrl = normalizeServerUrl(status.apiUrl)
         desktopSessionSecret = status.sessionSecret
