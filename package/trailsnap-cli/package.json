@@ -1,6 +1,6 @@
 {
   "name": "trailsnap-cli",
-  "version": "0.21.3",
+  "version": "0.22.0",
   "description": "TrailSnap Command Line Interface",
   "main": "bin/run.js",
   "bin": {

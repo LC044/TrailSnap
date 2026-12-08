@@ -2645,7 +2645,7 @@ wheels = [
 
 [[package]]
 name = "server"
-version = "0.21.3"
+version = "0.22.0"
 source = { virtual = "." }
 dependencies = [
     { name = "aiofiles" },

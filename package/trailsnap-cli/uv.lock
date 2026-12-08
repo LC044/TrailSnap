@@ -369,7 +369,7 @@ wheels = [
 
 [[package]]
 name = "trailsnap-cli"
-version = "0.21.3"
+version = "0.22.0"
 source = { editable = "." }
 
 [package.dev-dependencies]

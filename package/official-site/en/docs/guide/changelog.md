@@ -4,6 +4,40 @@ description: "TrailSnap changelog: new features, refinements and fixes listed by
 
 # Changelog
 
+## 2026-12-08 (0.22.0)
+
+### New
+
+- Privacy Vault and hidden people: protect sensitive photos or entire people behind a separate passcode, hiding them from regular galleries, search, albums, memories and stats, with private albums and one-click restore.
+- Global `⌘K` / `Ctrl+K` Command Spotlight: search people, places, recognized text, albums, tags and dates from anywhere, jump straight into semantic or visual search and the AI Assistant, and switch among three light/dark themes.
+- Redesigned Ticket Wallet with journey overview: distance, duration and city counters, three views (perforated stubs, monthly stack pockets, and chronicle station timeline), connection badges, and a 3D flip commemorative pass with PNG export.
+- Full-screen orbital HUD on the Footprints page: switch among 2D, 3D and globe views with province/city/district drill-down, flight arcs and year-by-year time-capsule playback.
+- Photo browsing refinements: segmented "Year · Month · Day" glass time lens on desktop, plus ambient glow and selectable/copyable OCR text overlays inside the photo lightbox.
+- MapTiler and OpenStreetMap support: choose MapTiler (raster tiles or local MapLibre vector rendering with localized CJK/English labels and server-side key proxy) or key-free OpenStreetMap alongside Tianditu.
+- Automatic external gallery sync: incremental startup scans and live file-change watching; photo indexes stay intact while NAS or external drives are offline and catch up automatically on reconnect.
+- Fine-grained read/write scopes for external tool tokens: 13 graded permissions across read-only, album proposals, uploads/writes, soft delete and toolbox execution while keeping the Privacy Vault, system settings and permanent deletion isolated; new MCP album creation tools and four offline interactive photo-book demos for the CLI skill.
+- CUDA and Vulkan `llama.cpp` container images for the AI service with inference backend status reporting.
+
+### Improvements
+
+- Much faster long-range timeline jumps and scrollbar dragging on large photo walls via incremental monthly indexes, off-screen request cancellation and LRU memory pruning.
+- Toolbox and batch selection upgrades: plan lists, resume-last-preview, gallery filter scopes, reusable cleanup previews, country/province/city, person and category archive presets and rename variables, direct photo attachment when creating an album, and multi-select batch actions in visual search results.
+- Faster mobile backup with cross-page prefetching and batched Live Photo pairing queries.
+- Faster CLIP / Chinese-CLIP cold startup by replacing heavyweight runtime preprocessing dependencies with local preprocessors.
+- Unified background initialization for built-in 5A scenic spots and railway data across server and desktop, automatically backfilling scenic check-ins for existing geotagged photos.
+- Safer desktop data-directory migration: block SMB/NFS network shares upfront with guidance to mount external galleries, cancel queued default model downloads before draining, and show live progress with a cancel-and-rollback option.
+- Auto-loading memory lists with scroll-position restore, original-image viewing by default, full-screen mobile token dialogs, collapsible desktop sidebar, and a Bento mobile bottom control center.
+- "Night Voyage" dark redesign for the official site home, download and CLI pages, adding an Android App download tab, QR code and new workflow guides.
+
+### Bug Fixes
+
+- Fix the "Add to Album" dialog appearing behind the photo lightbox and Esc closing both layers.
+- Fix selecting advanced filter dropdown options unexpectedly closing the filter panel.
+- Fix model-wait handling and image decoding failures during batched CLIP classification.
+- Fix split splash icons and orientation glitches when launching the Android app in landscape on Huawei tablets.
+- Fix empty built-in 5A scenic spot lists on desktop installations and missing scenic associations on historical GPS photos.
+- Fix stalls when migrating desktop data directories to network shares and missing error messages on unexpected subprocess exit.
+
 ## 2026-11-25 (0.21.3)
 
 ### New
