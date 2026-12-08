@@ -230,7 +230,7 @@ async def lifespan(app: FastAPI):
     mcp_holder = _McpSessionHolder()
     app.extra["mcp_session_holder"] = mcp_holder
     _app_state.update(app.extra)
-    from railway.initialization import start_background_initialization
+    from app.service.reference_data import start_background_initialization
     start_background_initialization()
     schedule_startup_scan(job_scheduler)
     try:

@@ -1,7 +1,10 @@
 <template>
   <AppPage size="wide" bottom-safe class="py-5 md:py-8">
     <header class="journal-index-header mb-6 flex min-w-0 items-end justify-between gap-3">
-      <h1 class="ts-page-title">工具箱</h1>
+      <div>
+        <p class="lm-eyebrow mb-1">WORKBENCH · 清理与归档</p>
+        <h1 class="ts-page-title">工具箱</h1>
+      </div>
       <button type="button" class="journal-secondary-link" @click="showHistory"><Clock3 class="h-4 w-4" />操作记录</button>
     </header>
     <section v-if="active.length" class="ts-surface mb-7 p-4 md:p-5" aria-label="正在进行">
@@ -17,9 +20,12 @@
         <h2 class="ts-section-title mb-3">{{ group.title }}</h2>
         <div class="workbench-grid">
           <RouterLink v-for="tool in group.tools" :key="tool.path" :to="tool.path" class="workbench-tool">
-            <span class="workbench-tool-icon"><component :is="tool.icon" class="h-6 w-6" /></span>
-            <h3 class="min-w-0 flex-1 font-semibold">{{ tool.title }}</h3>
-            <ChevronRight class="ts-muted h-4 w-4" />
+            <span class="workbench-tool-icon"><component :is="tool.icon" class="h-5 w-5" /></span>
+            <div class="min-w-0 flex-1">
+              <h3 class="font-semibold text-[15px] text-[var(--ts-color-text)]">{{ tool.title }}</h3>
+              <p v-if="tool.desc" class="ts-muted mt-0.5 truncate text-xs">{{ tool.desc }}</p>
+            </div>
+            <ChevronRight class="ts-muted h-4 w-4 shrink-0" />
           </RouterLink>
         </div>
       </section>
@@ -104,15 +110,15 @@ const titles: Record<string, string> = { organize: '整理文件夹', rename: '�
 const paths: Record<ToolKind, string> = { organize: '/toolbox/organize', rename: '/toolbox/rename', album: '/toolbox/albums', cleanup: '/toolbox/duplicate', metadata: '/toolbox/time-from-filename' }
 const toolGroups = [
   { title: '照片清理', tools: [
-    { path: '/toolbox/duplicate', title: '重复照片', icon: Copy },
-    { path: '/toolbox/similar', title: '相似照片', icon: Images },
-    { path: '/toolbox/cleanup', title: '低质量照片', icon: Trash2 },
+    { path: '/toolbox/duplicate', title: '重复照片', desc: '精准识别哈希一致的完全重复文件', icon: Copy },
+    { path: '/toolbox/similar', title: '相似照片', desc: '聚合连拍与相近构图，挑出最佳一帧', icon: Images },
+    { path: '/toolbox/cleanup', title: '低质量照片', desc: '筛查模糊、过曝或无意义截图', icon: Trash2 },
   ] },
   { title: '照片整理', tools: [
-    { path: '/toolbox/organize', title: '整理文件夹', icon: FolderOpen },
-    { path: '/toolbox/rename', title: '批量修改文件名', icon: Tag },
-    { path: '/toolbox/albums', title: '批量创建相册', icon: Images },
-    { path: '/toolbox/time-from-filename', title: '修正拍摄信息', icon: Clock3 },
+    { path: '/toolbox/organize', title: '整理文件夹', desc: '按拍摄年月或地点自动重排物理目录', icon: FolderOpen },
+    { path: '/toolbox/rename', title: '批量修改文件名', desc: '统一照片命名模板，注入时间与相机信息', icon: Tag },
+    { path: '/toolbox/albums', title: '批量创建相册', desc: '根据目录或时间段一键生成多本影集', icon: Images },
+    { path: '/toolbox/time-from-filename', title: '修正拍摄信息', desc: '从文件名解析并写回缺失的 EXIF 时间', icon: Clock3 },
   ] },
 ]
 const basename = (path: string) => path.split(/[\\/]/).at(-1) || path
@@ -236,13 +242,39 @@ onMounted(async () => {
 onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
 </script>
 <style scoped>
-.workbench-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0,1fr)); }
-.workbench-tool { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; gap: 12px; padding: 14px; border: 1px solid var(--ts-color-border); border-radius: 18px; background: var(--ts-journal-rail); transition: border-color 180ms ease, transform 180ms ease; }
-.workbench-tool:hover { border-color: var(--ts-journal-focus); transform: translateY(-2px); }
+.workbench-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0,1fr)); }
+.workbench-tool {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--ts-color-border);
+  border-radius: 22px;
+  background: var(--ts-color-surface);
+  box-shadow: var(--ts-shadow-card);
+  transition: border-color 200ms ease, transform 260ms var(--lm-ease), box-shadow 260ms var(--lm-ease);
+}
+.workbench-tool:hover {
+  border-color: rgba(var(--theme-rgb), .38);
+  box-shadow: var(--ts-shadow-floating);
+  transform: translate3d(0, -3px, 0);
+}
+.workbench-tool:active { transform: scale(.985); }
 .workbench-tool:focus-visible { outline: 2px solid var(--ts-journal-focus); outline-offset: 2px; }
-.workbench-tool-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: var(--ts-journal-accent-text); background: var(--ts-journal-active); }
-.workbench-tool > :nth-child(2) { flex: 1 1 calc(100% - 60px); }
-.workbench-tool > svg:last-child { align-self: center; margin-left: auto; }
+.workbench-tool-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  color: var(--ts-journal-accent-text);
+  background: rgba(var(--theme-rgb), .12);
+  box-shadow: inset 0 0 0 1px rgba(var(--theme-rgb), .18);
+  transition: transform 340ms var(--ts-ease-spring);
+}
+.workbench-tool:hover .workbench-tool-icon { transform: scale(1.08) rotate(-5deg); }
 #history { scroll-margin-top: 14px; }
 @media (max-width: 860px) {
   .workbench-grid { grid-template-columns: minmax(0,1fr); }

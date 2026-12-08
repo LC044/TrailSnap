@@ -32,6 +32,8 @@ def test_whole_application_maintenance_blocks_model_reads_and_writes():
 
 def test_migration_waits_for_streamed_upload_and_rejects_new_requests(monkeypatch):
     calls = []
+    from app.service import scene_seed
+    monkeypatch.setattr(scene_seed, "wait_for_initialization", lambda: calls.append("scenes"))
     monkeypatch.setitem(sys.modules, "railway.initialization", SimpleNamespace(
         wait_for_initialization=lambda: calls.append("railway"),
     ))
@@ -64,6 +66,9 @@ def test_migration_waits_for_streamed_upload_and_rejects_new_requests(monkeypatc
         await uploading
         await preparing
         assert calls.index("upload-committed") < calls.index("worker-drained")
+        assert "scenes" in calls and "railway" in calls
+        assert calls.index("scenes") < calls.index("worker-drained")
+        assert calls.index("railway") < calls.index("worker-drained")
         assert ("scheduler", True) in calls
         assert maintenance.active == 0
     asyncio.run(scenario())

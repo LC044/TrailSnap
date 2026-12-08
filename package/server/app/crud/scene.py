@@ -85,6 +85,9 @@ def create_scene(db: Session, scene: SceneCreate, owner_id: Optional[UUID] = Non
     return db_scene
 
 def get_scenes(db: Session, skip: int = 0, limit: int = 100, start_date: str = None, end_date: str = None, owner_id: Optional[UUID] = None):
+    from app.service.scene_seed import wait_for_scene_seed
+
+    wait_for_scene_seed()
     # Join Photo to filter by owner
     photo_join_cond = PhotoMetadata.photo_id == Photo.id
     if owner_id:
@@ -153,6 +156,9 @@ def get_scenes(db: Session, skip: int = 0, limit: int = 100, start_date: str = N
     return scenes
 
 def get_scene(db: Session, scene_id: UUID, owner_id: Optional[UUID] = None):
+    from app.service.scene_seed import wait_for_scene_seed
+
+    wait_for_scene_seed()
     query = db.query(Scene).filter(Scene.id == scene_id)
     if owner_id:
         query = query.filter((Scene.owner_id == owner_id) | (Scene.owner_id == None))

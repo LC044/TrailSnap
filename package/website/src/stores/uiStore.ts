@@ -5,14 +5,12 @@ import { ref } from 'vue'
  * 全局 UI 状态。
  *
  * selectionActive：是否有任意画廊进入「选择模式」。
- * 由 useSelection() 组合式与 RecycleBinPage 等选择宿主同步；
- * 移动端底部 Tab 栏（BottomNav）与 Agent 悬浮按钮在选择模式激活时隐藏，
- * 避免与各画廊底部的批量操作条（fixed bottom-[20px] z-40）重叠。
- * BottomNav 在路由切换时复位，防止跨页残留。
+ * spotlightOpen：全局 ⌘K 寻影指令台是否打开。
  */
 export const useUiStore = defineStore('ui', () => {
   const selectionActive = ref(false)
   const agentOpen = ref(false)
+  const spotlightOpen = ref(false)
   const pendingAgentPrompt = ref('')
   const pendingAgentAutoSend = ref(false)
   const pendingAgentMode = ref<'assistant' | 'search'>('assistant')
@@ -24,6 +22,13 @@ export const useUiStore = defineStore('ui', () => {
   const setAgentOpen = (v: boolean) => {
     agentOpen.value = v
   }
+
+  const setSpotlightOpen = (v: boolean) => {
+    spotlightOpen.value = v
+  }
+  const openSpotlight = () => setSpotlightOpen(true)
+  const closeSpotlight = () => setSpotlightOpen(false)
+  const toggleSpotlight = () => setSpotlightOpen(!spotlightOpen.value)
 
   const openAgent = () => setAgentOpen(true)
   const openAgentWithPrompt = (prompt: string, autoSend = false, mode: 'assistant' | 'search' = 'assistant') => {
@@ -41,5 +46,21 @@ export const useUiStore = defineStore('ui', () => {
   }
   const closeAgent = () => setAgentOpen(false)
 
-  return { selectionActive, agentOpen, pendingAgentPrompt, pendingAgentAutoSend, setSelectionActive, setAgentOpen, openAgent, openAgentWithPrompt, consumeAgentPrompt, closeAgent }
+  return {
+    selectionActive,
+    agentOpen,
+    spotlightOpen,
+    pendingAgentPrompt,
+    pendingAgentAutoSend,
+    setSelectionActive,
+    setAgentOpen,
+    setSpotlightOpen,
+    openSpotlight,
+    closeSpotlight,
+    toggleSpotlight,
+    openAgent,
+    openAgentWithPrompt,
+    consumeAgentPrompt,
+    closeAgent,
+  }
 })

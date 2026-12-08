@@ -4,39 +4,68 @@
     class="lm-rail shrink-0 z-40"
     :class="{ 'is-open': pinned }"
   >
+    <!-- 折叠态右缘悬浮展开小耳朵：绝对定位不占纵向空间，确保导航项折叠前后 0 位移 -->
+    <button
+      v-if="!pinned"
+      type="button"
+      class="lm-rail-edge-ear"
+      :class="{ 'is-hinting': showExploreHint }"
+      aria-expanded="false"
+      aria-label="展开导航"
+      title="展开导航"
+      @click="togglePin"
+    >
+      <ChevronRight class="h-3.5 w-3.5" />
+    </button>
+
     <div class="lm-rail-shell">
       <div class="lm-rail-brand">
-        <RouterLink to="/" class="lm-rail-logo" aria-label="行影集首页">
+        <RouterLink
+          to="/"
+          class="lm-rail-logo"
+          :tabindex="pinned ? 0 : -1"
+          aria-label="行影集首页"
+        >
           <img src="@/assets/logo.svg" alt="" />
         </RouterLink>
-        <span class="lm-rail-word">行影集</span>
-      </div>
-
-      <div class="lm-rail-handle">
         <button
+          v-if="!pinned"
           type="button"
-          class="lm-rail-toggle"
-          :class="{ 'is-hinting': showExploreHint }"
-          :aria-expanded="pinned"
-          :aria-label="pinned ? '收起导航' : '展开导航'"
-          :title="pinned ? '收起导航' : '展开导航'"
+          class="lm-rail-logo-expand"
+          aria-expanded="false"
+          aria-label="展开导航"
+          title="展开导航"
           @click="togglePin"
         >
-          <ChevronRight class="lm-rail-toggle-icon h-[18px] w-[18px] shrink-0" />
-          <span class="lm-rail-label" aria-hidden="true">收起导航</span>
-          </button>
+          <PanelLeftOpen class="h-4 w-4" />
+        </button>
+        <div class="lm-rail-brand-copy">
+          <span class="lm-rail-word">行影集</span>
+          <span class="lm-rail-edition">ATELIER</span>
+        </div>
+        <button
+          v-if="pinned"
+          type="button"
+          class="lm-rail-collapse-inline"
+          aria-expanded="true"
+          aria-label="收起导航"
+          title="收起导航"
+          @click="togglePin"
+        >
+          <PanelLeftClose class="h-4 w-4" />
+        </button>
       </div>
 
-      <!-- 搜索：收起时是一枚图标，展开后即为输入框 -->
+      <!-- 搜索：收起时可一键呼出寻影指令台，展开后兼具直输与 ⌘K 指令台入口 -->
       <div class="lm-rail-search">
         <button
           type="button"
           class="lm-rail-search-icon"
           aria-label="搜索"
-          :title="pinned ? undefined : '搜索'"
+          :title="pinned ? undefined : '寻影与指令台 (⌘K)'"
           :disabled="pinned"
           :aria-hidden="pinned"
-          @click="openSearch"
+          @click="uiStore.openSpotlight()"
         >
           <Search class="h-[18px] w-[18px] shrink-0" />
         </button>
@@ -56,25 +85,36 @@
             @focus="handleFocus"
             type="text"
             aria-label="搜索或描述画面"
-            placeholder="搜索或描述画面…"
-            class="ts-input lm-rail-input w-full !pl-11 !pr-16"
+            placeholder="搜索画面…"
+            class="ts-input lm-rail-input w-full !pl-9 !pr-[4.25rem]"
           />
+          <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ts-color-text-tertiary)]" />
           <button
             v-if="searchText"
             @click="clearSearch"
-            class="absolute right-11 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--ts-color-text-tertiary)] transition-colors hover:text-[var(--ts-color-text)]"
+            class="absolute right-10 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--ts-color-text-tertiary)] transition-colors hover:text-[var(--ts-color-text)]"
             aria-label="清空搜索"
           >
             <X class="h-3 w-3" />
           </button>
           <button
+            v-else
+            type="button"
+            class="lm-rail-kbd-btn"
+            title="打开寻影指令台 (Ctrl/⌘ + K)"
+            aria-label="打开寻影指令台"
+            @click="uiStore.openSpotlight()"
+          >
+            ⌘K
+          </button>
+          <button
             type="button"
             @click="showDropdown = false; router.push('/search/image')"
-            class="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-[var(--ts-color-text-secondary)] transition-colors hover:bg-[var(--ts-color-surface-muted)] hover:text-[var(--ts-color-text)]"
+            class="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-[var(--ts-color-text-secondary)] transition-colors hover:bg-[var(--ts-color-surface-muted)] hover:text-[var(--ts-color-text)]"
             aria-label="以图搜图"
             title="以图搜图"
           >
-            <Images class="h-4 w-4" />
+            <Images class="h-3.5 w-3.5" />
           </button>
         </div>
 
@@ -164,7 +204,12 @@
         </el-popover>
       </div>
 
-      <nav class="lm-rail-nav">
+      <nav
+        ref="navScrollRef"
+        class="lm-rail-nav"
+        :class="{ 'has-overflow-bottom': navHasOverflowBottom }"
+        @scroll.passive="updateNavOverflow"
+      >
         <!-- One tinted pill travels between destinations instead of blinking. -->
         <span ref="activeGlow" class="lm-rail-glow" aria-hidden="true" />
         <section v-for="(section, sectionIndex) in desktopNavSections" :key="section.label" class="lm-rail-group">
@@ -251,6 +296,18 @@
           <Sparkles class="lm-rail-ai-spark h-3.5 w-3.5" />
         </button>
 
+        <button
+          type="button"
+          class="lm-rail-item"
+          :aria-label="isDarkMode ? `切换为${lightSkinLabel}` : '切换为曜石暗房模式'"
+          :title="pinned ? undefined : (isDarkMode ? `切换${lightSkinLabel}` : '切换暗房模式')"
+          @click="toggleDarkroom"
+        >
+          <Sun v-if="isDarkMode" class="h-[18px] w-[18px] shrink-0 text-amber-400" />
+          <MoonStar v-else class="h-[18px] w-[18px] shrink-0" />
+          <span class="lm-rail-label">{{ isDarkMode ? lightSkinLabel : '曜石暗房' }}</span>
+        </button>
+
         <SidebarTaskManager :is-collapsed="!pinned" />
 
         <RouterLink
@@ -326,12 +383,17 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sun,
+  MoonStar,
   UserCircle,
   Settings,
   LogOut,
   Bot,
   Bell,
 } from 'lucide-vue-next'
+import { injectTheme } from '@/composables/useTheme'
 import { onClickOutside, useDebounceFn, useElementBounding, useWindowSize } from '@vueuse/core'
 import { usePhotoStore } from '@/stores/photoStore'
 import searchService, { type SearchSuggestion } from '@/api/search'
@@ -354,6 +416,12 @@ const store = usePhotoStore()
 const userStore = useUserStore()
 const uiStore = useUiStore()
 const notificationStore = useNotificationStore()
+const { isDarkMode, currentSkin, setMode } = injectTheme()
+const lightSkinLabel = computed(() => (currentSkin.value === 'warm' ? '暖调银盐' : '晨曦纸本'))
+
+const toggleDarkroom = () => {
+  setMode(isDarkMode.value ? 'light' : 'dark')
+}
 
 // 主动式记忆红点：未读的主动消息数量
 const proactiveUnread = ref(0)
@@ -413,10 +481,19 @@ const isDesktopNavActive = (item: AppNavItem) => {
  * the active link in the scroll container's coordinates.
  */
 const sidebarRef = ref<HTMLElement | null>(null)
+const navScrollRef = ref<HTMLElement | null>(null)
+const navHasOverflowBottom = ref(false)
 const activeGlow = ref<HTMLElement | null>(null)
 let glowFrame = 0
 
+function updateNavOverflow() {
+  const nav = navScrollRef.value
+  if (!nav) return
+  navHasOverflowBottom.value = nav.scrollHeight - nav.scrollTop - nav.clientHeight > 4
+}
+
 function placeActiveGlow() {
+  updateNavOverflow()
   const sidebar = sidebarRef.value
   const glow = activeGlow.value
   const nav = glow?.parentElement
@@ -458,7 +535,14 @@ const isActiveRoute = (path: string) => {
  * ------------------------------------------------------------------------- */
 const PIN_KEY = 'trailsnap_expanded'
 const pinned = ref(false)
-try { pinned.value = localStorage.getItem(PIN_KEY) === '1' } catch { pinned.value = false }
+try {
+  const savedPin = localStorage.getItem(PIN_KEY)
+  pinned.value = savedPin === null
+    ? (typeof window !== 'undefined' && window.innerWidth >= 1200)
+    : savedPin === '1'
+} catch {
+  pinned.value = false
+}
 
 /* 首次使用的一次性提示：只在从未展开过导航时出现几秒。 */
 const HINT_KEY = 'trailsnap_rail_hint'
@@ -737,6 +821,7 @@ watch(
 
 <style scoped>
 .lm-rail {
+  --rail-outer-left: 14px;
   --rail-compact-width: 64px;
   --rail-icon: 22px;
   --rail-shell-pad: 8px;
@@ -747,12 +832,12 @@ watch(
   --rail-copy-opacity: 0;
   position: relative;
   width: calc(var(--rail-compact-width) + 28px);
-  padding: 14px 0 14px 14px;
+  padding: 14px 0 14px var(--rail-outer-left);
   background: transparent;
   transition: width var(--rail-transition);
 }
 
-.lm-rail.is-open { width: 228px; --rail-copy-opacity: 1; }
+.lm-rail.is-open { width: 238px; --rail-copy-opacity: 1; }
 
 .lm-rail-shell {
   display: flex;
@@ -760,14 +845,14 @@ watch(
   width: var(--rail-compact-width);
   flex-direction: column;
   gap: 4px;
-  padding: 10px var(--rail-shell-pad) 12px;
+  padding: 12px var(--rail-shell-pad) 12px;
   overflow: hidden;
   border: 1px solid var(--ts-glass-border);
   border-radius: 30px;
   background: var(--ts-glass-bg);
   box-shadow: var(--ts-shadow-glass);
-  -webkit-backdrop-filter: blur(26px) saturate(var(--ts-glass-saturation));
-  backdrop-filter: blur(26px) saturate(var(--ts-glass-saturation));
+  -webkit-backdrop-filter: blur(28px) saturate(var(--ts-glass-saturation));
+  backdrop-filter: blur(28px) saturate(var(--ts-glass-saturation));
   transition: width var(--rail-transition), box-shadow var(--rail-transition), border-radius var(--rail-transition), background-color var(--rail-transition);
 }
 
@@ -779,7 +864,7 @@ watch(
   border-radius: inherit;
   pointer-events: none;
   background: var(--ts-glass-sheen);
-  opacity: .8;
+  opacity: .85;
 }
 
 .lm-rail-shell::after {
@@ -789,12 +874,12 @@ watch(
   pointer-events: none;
   border-radius: inherit;
   background:
-    radial-gradient(120px 64px at 50% 0%, rgba(var(--theme-rgb), .14), transparent 72%),
-    radial-gradient(140px 90px at 50% 100%, rgba(var(--theme-rgb), .08), transparent 76%);
+    radial-gradient(140px 72px at 50% 0%, rgba(var(--theme-rgb), .15), transparent 72%),
+    radial-gradient(150px 96px at 50% 100%, rgba(var(--theme-rgb), .09), transparent 76%);
 }
 
 .lm-rail.is-open .lm-rail-shell {
-  width: 212px;
+  width: 222px;
   border-radius: 28px;
   background: var(--ts-glass-panel);
   box-shadow: var(--ts-shadow-floating);
@@ -803,13 +888,73 @@ watch(
 /* ——— 品牌 ——— */
 .lm-rail-brand {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   height: 44px;
   flex-shrink: 0;
   align-items: center;
   gap: 10px;
   padding: 0 calc((var(--rail-inner-width) - 32px) / 2);
+}
+
+.lm-rail-brand-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
+  gap: 6px;
+  opacity: var(--rail-copy-opacity);
+  transition: opacity var(--rail-transition);
+}
+
+.lm-rail-edition {
+  color: var(--ts-journal-focus);
+  font-family: var(--lm-font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .16em;
+  opacity: .75;
+}
+
+.lm-rail-collapse-inline {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--ts-color-text-tertiary);
+  transition: background-color 160ms ease, color 160ms ease, transform 140ms ease;
+}
+.lm-rail-collapse-inline:hover {
+  background: var(--ts-color-surface-muted);
+  color: var(--ts-color-text);
+}
+.lm-rail-collapse-inline:active {
+  transform: scale(.94);
+}
+
+.lm-rail-kbd-btn {
+  position: absolute;
+  right: 34px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--ts-color-border);
+  border-radius: 6px;
+  background: var(--ts-color-surface);
+  color: var(--ts-color-text-tertiary);
+  font-family: var(--lm-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+.lm-rail-kbd-btn:hover {
+  border-color: var(--ts-journal-focus);
+  color: var(--ts-journal-accent-text);
 }
 
 .lm-rail-logo {
@@ -918,6 +1063,8 @@ watch(
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
+}
+.lm-rail-nav.has-overflow-bottom {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
 }
@@ -1076,51 +1223,82 @@ watch(
   background: linear-gradient(to right, var(--ts-color-border), transparent);
 }
 
-/* ——— 展开 / 收起：贴在品牌下方 ——— */
-.lm-rail-handle {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-shrink: 0;
-  padding-bottom: 2px;
+/* ——— 折叠态右边缘悬浮展开小耳朵 & Logo 悬停展开（0 纵向高度占用） ——— */
+.lm-rail-edge-ear {
+  position: absolute;
+  z-index: 6;
+  top: 30px;
+  left: calc(var(--rail-outer-left) + var(--rail-compact-width) - 10px);
+  display: grid;
+  width: 20px;
+  height: 36px;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--ts-glass-border);
+  color: var(--ts-color-text-tertiary);
+  background: var(--ts-glass-panel);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  transition: color 160ms ease, transform 180ms var(--ts-ease-spring), border-color 160ms ease, background-color 160ms ease;
 }
 
-.lm-rail-toggle {
-  display: flex;
-  width: 100%;
-  height: 34px;
-  align-items: center;
-  gap: var(--rail-gap);
-  padding-inline: var(--rail-pad);
-  border-radius: 12px;
-  color: var(--ts-color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: color 180ms ease, background-color 180ms ease;
+.lm-rail-edge-ear:hover {
+  color: var(--ts-journal-focus);
+  border-color: color-mix(in srgb, var(--ts-glass-border) 40%, var(--ts-journal-focus));
+  transform: translateX(2px) scale(1.04);
 }
-.lm-rail-toggle-icon { margin-inline: 2px; transition: transform var(--rail-transition); }
-.lm-rail.is-open .lm-rail-toggle-icon { transform: rotate(180deg); }
-.lm-rail-toggle:hover { color: var(--ts-color-text); background: color-mix(in srgb, var(--ts-color-surface-muted) 72%, transparent); }
-.lm-rail-toggle:focus-visible { outline: 2px solid var(--ts-journal-focus); outline-offset: -2px; }
 
-/* 首次使用提示：不弹气泡（会压住页面标题），改成让开关自己「呼吸」三下 */
+.lm-rail-edge-ear:active {
+  transform: scale(0.95);
+}
+
+.lm-rail-edge-ear:focus-visible {
+  outline: 2px solid var(--ts-journal-focus);
+  outline-offset: 2px;
+}
+
+.lm-rail-logo-expand {
+  position: absolute;
+  z-index: 3;
+  top: 6px;
+  left: calc((var(--rail-inner-width) - 32px) / 2);
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--ts-journal-focus);
+  background: var(--ts-color-surface);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12), inset 0 0 0 1px var(--ts-color-border);
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 160ms ease, transform 180ms var(--ts-ease-spring);
+}
+
+.lm-rail:not(.is-open) .lm-rail-brand:hover .lm-rail-logo-expand,
+.lm-rail-logo-expand:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.lm-rail:not(.is-open) .lm-rail-brand:hover .lm-rail-logo {
+  opacity: 0;
+}
+
 @keyframes lm-handle-nudge {
   0%, 100% { transform: translateX(0); box-shadow: 0 0 0 0 rgba(var(--theme-rgb), 0); }
-  35% { transform: translateX(2px); box-shadow: 0 0 0 4px rgba(var(--theme-rgb), .16); }
+  35% { transform: translateX(2.5px); box-shadow: 0 0 0 4px rgba(var(--theme-rgb), .18); }
   70% { transform: translateX(0); box-shadow: 0 0 0 0 rgba(var(--theme-rgb), 0); }
 }
-.lm-rail-toggle.is-hinting {
+.lm-rail-edge-ear.is-hinting {
   border-color: color-mix(in srgb, var(--ts-color-border) 30%, var(--ts-journal-focus));
   color: var(--ts-journal-accent-text);
   animation: lm-handle-nudge 1.6s var(--ts-ease-breathe) 400ms 3;
 }
 @media (prefers-reduced-motion: reduce) {
-  .lm-rail-toggle.is-hinting { animation: none; }
+  .lm-rail-edge-ear.is-hinting { animation: none; }
 }
-
-/* 展开时在开关下加一条发丝线，和搜索分开；用阴影画，不占高度 */
-.lm-rail-handle { box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ts-color-divider) calc(var(--rail-copy-opacity) * 100%), transparent); transition: box-shadow var(--rail-transition); }
 
 .lm-rail-ai { color: var(--ts-color-text); font-weight: 600; }
 
@@ -1180,6 +1358,48 @@ watch(
 .lm-rail-account-caret { flex-shrink: 0; margin-left: auto; color: var(--ts-color-text-tertiary); opacity: var(--rail-copy-opacity); transition: opacity var(--rail-transition); }
 
 .lm-rail-foot :deep(.el-dropdown) { width: 100%; }
+
+/* 笔记本常见视口高度（≤860px）紧凑纵向节律，展开与收起保持完全一致（0 纵向位移） */
+@media (max-height: 860px) {
+  .lm-rail {
+    --rail-outer-left: 12px;
+    padding: 10px 0 10px var(--rail-outer-left);
+  }
+  .lm-rail-shell {
+    gap: 2px;
+    padding-block: 9px;
+  }
+  .lm-rail-brand {
+    height: 38px;
+  }
+  .lm-rail-logo-expand {
+    top: 3px;
+  }
+  .lm-rail-search {
+    padding: 1px 0 3px;
+  }
+  .lm-rail-search-field,
+  .lm-rail-search-icon,
+  .lm-rail-input {
+    height: 34px;
+    min-height: 34px;
+  }
+  .lm-rail-group-heading {
+    height: 17px;
+  }
+  .lm-rail-item,
+  .lm-rail-ai,
+  .lm-rail-account,
+  .lm-rail-add {
+    height: 34px;
+  }
+  .lm-rail-foot {
+    padding-top: 2px;
+  }
+  .lm-rail-foot::before {
+    margin: 1px 10px 3px;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .lm-rail, .lm-rail-shell, .lm-rail-word, .lm-rail-label,

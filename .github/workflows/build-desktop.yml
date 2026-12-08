@@ -286,6 +286,8 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build Vue frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --dir package/website build
 
       - name: Install and compile FastAPI sidecar

@@ -166,13 +166,20 @@ function updateScale() {
     }
   }
 }
+let resizeObserver: ResizeObserver | null = null
 onMounted(() => {
   nextTick(() => {
     updateScale()
+    if (typeof ResizeObserver !== 'undefined' && wrapper.value) {
+      resizeObserver = new ResizeObserver(() => updateScale())
+      resizeObserver.observe(wrapper.value)
+    }
   })
   window.addEventListener('resize', updateScale)
 })
 onUnmounted(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
   window.removeEventListener('resize', updateScale)
 })
 

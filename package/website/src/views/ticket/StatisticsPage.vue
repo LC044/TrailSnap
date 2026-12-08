@@ -1,10 +1,14 @@
 <template>
-  <AppPage size="wide" class="ticket-dashboard ts-page-content">
-    <header class="dashboard-header">
-      <div class="dashboard-title">
+  <AppPage size="wide" class="ticket-dashboard ts-page-content pb-12">
+    <!-- ================= 1. EDITORIAL HEADER & FILTER DECK ================= -->
+    <header class="mb-5 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
         <BackButton label="返回列表" @click="goBack" />
-        <h1 class="journal-page-title">出行概览</h1>
+        <div class="min-w-0">
+          <h1 class="journal-page-title">出行概览</h1>
+        </div>
       </div>
+
       <TicketStatisticsFilters
         v-model:period="period"
         v-model:passenger="passenger"
@@ -15,60 +19,238 @@
         @refresh="refresh"
       />
     </header>
-    <div v-if="period === 'custom'" class="dashboard-toolbar">
-      <UnifiedDatePicker
-        v-model="dateRange"
-        type="daterange"
-        value-format="YYYY-MM-DD"
-        range-separator="至"
-        start-placeholder="开始日期"
-        end-placeholder="结束日期"
-        aria-label="自定义日期范围"
-        class="range-picker"
-      />
-    </div>
-    <div v-if="store.error" class="error-state ts-surface" role="alert">
-      <span>{{ store.error }}</span
-      ><button
+
+    <!-- Custom Date Range Bar -->
+    <Transition name="fade-slide">
+      <div
+        v-if="period === 'custom'"
+        class="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-gray-200/80 bg-white/85 px-4 py-3 shadow-sm backdrop-blur-md dark:border-white/[0.08] dark:bg-[#161c26]/90"
+      >
+        <span class="text-xs font-medium text-gray-500 dark:text-gray-400">
+          自定义统计区间：
+        </span>
+        <UnifiedDatePicker
+          v-model="dateRange"
+          type="daterange"
+          value-format="YYYY-MM-DD"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          aria-label="自定义日期范围"
+          class="w-full sm:w-[290px]"
+        />
+      </div>
+    </Transition>
+
+    <!-- Error Banner -->
+    <div
+      v-if="store.error"
+      class="ts-surface mb-5 flex items-center justify-between gap-3 p-4 text-sm"
+      role="alert"
+    >
+      <span>{{ store.error }}</span>
+      <button
         class="ts-button ts-button-secondary ts-button-sm"
         @click="refresh"
       >
         重试
       </button>
     </div>
+
+    <!-- Loading Skeleton -->
     <div
       v-if="store.loading && !store.items.length"
-      class="dashboard-skeleton"
+      class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5"
       role="status"
       aria-label="正在加载统计"
     >
-      <div v-for="n in 5" :key="n" class="ts-surface animate-pulse" />
+      <div
+        v-for="n in 5"
+        :key="n"
+        class="h-36 animate-pulse rounded-[24px] bg-white/70 dark:bg-white/[0.04]"
+      />
     </div>
+
     <template v-else>
-      <div class="metrics-grid" :aria-busy="store.loading">
-        <SurfaceCard
-          v-for="metric in metrics"
-          :key="metric.key"
-          class="metric-card"
-          :data-testid="`metric-${metric.key}`"
-          ><div class="metric-heading">
-            <span class="metric-icon"
-              ><component :is="metric.icon" class="h-4 w-4"
-            /></span>
-            <h2>{{ metric.label }}</h2>
-          </div>
-          <div class="metric-value">
-            <span>{{ metric.value }}</span
-            ><span class="metric-unit">{{ metric.unit }}</span>
-          </div></SurfaceCard
+      <!-- ================= 2. THE GRAND ODYSSEY BENTO MONUMENT ================= -->
+      <section
+        class="mb-5 grid grid-cols-1 gap-4 xl:grid-cols-12"
+        :aria-busy="store.loading"
+        aria-label="核心出行指标"
+      >
+        <!-- Flagship Hero Card: Total Mileage & Cosmic Scale Gauge -->
+        <div
+          data-testid="metric-distance"
+          class="odyssey-flagship relative overflow-hidden rounded-[26px] border border-gray-200/85 bg-white/95 p-5 sm:p-6 shadow-[0_8px_30px_rgb(15_23_42/0.05)] xl:col-span-5 flex flex-col justify-between dark:border-white/[0.08] dark:bg-[#151b25]/95 dark:shadow-[0_16px_42px_rgb(0_0_0/0.35)]"
         >
-      </div>
+          <!-- Ambient Glow & Grid -->
+          <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+            <div class="flagship-grid absolute inset-0 opacity-35 dark:opacity-15" />
+            <div
+              class="absolute -right-14 -top-16 h-52 w-52 rounded-full blur-3xl"
+              :style="{ background: `radial-gradient(circle, rgba(${currentTheme.rgb}, 0.24) 0%, transparent 70%)` }"
+            />
+          </div>
+
+          <div class="relative z-10">
+            <div class="flex items-center justify-between gap-2">
+              <div class="inline-flex items-center gap-2">
+                <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-primary-50 text-primary-600 dark:bg-primary-900/25 dark:text-primary-400">
+                  <Route class="h-4 w-4" />
+                </span>
+                <h2 class="text-xs font-semibold tracking-wide text-gray-500 dark:text-gray-400">
+                  累计里程
+                </h2>
+              </div>
+              <span
+                v-if="equatorLaps >= 0.1"
+                class="rounded-full bg-primary-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-primary-600 dark:bg-primary-900/25 dark:text-primary-400"
+              >
+                绕地球赤道 {{ equatorLaps.toFixed(2) }} 圈
+              </span>
+            </div>
+
+            <div class="mt-4 flex items-baseline gap-2">
+              <span class="metric-value font-mono text-3xl sm:text-4xl md:text-[42px] font-black leading-none tracking-tight text-gray-900 dark:text-white">
+                {{ formatNumber(animatedDistance) }}
+              </span>
+              <span class="font-mono text-sm font-medium text-gray-400 dark:text-gray-500">
+                km
+              </span>
+            </div>
+          </div>
+
+          <!-- Cosmic Scale Progress Track (Earth / Moon / Round-Trip) -->
+          <div class="relative z-10 mt-6 rounded-2xl border border-gray-100 bg-gray-50/85 p-3.5 dark:border-white/[0.06] dark:bg-black/25">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="font-medium text-gray-600 dark:text-gray-300">
+                {{ cosmicScale.title }}
+              </span>
+              <span class="font-mono font-bold text-primary-600 dark:text-primary-400">
+                {{ cosmicScale.percentText }}
+              </span>
+            </div>
+
+            <div class="relative my-2.5 h-2 w-full overflow-hidden rounded-full bg-gray-200/80 dark:bg-white/10">
+              <div
+                class="h-full rounded-full transition-all duration-700 ease-out"
+                :style="{
+                  width: `${cosmicScale.barPercent}%`,
+                  background: `linear-gradient(90deg, ${currentTheme.primary}, ${currentTheme.secondary})`,
+                }"
+              />
+            </div>
+
+            <div class="flex items-center justify-between font-mono text-[10px] text-gray-400 dark:text-gray-500">
+              <span>{{ cosmicScale.leftLabel }}</span>
+              <span>{{ cosmicScale.rightLabel }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 Companion Telemetry Bento Tiles -->
+        <div class="grid grid-cols-2 gap-3.5 sm:gap-4 xl:col-span-7">
+          <!-- 1. Trips Count -->
+          <div
+            data-testid="metric-count"
+            class="group relative flex flex-col justify-between overflow-hidden rounded-[24px] border border-gray-200/85 bg-white/95 p-4 sm:p-5 shadow-[0_4px_20px_rgb(15_23_42/0.03)] transition-all hover:border-gray-300 dark:border-white/[0.08] dark:bg-[#151b25]/95 dark:hover:border-white/[0.15]"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">行程段数</span>
+              <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300">
+                <Tickets class="h-3.5 w-3.5" />
+              </span>
+            </div>
+            <div class="my-3 flex items-baseline gap-1.5">
+              <span class="metric-value font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
+                {{ formatNumber(animatedCount) }}
+              </span>
+              <span class="text-xs text-gray-400 dark:text-gray-500">段</span>
+            </div>
+            <div class="border-t border-gray-100 pt-2 text-[11px] text-gray-500 dark:border-white/[0.06] dark:text-gray-400">
+              出行 <strong>{{ summary.days }}</strong> 天 · 单程平均 <strong>{{ avgDistance }}</strong> km
+            </div>
+          </div>
+
+          <!-- 2. Transit Hours -->
+          <div
+            data-testid="metric-duration"
+            class="group relative flex flex-col justify-between overflow-hidden rounded-[24px] border border-gray-200/85 bg-white/95 p-4 sm:p-5 shadow-[0_4px_20px_rgb(15_23_42/0.03)] transition-all hover:border-gray-300 dark:border-white/[0.08] dark:bg-[#151b25]/95 dark:hover:border-white/[0.15]"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">乘坐时长</span>
+              <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300">
+                <Clock class="h-3.5 w-3.5" />
+              </span>
+            </div>
+            <div class="my-3 flex items-baseline gap-1.5">
+              <span class="metric-value font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
+                {{ formatNumber(animatedHours) }}
+              </span>
+              <span class="text-xs text-gray-400 dark:text-gray-500">小时</span>
+            </div>
+            <div class="border-t border-gray-100 pt-2 text-[11px] text-gray-500 dark:border-white/[0.06] dark:text-gray-400">
+              约合 <strong>{{ transitDays }}</strong> 天在路上
+            </div>
+          </div>
+
+          <!-- 3. Cities Covered -->
+          <div
+            data-testid="metric-cities"
+            class="group relative flex flex-col justify-between overflow-hidden rounded-[24px] border border-gray-200/85 bg-white/95 p-4 sm:p-5 shadow-[0_4px_20px_rgb(15_23_42/0.03)] transition-all hover:border-gray-300 dark:border-white/[0.08] dark:bg-[#151b25]/95 dark:hover:border-white/[0.15]"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">覆盖城市</span>
+              <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-300">
+                <MapPin class="h-3.5 w-3.5" />
+              </span>
+            </div>
+            <div class="my-3 flex items-baseline gap-1.5">
+              <span class="metric-value font-mono text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
+                {{ formatNumber(animatedCities) }}
+              </span>
+              <span class="text-xs text-gray-400 dark:text-gray-500">座</span>
+            </div>
+            <div class="truncate border-t border-gray-100 pt-2 text-[11px] text-gray-500 dark:border-white/[0.06] dark:text-gray-400">
+              <template v-if="summary.arrivals[0]">
+                去得最多：<strong>{{ summary.arrivals[0].name }}</strong> ({{ summary.arrivals[0].count }}次)
+              </template>
+              <template v-else>暂无城市记录</template>
+            </div>
+          </div>
+
+          <!-- 4. Ticket Fare -->
+          <div
+            data-testid="metric-amount"
+            class="group relative flex flex-col justify-between overflow-hidden rounded-[24px] border border-gray-200/85 bg-white/95 p-4 sm:p-5 shadow-[0_4px_20px_rgb(15_23_42/0.03)] transition-all hover:border-gray-300 dark:border-white/[0.08] dark:bg-[#151b25]/95 dark:hover:border-white/[0.15]"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">票面金额</span>
+              <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300">
+                <Wallet class="h-3.5 w-3.5" />
+              </span>
+            </div>
+            <div class="my-3 flex items-baseline gap-1 min-w-0">
+              <span class="metric-value truncate font-mono text-xl sm:text-2xl md:text-[28px] font-extrabold tracking-tight text-gray-900 dark:text-white">
+                {{ formattedAmount }}
+              </span>
+              <span class="shrink-0 text-xs text-gray-400 dark:text-gray-500">元</span>
+            </div>
+            <div class="truncate border-t border-gray-100 pt-2 text-[11px] text-gray-500 dark:border-white/[0.06] dark:text-gray-400">
+              单程均价 <strong>¥{{ avgFare }}</strong> · 公里成本 <strong>¥{{ costPerKm }}</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 3. CARTOGRAPHIC ROUTE ATLAS ================= -->
       <TicketRouteExplorer
         ref="routeExplorer"
         v-model:selection="mapSelection"
         :summary="summary"
-        ><template #filters
-          ><TicketStatisticsFilters
+      >
+        <template #filters>
+          <TicketStatisticsFilters
             v-model:period="period"
             v-model:passenger="passenger"
             v-model:transport="transport"
@@ -86,192 +268,429 @@
             start-placeholder="开始日期"
             end-placeholder="结束日期"
             aria-label="自定义日期范围"
-            class="range-picker"
-          /> </template
-      ></TicketRouteExplorer>
-      <div class="dashboard-main-grid">
-        <SurfaceCard class="chart-card trend-card"
-          ><div class="card-heading">
-            <h2>出行趋势</h2>
-            <div class="segmented compact" aria-label="趋势指标">
+            class="w-full sm:w-[270px]"
+          />
+        </template>
+      </TicketRouteExplorer>
+
+      <!-- ================= 4. RHYTHM TREND + 3D MODE SPECTRUM ================= -->
+      <div class="mb-5 grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <!-- Monthly Trend Card (7 cols) -->
+        <section
+          class="overflow-hidden rounded-[24px] border border-gray-200/85 bg-white/95 p-5 sm:p-6 shadow-[0_6px_24px_rgb(15_23_42/0.04)] xl:col-span-7 dark:border-white/[0.08] dark:bg-[#151b25]/95"
+        >
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold tracking-tight text-gray-900 dark:text-white">
+                出行趋势
+              </h2>
+              <p v-if="peakMonthLabel" class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
+                最高月份：{{ peakMonthLabel }}
+              </p>
+            </div>
+
+            <div
+              class="inline-flex items-center rounded-xl bg-gray-100/90 p-0.5 dark:bg-white/[0.06]"
+              role="group"
+              aria-label="趋势指标"
+            >
               <button
                 v-for="item in trendMetrics"
                 :key="item.key"
+                type="button"
                 :aria-pressed="trendMetric === item.key"
-                :class="{ active: trendMetric === item.key }"
+                class="rounded-[9px] px-3 py-1.5 text-xs font-semibold transition-all"
+                :class="
+                  trendMetric === item.key
+                    ? 'bg-white text-primary-600 shadow-sm dark:bg-[#242c3a] dark:text-primary-400'
+                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400'
+                "
                 @click="trendMetric = item.key"
               >
                 {{ item.label }}
               </button>
             </div>
           </div>
-          <div class="trend-plot">
-            <StatisticsChart :option="trendOption" label="月度出行趋势" /></div
-        ></SurfaceCard>
-        <SurfaceCard class="chart-card mode-card"
-          ><div class="card-heading"><h2>交通方式</h2></div>
-          <div class="mode-content">
-            <div class="donut-plot">
+
+          <div class="h-[250px] w-full">
+            <StatisticsChart :option="trendOption" label="月度出行趋势" />
+          </div>
+        </section>
+
+        <!-- Transport Mode Spectrum Card (5 cols) -->
+        <section
+          class="flex flex-col justify-between overflow-hidden rounded-[24px] border border-gray-200/85 bg-white/95 p-5 sm:p-6 shadow-[0_6px_24px_rgb(15_23_42/0.04)] xl:col-span-5 dark:border-white/[0.08] dark:bg-[#151b25]/95"
+        >
+          <div>
+            <h2 class="text-base font-bold tracking-tight text-gray-900 dark:text-white">
+              交通方式
+            </h2>
+            <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
+              按行程段数、里程与票价统计
+            </p>
+          </div>
+
+          <div class="mt-3 flex flex-col sm:flex-row items-center gap-4">
+            <!-- Donut Plot -->
+            <div class="relative h-[175px] w-[175px] shrink-0">
               <StatisticsChart :option="modeOption" label="交通方式分布" />
-              <div class="donut-center">
-                <strong>{{ formatNumber(summary.count) }}</strong
-                ><span>行程段</span>
+              <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <strong class="font-mono text-2xl font-black text-gray-900 dark:text-white">
+                  {{ formatNumber(summary.count) }}
+                </strong>
+                <span class="text-[10px] text-gray-400 dark:text-gray-500">总行程段</span>
               </div>
             </div>
-            <ul class="mode-legend">
-              <li v-for="(mode, index) in summary.modes" :key="mode.key">
-                <span
-                  class="legend-dot"
-                  :style="{ background: palette[index] }"
-                /><span>{{ mode.label }}</span
-                ><strong>{{ mode.count }}<small> 段</small></strong
-                ><span class="mode-percentage"
-                  >{{ percentage(mode.count, summary.count) }}%</span
-                >
+
+            <!-- 3-Dimension Mode Cards -->
+            <ul class="w-full flex-1 space-y-2.5">
+              <li
+                v-for="(mode, index) in summary.modes"
+                :key="mode.key"
+                class="rounded-xl border border-gray-100 bg-gray-50/75 px-3 py-2.5 transition-colors hover:border-gray-200 dark:border-white/[0.06] dark:bg-white/[0.03]"
+              >
+                <div class="flex items-center justify-between text-xs">
+                  <span class="inline-flex items-center gap-2 font-semibold text-gray-800 dark:text-gray-200">
+                    <i
+                      class="h-2.5 w-2.5 rounded-full"
+                      :style="{ background: palette[index] }"
+                    />
+                    {{ mode.label }}
+                  </span>
+                  <span class="font-mono font-bold text-gray-900 dark:text-white">
+                    {{ mode.count }} 段
+                    <small class="ml-1 font-normal text-gray-400 dark:text-gray-500">
+                      ({{ percentage(mode.count, summary.count) }}%)
+                    </small>
+                  </span>
+                </div>
+                <div class="mt-1 flex items-center justify-between font-mono text-[10px] text-gray-400 dark:text-gray-500">
+                  <span>{{ formatNumber(Math.round(mode.distance)) }} km</span>
+                  <span>¥{{ formatNumber(Math.round(mode.amount)) }}</span>
+                </div>
               </li>
             </ul>
-          </div></SurfaceCard
-        >
-        <SurfaceCard class="chart-card ranking-card"
-          ><div class="card-heading">
-            <div class="ranking-tabs">
+          </div>
+        </section>
+      </div>
+
+      <!-- ================= 5. DUAL CORRIDOR & CITY LEADERBOARD ================= -->
+      <section
+        class="mb-5 overflow-hidden rounded-[24px] border border-gray-200/85 bg-white/95 p-5 sm:p-6 shadow-[0_6px_24px_rgb(15_23_42/0.04)] dark:border-white/[0.08] dark:bg-[#151b25]/95"
+      >
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <div class="inline-flex rounded-xl bg-gray-100/90 p-0.5 dark:bg-white/[0.06]">
               <button
-                :class="{ selected: rankingTab === 'routes' }"
+                type="button"
                 :aria-pressed="rankingTab === 'routes'"
+                class="rounded-[9px] px-3.5 py-1.5 text-xs sm:text-sm font-bold transition-all"
+                :class="
+                  rankingTab === 'routes'
+                    ? 'bg-white text-gray-900 shadow-sm dark:bg-[#242c3a] dark:text-white'
+                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400'
+                "
                 @click="rankingTab = 'routes'"
               >
-                高频路线</button
-              ><button
-                :class="{ selected: rankingTab === 'cities' }"
+                高频路线
+              </button>
+              <button
+                type="button"
                 :aria-pressed="rankingTab === 'cities'"
+                class="rounded-[9px] px-3.5 py-1.5 text-xs sm:text-sm font-bold transition-all"
+                :class="
+                  rankingTab === 'cities'
+                    ? 'bg-white text-gray-900 shadow-sm dark:bg-[#242c3a] dark:text-white'
+                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400'
+                "
                 @click="rankingTab = 'cities'"
               >
                 到达城市
               </button>
             </div>
-            <el-checkbox
-              v-if="rankingTab === 'routes'"
-              v-model="mergeReturns"
-              size="small"
-              >往返合并</el-checkbox
-            >
+            <span class="hidden md:inline text-xs text-gray-400 dark:text-gray-500">
+              · 点击可在上方地图中高亮查看
+            </span>
           </div>
-          <ol v-if="rankingRows.length" class="ranking-list">
-            <li v-for="(row, index) in rankingRows" :key="row.name">
-              <button
-                class="ranking-select"
-                :aria-label="`在地图查看${row.name}`"
-                :aria-pressed="sameMapSelection(mapSelection, row.selection)"
-                @click="selectRanking(row)"
-              >
-                <span class="rank-number">{{
-                  String(index + 1).padStart(2, "0")
-                }}</span
-                ><span class="rank-name" :title="row.name">{{ row.name }}</span
-                ><span class="rank-track"
-                  ><span
-                    :style="{
-                      width: `${percentage(row.count, rankingRows[0].count)}%`,
-                    }" /></span
-                ><strong>{{ row.count }}<small> 次</small></strong>
-              </button>
-            </li>
-          </ol>
-          <div v-else class="plot-state ranking-empty">暂无数据</div>
-          <div class="ranking-footer">
-            <span
-              >出发天数 <strong>{{ summary.days }}</strong> 天</span
-            ><span
-              >票据 <strong>{{ summary.ticketCount }}</strong> 张</span
+
+          <el-checkbox
+            v-if="rankingTab === 'routes'"
+            v-model="mergeReturns"
+            size="small"
+          >
+            往返方向合并统计
+          </el-checkbox>
+        </div>
+
+        <ol
+          v-if="rankingRows.length"
+          class="grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-x-6"
+        >
+          <li v-for="(row, index) in rankingRows" :key="row.name">
+            <button
+              type="button"
+              class="group flex w-full items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-all"
+              :class="
+                sameMapSelection(mapSelection, row.selection)
+                  ? 'border-primary-500 bg-primary-50/60 dark:border-primary-500 dark:bg-primary-900/20'
+                  : 'border-gray-100 bg-gray-50/60 hover:border-gray-200 hover:bg-white dark:border-white/[0.05] dark:bg-white/[0.02] dark:hover:bg-white/[0.05]'
+              "
+              :aria-label="`在地图查看${row.name}`"
+              :aria-pressed="sameMapSelection(mapSelection, row.selection)"
+              @click="selectRanking(row)"
             >
-          </div></SurfaceCard
+              <span
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-mono text-[11px] font-bold"
+                :class="medalClass(index)"
+              >
+                {{ String(index + 1).padStart(2, '0') }}
+              </span>
+
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                  <span class="truncate font-semibold text-gray-900 group-hover:text-primary-600 dark:text-white dark:group-hover:text-primary-400">
+                    {{ row.name }}
+                  </span>
+                  <strong class="shrink-0 font-mono text-xs font-bold text-gray-800 dark:text-gray-200">
+                    {{ row.count }} <small class="font-normal text-gray-400 dark:text-gray-500">次</small>
+                  </strong>
+                </div>
+                <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-200/70 dark:bg-white/[0.08]">
+                  <div
+                    class="h-full rounded-full transition-all duration-500"
+                    :style="{
+                      width: `${percentage(row.count, rankingRows[0]!.count)}%`,
+                      background:
+                        index === 0
+                          ? `linear-gradient(90deg, ${currentTheme.primary}, ${currentTheme.secondary})`
+                          : `rgba(${currentTheme.rgb}, 0.72)`,
+                    }"
+                  />
+                </div>
+              </div>
+            </button>
+          </li>
+        </ol>
+        <div v-else class="py-12 text-center text-xs text-gray-400 dark:text-gray-500">
+          当前筛选下暂无排行数据
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3.5 text-xs text-gray-500 dark:border-white/[0.06] dark:text-gray-400">
+          <div class="flex items-center gap-5">
+            <span>累计出发天数 <strong class="font-mono text-gray-900 dark:text-white">{{ summary.days }}</strong> 天</span>
+            <span>有效核算票根 <strong class="font-mono text-gray-900 dark:text-white">{{ summary.ticketCount }}</strong> 张</span>
+          </div>
+          <span v-if="mapSelection" class="text-primary-600 dark:text-primary-400 font-medium">
+            当前已在地图聚焦选中项
+          </span>
+        </div>
+      </section>
+
+      <!-- ================= 6. EDITORIAL TRIO: CHRONOTYPE + SEATS + MEDALS ================= -->
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <!-- Card 1: Biological Travel Clock Heatmap -->
+        <section
+          class="flex flex-col justify-between overflow-hidden rounded-[24px] border border-gray-200/85 bg-white/95 p-5 sm:p-6 shadow-[0_6px_24px_rgb(15_23_42/0.04)] dark:border-white/[0.08] dark:bg-[#151b25]/95"
         >
-      </div>
-      <div class="dashboard-bottom-grid">
-        <SurfaceCard class="bottom-card"
-          ><div class="card-heading"><h2>出发时段</h2></div>
-          <table class="departure-heatmap" aria-label="星期与出发时段分布">
-            <thead>
-              <tr>
-                <th />
-                <th v-for="day in weekdays" :key="day" scope="col">
-                  {{ day }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(label, slot) in timeSlots" :key="label">
-                <th scope="row">{{ label }}</th>
-                <td v-for="(day, index) in weekdays" :key="day">
-                  <span
-                    :style="heatStyle(summary.heatmap[slot][index])"
-                    :title="`周${day} ${label} ${summary.heatmap[slot][index]}次`"
-                    >{{ summary.heatmap[slot][index] || "" }}</span
+          <div class="mb-3 flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold tracking-tight text-gray-900 dark:text-white">
+                出发时段
+              </h2>
+              <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
+                {{ chronotypeSummary }}
+              </p>
+            </div>
+            <Flame class="h-4 w-4 shrink-0 text-primary-500 opacity-80" />
+          </div>
+
+          <div class="w-full overflow-x-auto">
+            <table class="w-full border-separate border-spacing-1.5 table-fixed" aria-label="星期与出发时段分布">
+              <thead>
+                <tr>
+                  <th class="w-9 text-left font-normal text-[10px] text-gray-400 dark:text-gray-500" />
+                  <th
+                    v-for="day in weekdays"
+                    :key="day"
+                    scope="col"
+                    class="pb-1 text-center font-mono text-[11px] font-medium text-gray-400 dark:text-gray-500"
                   >
-                </td>
-              </tr>
-            </tbody>
-          </table></SurfaceCard
+                    {{ day }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(label, slot) in timeSlots" :key="label">
+                  <th
+                    scope="row"
+                    class="pr-1 text-left text-[11px] font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    {{ label }}
+                  </th>
+                  <td v-for="(day, index) in weekdays" :key="day" class="p-0">
+                    <span
+                      class="flex h-8 items-center justify-center rounded-lg font-mono text-[11px] font-semibold transition-transform hover:scale-105"
+                      :style="heatStyle(summary.heatmap[slot]![index]!)"
+                      :title="`周${day} ${label}：${summary.heatmap[slot]![index]} 次`"
+                    >
+                      {{ summary.heatmap[slot]![index] || '' }}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Card 2: Cabin & Seat Preferences -->
+        <section
+          class="flex flex-col justify-between overflow-hidden rounded-[24px] border border-gray-200/85 bg-white/95 p-5 sm:p-6 shadow-[0_6px_24px_rgb(15_23_42/0.04)] dark:border-white/[0.08] dark:bg-[#151b25]/95"
         >
-        <SurfaceCard class="bottom-card"
-          ><div class="card-heading"><h2>席别偏好</h2></div>
-          <ul v-if="summary.seats.length" class="seat-list">
-            <li v-for="seat in summary.seats" :key="seat.name">
-              <span :title="seat.name">{{ seat.name }}</span
-              ><span class="rank-track"
-                ><span
+          <div class="mb-3 flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold tracking-tight text-gray-900 dark:text-white">
+                席别偏好
+              </h2>
+              <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
+                火车座位与卧铺统计
+              </p>
+            </div>
+            <Armchair class="h-4 w-4 shrink-0 text-primary-500 opacity-80" />
+          </div>
+
+          <ul
+            v-if="summary.seats.length"
+            class="my-auto max-h-[190px] space-y-3 overflow-y-auto pr-1"
+          >
+            <li
+              v-for="seat in summary.seats"
+              :key="seat.name"
+              class="space-y-1"
+            >
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-semibold text-gray-700 dark:text-gray-200">
+                  {{ seat.name }}
+                </span>
+                <span class="font-mono text-[11px] text-gray-500 dark:text-gray-400">
+                  {{ seat.count }} 张 · <strong>{{ percentage(seat.count, seatTotal) }}%</strong>
+                </span>
+              </div>
+              <div class="h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-white/[0.07]">
+                <div
+                  class="h-full rounded-full transition-all duration-500"
                   :style="{
                     width: `${percentage(seat.count, seatTotal)}%`,
-                  }" /></span
-              ><strong>{{ percentage(seat.count, seatTotal) }}%</strong>
+                    background: `rgba(${currentTheme.rgb}, 0.8)`,
+                  }"
+                />
+              </div>
             </li>
           </ul>
-          <div v-else class="plot-state">暂无数据</div></SurfaceCard
+          <div v-else class="my-auto py-8 text-center text-xs text-gray-400 dark:text-gray-500">
+            暂无铁路席别记录
+          </div>
+        </section>
+
+        <!-- Card 3: Legendary Odyssey Record Medals -->
+        <section
+          class="flex flex-col justify-between overflow-hidden rounded-[24px] border border-gray-200/85 bg-white/95 p-5 sm:p-6 shadow-[0_6px_24px_rgb(15_23_42/0.04)] dark:border-white/[0.08] dark:bg-[#151b25]/95"
         >
-        <SurfaceCard class="bottom-card"
-          ><div class="card-heading"><h2>旅途纪录</h2></div>
-          <dl class="record-list">
+          <div class="mb-3 flex items-start justify-between gap-2">
             <div>
-              <dt>最长路线</dt>
-              <dd>
-                <strong :title="longestRoute">{{ longestRoute }}</strong
-                ><span>{{
-                  summary.longestDistance
-                    ? `${formatNumber(summary.longestDistance.distance)} km`
-                    : "—"
-                }}</span>
-              </dd>
+              <h2 class="text-base font-bold tracking-tight text-gray-900 dark:text-white">
+                旅途纪录
+              </h2>
+              <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
+                单程距离、时长与车次之最
+              </p>
             </div>
-            <div>
-              <dt>最长乘坐</dt>
-              <dd>
-                <strong>{{
-                  formatTravelDuration(summary.longestDuration?.duration || 0)
-                }}</strong>
-              </dd>
+            <Trophy class="h-4 w-4 shrink-0 text-amber-500" />
+          </div>
+
+          <div class="my-auto space-y-2.5">
+            <!-- Record 1: Longest Distance -->
+            <component
+              :is="summary.longestDistance ? RouterLink : 'div'"
+              v-bind="summary.longestDistance ? { to: ticketLink(summary.longestDistance.ticket) } : {}"
+              class="block rounded-2xl border border-gray-100 bg-gray-50/80 p-3 transition-colors hover:border-primary-500/40 dark:border-white/[0.06] dark:bg-white/[0.03]"
+            >
+              <div class="flex items-center justify-between text-[11px] text-gray-400 dark:text-gray-500">
+                <span>最远单程</span>
+                <span v-if="summary.longestDistance?.ticket.code" class="font-mono font-bold text-primary-600 dark:text-primary-400">
+                  {{ summary.longestDistance.ticket.code }}
+                </span>
+              </div>
+              <div class="mt-1 flex items-baseline justify-between gap-2">
+                <strong class="truncate text-sm font-bold text-gray-900 dark:text-white" :title="longestRoute">
+                  {{ longestRoute }}
+                </strong>
+                <span class="shrink-0 font-mono text-xs font-bold text-gray-700 dark:text-gray-200">
+                  {{ summary.longestDistance ? `${formatNumber(summary.longestDistance.distance)} km` : '—' }}
+                </span>
+              </div>
+            </component>
+
+            <!-- Record 2: Longest Duration -->
+            <component
+              :is="summary.longestDuration ? RouterLink : 'div'"
+              v-bind="summary.longestDuration ? { to: ticketLink(summary.longestDuration.ticket) } : {}"
+              class="block rounded-2xl border border-gray-100 bg-gray-50/80 p-3 transition-colors hover:border-primary-500/40 dark:border-white/[0.06] dark:bg-white/[0.03]"
+            >
+              <div class="flex items-center justify-between text-[11px] text-gray-400 dark:text-gray-500">
+                <span>最久乘坐</span>
+                <span v-if="summary.longestDuration" class="truncate max-w-[140px]">
+                  {{ summary.longestDuration.from }} → {{ summary.longestDuration.to }}
+                </span>
+              </div>
+              <div class="mt-1 flex items-baseline justify-between gap-2">
+                <strong class="text-sm font-bold text-gray-900 dark:text-white">
+                  {{ formatTravelDuration(summary.longestDuration?.duration || 0) }}
+                </strong>
+                <span v-if="summary.longestDuration?.ticket.code" class="font-mono text-xs font-semibold text-gray-500 dark:text-gray-400">
+                  {{ summary.longestDuration.ticket.code }}
+                </span>
+              </div>
+            </component>
+
+            <!-- Record 3: Most Frequent Train/Flight Code -->
+            <div
+              class="rounded-2xl border border-gray-100 bg-gray-50/80 p-3 dark:border-white/[0.06] dark:bg-white/[0.03]"
+            >
+              <div class="flex items-center justify-between text-[11px] text-gray-400 dark:text-gray-500">
+                <span>最常乘车次/航班</span>
+                <span>高频班次</span>
+              </div>
+              <div class="mt-1 flex items-baseline justify-between gap-2">
+                <strong class="font-mono text-sm font-bold text-gray-900 dark:text-white">
+                  {{ summary.codes[0]?.name || '—' }}
+                </strong>
+                <span class="font-mono text-xs font-bold text-primary-600 dark:text-primary-400">
+                  {{ summary.codes[0] ? `共 ${summary.codes[0].count} 次` : '—' }}
+                </span>
+              </div>
             </div>
-            <div>
-              <dt>最常乘车次</dt>
-              <dd>
-                <strong>{{ summary.codes[0]?.name || "—" }}</strong
-                ><span>{{
-                  summary.codes[0] ? `${summary.codes[0].count} 次` : "—"
-                }}</span>
-              </dd>
-            </div>
-          </dl></SurfaceCard
-        >
+          </div>
+        </section>
       </div>
     </template>
   </AppPage>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from "vue";
+import { computed, ref, shallowRef, watch, onMounted, onBeforeUnmount } from "vue";
+import { RouterLink } from "vue-router";
 import type { EChartsCoreOption } from "echarts/core";
-import { Route, MapPin, Clock, Tickets, Wallet } from "lucide-vue-next";
+import {
+  Route,
+  MapPin,
+  Clock,
+  Tickets,
+  Wallet,
+  Flame,
+  Armchair,
+  Trophy,
+} from "lucide-vue-next";
 import AppPage from "@/components/ui/AppPage.vue";
-import SurfaceCard from "@/components/ui/SurfaceCard.vue";
 import BackButton from "@/components/ui/BackButton.vue";
 import UnifiedDatePicker from "@/components/ui/UnifiedDatePicker.vue";
 import StatisticsChart from "./components/StatisticsChart.vue";
@@ -281,7 +700,7 @@ import { sameMapSelection, type MapSelection } from "@/utils/ticketMap";
 import { useTicketWalletStore } from "@/stores/ticketWalletStore";
 import { injectTheme } from "@/composables/useTheme";
 import { useAppBack } from "@/composables/useAppBack";
-
+import { ticketLink } from "@/types/ticketWallet";
 import { ticketStatisticsApi } from "@/api/ticketStatistics";
 import {
   aggregateTicketStatistics,
@@ -294,10 +713,12 @@ import {
 const store = useTicketWalletStore();
 const { currentTheme, isDarkMode } = injectTheme();
 const goBack = useAppBack("/ticket");
-const period = ref("all"),
-  passenger = ref(""),
-  transport = ref("all");
+
+const period = ref("all");
+const passenger = ref("");
+const transport = ref("all");
 const dateRange = ref<[string, string] | null>(null);
+
 const trendMetrics = [
   { key: "count", label: "次数" },
   { key: "distance", label: "里程" },
@@ -308,13 +729,16 @@ const rankingTab = ref<"routes" | "cities">("routes");
 const mergeReturns = ref(true);
 const mapSelection = ref<MapSelection>(null);
 const routeExplorer = ref<InstanceType<typeof TicketRouteExplorer>>();
+
 function selectRanking(row: { selection: MapSelection }) {
   mapSelection.value = sameMapSelection(mapSelection.value, row.selection)
     ? null
     : row.selection;
   routeExplorer.value?.focus();
 }
+
 const stations = shallowRef(new Map<string, string>());
+
 const years = computed(() =>
   [
     ...new Set(
@@ -324,11 +748,13 @@ const years = computed(() =>
     ),
   ].sort((a, b) => b - a),
 );
+
 const passengers = computed(() =>
   [...new Set(store.items.map((item) => item.name).filter(Boolean))].sort(
     (a, b) => a.localeCompare(b, "zh-CN"),
   ),
 );
+
 const summary = computed(() =>
   aggregateTicketStatistics(
     store.items,
@@ -344,49 +770,153 @@ const summary = computed(() =>
     mergeReturns.value,
   ),
 );
+
 const formatNumber = (value: number) =>
   value.toLocaleString("zh-CN", { maximumFractionDigits: 1 });
+
 const percentage = (value: number, total: number) =>
   total > 0 ? Math.round((value / total) * 1000) / 10 : 0;
-const metrics = computed(() => [
-  {
-    key: "count",
-    label: "行程段数",
-    value: formatNumber(summary.value.count),
-    unit: "段",
-    icon: Tickets,
-  },
-  {
-    key: "distance",
-    label: "累计里程",
-    value: formatNumber(summary.value.distance),
-    unit: "km",
-    icon: Route,
-  },
-  {
-    key: "duration",
-    label: "乘坐时长",
-    value: formatNumber(Math.round((summary.value.duration / 60) * 10) / 10),
-    unit: "小时",
-    icon: Clock,
-  },
-  {
-    key: "cities",
-    label: "覆盖城市",
-    value: formatNumber(summary.value.cityCount),
-    unit: "座",
-    icon: MapPin,
-  },
-  {
-    key: "amount",
-    label: "票面金额",
-    value: summary.value.amount.toLocaleString("zh-CN", {
-      maximumFractionDigits: 2,
-    }),
-    unit: "元",
-    icon: Wallet,
-  },
-]);
+
+// Derived Storytelling Telemetry
+const equatorLaps = computed(() => summary.value.distance / 40075);
+
+const cosmicScale = computed(() => {
+  const km = summary.value.distance;
+  const EARTH_CIRCUMFERENCE = 40075;
+  const EARTH_TO_MOON = 384400;
+  const EARTH_MOON_ROUNDTRIP = 768800;
+
+  if (km > EARTH_TO_MOON) {
+    const pct = Math.min(100, (km / EARTH_MOON_ROUNDTRIP) * 100);
+    return {
+      title: "地月往返距离进度（已超过单程地月距离）",
+      percentText: `${((km / EARTH_MOON_ROUNDTRIP) * 100).toFixed(1)}%`,
+      barPercent: Math.max(4, pct),
+      leftLabel: "地球出发",
+      rightLabel: "地月往返 768,800 km",
+    };
+  }
+  if (km > EARTH_CIRCUMFERENCE) {
+    const pct = Math.min(100, (km / EARTH_TO_MOON) * 100);
+    return {
+      title: "地月单程距离进度",
+      percentText: `${pct.toFixed(1)}%`,
+      barPercent: Math.max(4, pct),
+      leftLabel: "地球",
+      rightLabel: "月球 384,400 km",
+    };
+  }
+  const pct = Math.min(100, (km / EARTH_CIRCUMFERENCE) * 100);
+  return {
+    title: "绕地球赤道一周进度",
+    percentText: `${pct.toFixed(1)}%`,
+    barPercent: Math.max(3, pct),
+    leftLabel: "0 km",
+    rightLabel: "赤道一周 40,075 km",
+  };
+});
+
+const avgDistance = computed(() =>
+  summary.value.count > 0
+    ? Math.round(summary.value.distance / summary.value.count).toLocaleString("zh-CN")
+    : "0",
+);
+
+const transitDays = computed(() =>
+  (summary.value.duration / 60 / 24).toFixed(1),
+);
+
+const formattedAmount = computed(() =>
+  summary.value.amount.toLocaleString("zh-CN", {
+    maximumFractionDigits: 2,
+  }),
+);
+
+const avgFare = computed(() =>
+  summary.value.ticketCount > 0
+    ? Math.round(summary.value.amount / summary.value.ticketCount).toLocaleString("zh-CN")
+    : "0",
+);
+
+const costPerKm = computed(() =>
+  summary.value.distance > 0
+    ? (summary.value.amount / summary.value.distance).toFixed(2)
+    : "0.00",
+);
+
+// Smooth Odometer Tweening on Filter Change
+const reducedMotion = ref(false);
+const animatedDistance = ref(0);
+const animatedCount = ref(0);
+const animatedHours = ref(0);
+const animatedCities = ref(0);
+
+let rafId = 0;
+function runOdometer() {
+  cancelAnimationFrame(rafId);
+  const tDist = summary.value.distance;
+  const tCnt = summary.value.count;
+  const tHrs = Math.round((summary.value.duration / 60) * 10) / 10;
+  const tCit = summary.value.cityCount;
+
+  if (reducedMotion.value) {
+    animatedDistance.value = tDist;
+    animatedCount.value = tCnt;
+    animatedHours.value = tHrs;
+    animatedCities.value = tCit;
+    return;
+  }
+
+  const sDist = animatedDistance.value;
+  const sCnt = animatedCount.value;
+  const sHrs = animatedHours.value;
+  const sCit = animatedCities.value;
+  const start = performance.now();
+  const dur = 540;
+
+  const step = (now: number) => {
+    const p = Math.min(1, (now - start) / dur);
+    const e = 1 - Math.pow(1 - p, 3);
+    animatedDistance.value = Math.round(sDist + (tDist - sDist) * e);
+    animatedCount.value = Math.round(sCnt + (tCnt - sCnt) * e);
+    animatedHours.value = Math.round((sHrs + (tHrs - sHrs) * e) * 10) / 10;
+    animatedCities.value = Math.round(sCit + (tCit - sCit) * e);
+    if (p < 1) rafId = requestAnimationFrame(step);
+  };
+  rafId = requestAnimationFrame(step);
+}
+
+watch(
+  () => [
+    summary.value.distance,
+    summary.value.count,
+    summary.value.duration,
+    summary.value.cityCount,
+  ],
+  runOdometer,
+  { immediate: true },
+);
+
+// Peak Month Insight
+const peakMonthLabel = computed(() => {
+  const metric = trendMetric.value;
+  let bestMonth = "";
+  let bestVal = 0;
+  for (const row of summary.value.months) {
+    const sum = transportKinds.reduce(
+      (acc, m) => acc + row.modes[m.key][metric],
+      0,
+    );
+    if (sum > bestVal) {
+      bestVal = sum;
+      bestMonth = row.month;
+    }
+  }
+  if (!bestMonth || bestVal <= 0) return "";
+  const unit = metric === "count" ? "段" : metric === "distance" ? "km" : "元";
+  return `${bestMonth.replace("-", ".")}（单月 ${formatNumber(Math.round(bestVal * 10) / 10)} ${unit}）`;
+});
+
 const rankingRows = computed(() =>
   (rankingTab.value === "routes"
     ? summary.value.routes.map((route) => ({
@@ -403,58 +933,109 @@ const rankingRows = computed(() =>
         ...city,
         selection: { type: "city", name: city.name } as MapSelection,
       }))
-  ).slice(0, 6),
+  ).slice(0, 8),
 );
+
+function medalClass(index: number) {
+  if (index === 0)
+    return "bg-amber-500/15 text-amber-600 dark:bg-amber-400/20 dark:text-amber-300";
+  if (index === 1)
+    return "bg-slate-400/20 text-slate-600 dark:bg-slate-400/20 dark:text-slate-300";
+  if (index === 2)
+    return "bg-orange-500/15 text-orange-600 dark:bg-orange-400/20 dark:text-orange-300";
+  return "bg-gray-200/70 text-gray-500 dark:bg-white/[0.06] dark:text-gray-400";
+}
+
 const seatTotal = computed(() =>
   summary.value.seats.reduce((sum, seat) => sum + seat.count, 0),
 );
+
 const longestRoute = computed(() => {
   const row = summary.value.longestDistance;
   return row ? `${row.from} → ${row.to}` : "—";
 });
+
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 const timeSlots = ["凌晨", "上午", "下午", "夜间"];
+
+const chronotypeSummary = computed(() => {
+  let maxVal = 0;
+  let bestSlot = 0;
+  let bestDay = 0;
+  summary.value.heatmap.forEach((row, sIdx) => {
+    row.forEach((cnt, dIdx) => {
+      if (cnt > maxVal) {
+        maxVal = cnt;
+        bestSlot = sIdx;
+        bestDay = dIdx;
+      }
+    });
+  });
+  if (!maxVal) return "星期与出发时段分布";
+  return `周${weekdays[bestDay]}${timeSlots[bestSlot]}出发最多（${maxVal}次）`;
+});
+
 const heatMax = computed(() => Math.max(1, ...summary.value.heatmap.flat()));
 const heatStyle = (count: number) => ({
-  background: `rgba(${currentTheme.value.rgb}, ${count ? 0.15 + (count / heatMax.value) * 0.75 : 0.06})`,
+  background: `rgba(${currentTheme.value.rgb}, ${count ? 0.14 + (count / heatMax.value) * 0.78 : 0.05})`,
   color:
-    count / heatMax.value > 0.55 ? "#fff" : "var(--ts-color-text-secondary)",
+    count / heatMax.value > 0.52 ? "#fff" : "var(--ts-color-text-secondary)",
 });
+
 const palette = computed(() => [
   currentTheme.value.primary,
-  currentTheme.value.name === "emerald" ? "#e9a23b" : "#35b5a2",
-  currentTheme.value.name === "violet" ? "#e49b53" : "#9b87e8",
+  currentTheme.value.name === "emerald" ? "#f59e0b" : "#10b981",
+  currentTheme.value.name === "violet" ? "#f59e0b" : "#8b5cf6",
 ]);
-const textColor = computed(() => (isDarkMode.value ? "#a8b3c3" : "#7c899b"));
-const gridColor = computed(() => (isDarkMode.value ? "#303b4c" : "#edf0f5"));
-const reducedMotion = ref(false);
+
+const textColor = computed(() => (isDarkMode.value ? "#94a3b8" : "#64748b"));
+const gridColor = computed(() =>
+  isDarkMode.value ? "rgba(148, 163, 184, 0.12)" : "rgba(148, 163, 184, 0.18)",
+);
+
 const commonOption = computed(() => ({
   animation: !reducedMotion.value,
   color: palette.value,
   textStyle: {
-    fontFamily: "system-ui, Microsoft YaHei, sans-serif",
+    fontFamily: "var(--ts-font-sans)",
     color: textColor.value,
   },
   backgroundColor: "transparent",
   tooltip: {
     confine: true,
-    backgroundColor: isDarkMode.value ? "#202938" : "#fff",
-    borderColor: gridColor.value,
+    backgroundColor: isDarkMode.value
+      ? "rgba(22, 28, 39, 0.95)"
+      : "rgba(255, 255, 255, 0.96)",
+    borderColor: isDarkMode.value
+      ? "rgba(255, 255, 255, 0.1)"
+      : "rgba(15, 23, 42, 0.08)",
+    borderRadius: 12,
+    padding: [8, 12],
     textStyle: {
-      color: isDarkMode.value ? "#e2e8f0" : "#334155",
+      color: isDarkMode.value ? "#f1f5f9" : "#1e293b",
       fontSize: 12,
     },
   },
 }));
+
 const trendOption = computed<EChartsCoreOption>(() => {
-  const rows = summary.value.months,
-    metric = trendMetric.value,
-    zoom = rows.length > 24;
+  const rows = summary.value.months;
+  const metric = trendMetric.value;
+  const zoom = rows.length > 24;
   return {
     ...commonOption.value,
-    tooltip: { ...commonOption.value.tooltip, trigger: "axis" },
+    tooltip: {
+      ...commonOption.value.tooltip,
+      trigger: "axis",
+      axisPointer: {
+        type: "shadow",
+        shadowStyle: {
+          color: `rgba(${currentTheme.value.rgb}, 0.06)`,
+        },
+      },
+    },
     legend: {
-      top: 4,
+      top: 0,
       right: 0,
       itemWidth: 8,
       itemHeight: 8,
@@ -464,8 +1045,8 @@ const trendOption = computed<EChartsCoreOption>(() => {
     grid: {
       left: 46,
       right: 12,
-      top: 46,
-      bottom: zoom ? 66 : 30,
+      top: 38,
+      bottom: zoom ? 54 : 26,
     },
     xAxis: {
       type: "category",
@@ -493,22 +1074,29 @@ const trendOption = computed<EChartsCoreOption>(() => {
       ? [
           {
             type: "slider",
-            height: 15,
-            bottom: 0,
+            height: 14,
+            bottom: 2,
             startValue: Math.max(0, rows.length - 24),
             endValue: rows.length - 1,
             borderColor: "transparent",
+            backgroundColor: isDarkMode.value
+              ? "rgba(255,255,255,0.04)"
+              : "rgba(15,23,42,0.04)",
+            fillerColor: `rgba(${currentTheme.value.rgb}, 0.22)`,
+            handleSize: "90%",
             showDetail: false,
           },
           { type: "inside" },
         ]
       : [],
-    series: transportKinds.map((mode) => ({
+    series: transportKinds.map((mode, idx) => ({
       name: mode.label,
       type: "bar",
       stack: "transport",
-      barMaxWidth: 22,
-      itemStyle: { borderRadius: [3, 3, 0, 0] },
+      barMaxWidth: 20,
+      itemStyle: {
+        borderRadius: idx === transportKinds.length - 1 ? [4, 4, 0, 0] : [1, 1, 0, 0],
+      },
       data: rows.map(
         (row) => Math.round(row.modes[mode.key][metric] * 100) / 100,
       ),
@@ -525,21 +1113,22 @@ const trendOption = computed<EChartsCoreOption>(() => {
         ],
   };
 });
+
 const modeOption = computed<EChartsCoreOption>(() => ({
   ...commonOption.value,
   series: [
     {
       type: "pie",
       stillShowZeroSum: false,
-      radius: ["70%", "85%"],
+      radius: ["68%", "88%"],
       center: ["50%", "50%"],
       avoidLabelOverlap: true,
       label: { show: false },
-      emphasis: { scaleSize: 3 },
+      emphasis: { scaleSize: 4 },
       emptyCircleStyle: { color: gridColor.value },
       itemStyle: {
-        borderRadius: 3,
-        borderColor: isDarkMode.value ? "#161f2c" : "#fff",
+        borderRadius: 5,
+        borderColor: isDarkMode.value ? "#151b25" : "#ffffff",
         borderWidth: 3,
       },
       data: summary.value.modes.map((mode, index) => ({
@@ -550,668 +1139,41 @@ const modeOption = computed<EChartsCoreOption>(() => ({
     },
   ],
 }));
+
 let disposed = false;
 async function refresh() {
   await store.fetch();
 }
+
 onMounted(() => {
   reducedMotion.value = window.matchMedia(
     "(prefers-reduced-motion: reduce)",
   ).matches;
   void store.fetch();
   void ticketStatisticsApi
-    .stationCities()
+    .stationCitiesCached()
     .then((data) => {
       if (!disposed) stations.value = data;
     })
     .catch(() => {});
 });
+
 onBeforeUnmount(() => {
   disposed = true;
+  cancelAnimationFrame(rafId);
 });
 </script>
 
 <style scoped>
 .ticket-dashboard {
   color: var(--ts-color-text);
-  padding-bottom: 32px;
 }
-.dashboard-header,
-.dashboard-title,
-.dashboard-filters,
-.dashboard-toolbar,
-.card-heading {
-  display: flex;
-  align-items: center;
-}
-.dashboard-header {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 18px;
-  margin-bottom: 20px;
-}
-.dashboard-title {
-  gap: 14px;
-}
-.dashboard-filters {
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.period-select {
-  width: 130px;
-}
-.passenger-select {
-  width: 150px;
-}
-.transport-select {
-  width: 160px;
-}
-.dashboard-toolbar {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 22px;
-}
-.range-picker {
-  width: 290px;
-  max-width: 100%;
-}
-.segmented {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 3px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--ts-color-surface-muted);
-}
-.segmented button {
-  padding: 7px 17px;
-  border-radius: 9px;
-  font-size: 12px;
-  color: var(--ts-color-text-secondary);
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-.segmented button.active {
-  background: var(--ts-color-surface);
-  color: var(--theme-primary);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 5%);
-  font-weight: 600;
-}
-.segmented.compact {
-  padding: 3px;
-  border-radius: 9px;
-}
-.segmented.compact button {
-  padding: 5px 11px;
-  border-radius: 7px;
-  font-size: 11px;
-}
-button:focus-visible {
-  outline: 2px solid var(--theme-primary);
-  outline-offset: 2px;
-}
-.metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 20px;
-}
-.metric-card {
-  min-width: 0;
-  container-type: inline-size;
-}
-.metric-heading {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin-bottom: 18px;
-}
-.metric-heading h2 {
-  font-size: 12px;
-  color: var(--ts-color-text-secondary);
-  font-weight: 500;
-}
-.metric-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  color: var(--theme-primary);
-  background: rgba(var(--theme-rgb), 0.09);
-}
-.metric-value {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: clamp(20px, 16cqi, 36px);
-  font-weight: 700;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.8px;
-}
-.metric-unit {
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--ts-color-text-secondary);
-}
-.dashboard-main-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(350px, 1fr);
-  gap: 20px;
-  margin-bottom: 20px;
-}
-.chart-card,
-.bottom-card {
-  min-width: 0;
-  overflow: hidden;
-}
-.card-heading {
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 32px;
-  margin-bottom: 12px;
-}
-.card-heading h2 {
-  font-size: 15px;
-  font-weight: 650;
-}
-.trend-plot {
-  height: 227px;
-}
-.mode-content {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  min-height: 227px;
-}
-.donut-plot {
-  position: relative;
-  width: 47%;
-  min-width: 130px;
-  max-width: 210px;
-  height: 195px;
-}
-.donut-center {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  pointer-events: none;
-  gap: 3px;
-}
-.donut-center strong {
-  font-size: 28px;
-  font-variant-numeric: tabular-nums;
-}
-.donut-center span {
-  color: var(--ts-color-text-secondary);
-  font-size: 10px;
-}
-.mode-legend {
-  display: flex;
-  flex-direction: column;
-  gap: 25px;
-  flex: 1;
-  font-size: 11px;
-}
-.mode-legend li {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
-}
-.legend-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.mode-legend strong {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 600;
-}
-.mode-legend small {
-  font-size: 10px;
-  font-weight: 400;
-}
-.mode-percentage {
-  color: var(--ts-color-text-secondary);
-  width: 30px;
-  text-align: right;
-}
-
-.plot-state {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 14px;
-  color: var(--ts-color-text-tertiary);
-  font-size: 12px;
-  min-height: 150px;
-  height: 100%;
-}
-
-.ranking-card {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-}
-.ranking-tabs {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.ranking-tabs button {
-  font-size: 14px;
-  color: var(--ts-color-text-tertiary);
-  font-weight: 600;
-}
-.ranking-tabs button.selected {
-  color: var(--ts-color-text);
-}
-.ranking-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 32px;
-  justify-content: space-around;
-  flex: 1;
-  min-height: 150px;
-}
-.ranking-select {
-  width: 100%;
-  min-height: 44px;
-  text-align: left;
-  border-radius: 8px;
-  padding: 4px;
-}
-.ranking-select:hover,
-.ranking-select[aria-pressed="true"] {
-  background: rgba(var(--theme-rgb), 0.07);
-}
-.ranking-list li > button {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 11px;
-}
-.rank-number {
-  font-size: 10px;
-  color: var(--ts-color-text-tertiary);
-  width: 18px;
-  flex-shrink: 0;
-}
-.rank-name {
-  width: 135px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rank-track {
-  display: block;
-  flex: 1;
-  min-width: 25px;
-  height: 7px;
-  border-radius: 10px;
-  background: rgba(var(--theme-rgb), 0.07);
-  overflow: hidden;
-}
-.rank-track > span {
-  display: block;
-  height: 100%;
-  min-width: 2px;
-  border-radius: inherit;
-  background: rgba(var(--theme-rgb), 0.72);
-  transition: width 0.2s;
-}
-.ranking-list li:first-child .rank-track > span {
-  background: var(--theme-primary);
-}
-.ranking-list strong {
-  width: 40px;
-  text-align: right;
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.ranking-list small {
-  color: var(--ts-color-text-secondary);
-  font-size: 10px;
-  font-weight: 400;
-}
-.ranking-empty {
-  flex: 1;
-}
-.ranking-footer {
-  display: flex;
-  gap: 24px;
-  border-top: 1px solid var(--ts-color-divider);
-  padding-top: 13px;
-  margin-top: 10px;
-  font-size: 11px;
-  color: var(--ts-color-text-secondary);
-}
-.ranking-footer strong {
-  color: var(--ts-color-text);
-  font-weight: 600;
-}
-.dashboard-bottom-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-}
-.bottom-card {
-  min-height: 215px;
-}
-.departure-heatmap {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 6px 7px;
-  table-layout: fixed;
-}
-.departure-heatmap th {
-  font-weight: 400;
-  color: var(--ts-color-text-tertiary);
-  font-size: 10px;
-}
-.departure-heatmap th:first-child {
-  width: 30px;
-  text-align: left;
-}
-.departure-heatmap td {
-  padding: 0;
-}
-.departure-heatmap td span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 21px;
-  border-radius: 5px;
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-.seat-list {
-  display: flex;
-  flex-direction: column;
-  gap: 17px;
-  max-height: 155px;
-  overflow-y: auto;
-  padding: 5px 3px 5px 0;
-}
-.seat-list li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 11px;
-}
-.seat-list li > span:first-child {
-  width: 65px;
-  color: var(--ts-color-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.seat-list strong {
-  width: 36px;
-  text-align: right;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--ts-color-text-secondary);
-}
-.record-list {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding-top: 6px;
-}
-.record-list > div {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-.record-list dt {
-  width: 60px;
-  flex-shrink: 0;
-  color: var(--ts-color-text-secondary);
-  font-size: 11px;
-}
-.record-list dd {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.record-list strong {
-  font-size: 12px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.record-list dd > span {
-  white-space: nowrap;
-  font-size: 10px;
-  color: var(--ts-color-text-secondary);
-}
-.error-state {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 18px;
-  margin-bottom: 20px;
-  font-size: 13px;
-}
-.dashboard-skeleton {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 16px;
-}
-.dashboard-skeleton > div {
-  height: 132px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .rank-track > span {
-    transition: none;
-  }
-}
-@media (max-width: 1200px) {
-  .dashboard-main-grid {
-    grid-template-columns: minmax(0, 1.35fr) minmax(315px, 1fr);
-  }
-  .mode-content {
-    gap: 5px;
-  }
-  .mode-legend {
-    font-size: 10px;
-  }
-  .rank-name {
-    width: 110px;
-  }
-  .record-list dd {
-    flex-wrap: wrap;
-    gap: 2px 8px;
-  }
-  .dashboard-bottom-grid {
-    gap: 14px;
-  }
-}
-@media (max-width: 1023px) {
-  .metrics-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .dashboard-bottom-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .dashboard-bottom-grid > :last-child {
-    grid-column: 1 / -1;
-  }
-  .metrics-grid {
-    gap: 10px;
-  }
-  .metric-heading {
-    gap: 6px;
-  }
-  .metric-icon {
-    width: 25px;
-    height: 25px;
-  }
-  .metric-heading h2 {
-    font-size: 11px;
-  }
-  .metric-value {
-    gap: 4px;
-  }
-}
-@media (max-width: 900px) {
-  .metrics-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .metric-card:last-child {
-    grid-column: 1 / -1;
-  }
-  .dashboard-main-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .mode-content {
-    justify-content: flex-start;
-    gap: 30px;
-    min-height: 190px;
-  }
-  .mode-legend {
-    font-size: 12px;
-    max-width: 320px;
-  }
-  .mode-card .donut-plot {
-    height: 180px;
-    width: 180px;
-  }
-
-  .ranking-list {
-    grid-template-columns: minmax(0, 1fr);
-    min-height: 240px;
-    gap: 8px;
-  }
-  .rank-name {
-    width: 160px;
-  }
-}
-@media (max-width: 639px) {
-  .dashboard-header {
-    gap: 16px;
-  }
-  .dashboard-title {
-    gap: 10px;
-  }
-  .dashboard-filters {
-    width: 100%;
-    gap: 8px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
-  }
-  .period-select,
-  .passenger-select,
-  .transport-select {
-    width: 100%;
-    min-width: 0;
-  }
-  .transport-select {
-    grid-column: 1 / 3;
-    grid-row: 2;
-  }
-  .dashboard-filters > button {
-    grid-column: 3;
-    grid-row: 1;
-    width: 40px;
-  }
-  .dashboard-toolbar {
-    margin-bottom: 16px;
-  }
-  .range-picker {
-    width: 100%;
-  }
-  .metrics-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 16px;
-  }
-  .metric-card:last-child {
-    grid-column: 1 / -1;
-  }
-  .metric-heading {
-    margin-bottom: 14px;
-  }
-  .metric-heading h2 {
-    font-size: 12px;
-  }
-  .metric-value {
-    font-size: clamp(22px, 16cqi, 29px);
-  }
-  .metric-card:last-child .metric-value {
-    font-size: 32px;
-  }
-  .dashboard-main-grid,
-  .dashboard-bottom-grid {
-    gap: 16px;
-  }
-  .dashboard-main-grid {
-    margin-bottom: 16px;
-  }
-  .dashboard-bottom-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .dashboard-bottom-grid > :last-child {
-    grid-column: auto;
-  }
-  .mode-content {
-    gap: 10px;
-  }
-  .mode-card .donut-plot {
-    width: 43%;
-    min-width: 110px;
-    height: 180px;
-  }
-  .mode-legend {
-    gap: 22px;
-    font-size: 11px;
-  }
-  .mode-legend li {
-    gap: 5px;
-  }
-  .mode-percentage {
-    width: 28px;
-    font-size: 10px;
-  }
-  .trend-plot {
-    height: 230px;
-  }
-
-  .ranking-tabs {
-    gap: 12px;
-  }
-  .ranking-tabs button {
-    font-size: 13px;
-  }
-  .rank-name {
-    width: 116px;
-  }
-  .ranking-list li {
-    gap: 7px;
-  }
-  .dashboard-skeleton {
-    grid-template-columns: repeat(2, 1fr);
-  }
+.flagship-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+  background-size: 26px 26px;
+  mask-image: radial-gradient(ellipse 85% 80% at 35% 30%, #000 30%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 80% at 35% 30%, #000 30%, transparent 100%);
 }
 </style>

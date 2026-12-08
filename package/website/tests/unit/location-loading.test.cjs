@@ -74,7 +74,7 @@ function pageHarness(service) {
     useLocationStore:()=>({level:ref('city'),viewMode:ref('grid'),filterStatus:ref('checked')}),
     onClickOutside(){},locationMetadataRevision:ref(0),locationService:service,
     window:{innerWidth:1280},console:{error(){}},ElMessageBox:{},ElMessage:{}}
-  for (const icon of ['Map','LayoutGrid','Clock','Route','BarChart3','Shapes']) context[icon]={}
+  for (const icon of ['Map','LayoutGrid','Clock','Route','BarChart3','Shapes','Images','MapPin','Plus','ChevronDown','Calendar','Check','X','Globe2','ArrowLeft']) context[icon]={}
   vm.createContext(context)
   vm.runInContext(transpile(script+'\nglobalThis.page={fetchLocations,loading,locationsRaw,level};'),context)
   return {...context.page,mount:()=>mount(),unmount:()=>unmount()}

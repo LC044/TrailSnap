@@ -5,23 +5,25 @@
       <MapUnavailable v-if="mapError" :error="mapError" class="absolute inset-0 z-50" retryable @retry="initializeMap" />
       <div class="map-vignette pointer-events-none absolute inset-0" aria-hidden="true" />
 
-      <div v-if="timelineNodes.length" class="journey-hud hidden md:block">
-        <div class="la-eyebrow"><span class="la-eyebrow-dot" aria-hidden="true"></span>{{ selectedJourney ? 'SELECTED JOURNEY' : '位置图鉴 · ALL JOURNEYS' }}</div>
-        <div class="la-title trajectory-hud-title mt-1">{{ selectedJourney?.title || '全部足迹总览' }}</div>
-        <div class="trajectory-muted mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <template v-if="selectedJourney">
-            <span>{{ selectedJourney.dateRange }}</span>
-            <span>{{ selectedJourney.nodes.length }} 个停留点</span>
-            <span>{{ selectedJourney.photoCount }} 张照片</span>
-            <span>{{ journeyDistanceKm.toLocaleString() }} 公里</span>
-            <span class="route-mode-badge">{{ routeModeLabel }}</span>
-          </template>
-          <template v-else>
-            <span>{{ journeyGroups.length }} 段旅程</span>
-            <span>{{ timelineNodes.length }} 个地点节点</span>
-            <span>{{ journeyDistanceKm.toLocaleString() }} 公里</span>
-            <span>点击左侧旅程查看 GPS 细节</span>
-          </template>
+      <div v-if="selectedJourney" class="journey-hud hidden md:block">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="la-eyebrow"><span class="la-eyebrow-dot" aria-hidden="true"></span>当前旅程 · SELECTED JOURNEY</div>
+            <div class="la-title trajectory-hud-title mt-1 truncate">{{ selectedJourney.title }}</div>
+          </div>
+          <RouterLink
+            :to="{ path: '/ticket', query: { start: new Date(nodeStartTime(selectedJourney.nodes[0]!)).toISOString(), end: new Date(nodeEndTime(selectedJourney.nodes.at(-1)!) + 1).toISOString() } }"
+            class="shrink-0 rounded-full border border-[rgba(var(--theme-rgb),0.28)] bg-[rgba(var(--theme-rgb),0.1)] px-3 py-1 text-xs font-semibold text-primary-600 transition-colors hover:bg-[rgba(var(--theme-rgb),0.18)] dark:text-primary-400"
+          >
+            相关票据
+          </RouterLink>
+        </div>
+        <div class="trajectory-muted mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span>{{ selectedJourney.dateRange }}</span>
+          <span>{{ selectedJourney.nodes.length }} 个停留点</span>
+          <span>{{ selectedJourney.photoCount }} 张照片</span>
+          <span>{{ journeyDistanceKm.toLocaleString() }} 公里</span>
+          <span class="route-mode-badge">{{ routeModeLabel }}</span>
         </div>
       </div>
 
@@ -57,7 +59,13 @@
         <button class="speed-button focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none" @click="cycleSpeed">{{ playbackSpeed }}×</button>
       </div>
 
-      <RouterLink v-if="selectedJourney" :to="{ path: '/ticket', query: { start: new Date(nodeStartTime(selectedJourney.nodes[0]!)).toISOString(), end: new Date(nodeEndTime(selectedJourney.nodes.at(-1)!) + 1).toISOString() } }" class="absolute right-3 top-3 z-30 ts-button ts-button-secondary">可能相关票据</RouterLink>
+      <RouterLink
+        v-if="selectedJourney"
+        :to="{ path: '/ticket', query: { start: new Date(nodeStartTime(selectedJourney.nodes[0]!)).toISOString(), end: new Date(nodeEndTime(selectedJourney.nodes.at(-1)!) + 1).toISOString() } }"
+        class="md:hidden absolute right-3 top-[60px] z-30 rounded-full border border-[rgba(var(--theme-rgb),0.26)] bg-[var(--location-panel)] px-3 py-1.5 text-xs font-semibold text-primary-600 shadow-md backdrop-blur-md dark:text-primary-400"
+      >
+        相关票据
+      </RouterLink>
       <div v-if="loading || detailLoading" class="loading-chip">
         <LoaderCircle class="h-4 w-4 animate-spin text-primary-500" />
         {{ detailLoading ? '正在加载 GPS 精细轨迹' : '正在整理旅行足迹' }}
@@ -66,17 +74,17 @@
 
     <aside
       :class="[
-        'journey-panel z-20 flex flex-col border-t transition-all duration-300 md:order-1 md:h-full md:w-[352px] md:border-r md:border-t-0',
-        isMobile ? 'journey-panel-mobile absolute inset-x-0 max-h-[62vh] rounded-t-2xl' : ''
+        'journey-panel z-20 flex flex-col border-t transition-all duration-300 md:order-1 md:h-full md:w-[316px] 2xl:w-[352px] md:border-r md:border-t-0',
+        isMobile ? 'journey-panel-mobile absolute inset-x-0 max-h-[60vh] rounded-t-2xl' : ''
       ]"
     >
       <button
         v-if="isMobile"
-        class="flex w-full justify-center py-3 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+        class="flex w-full justify-center py-2.5 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
         aria-label="展开或收起旅程列表"
         @click="toggleMobileList"
       >
-        <span class="h-1 w-11 rounded-full bg-[#587087]" />
+        <span class="h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-600" />
       </button>
 
       <button
@@ -96,7 +104,7 @@
         </span>
       </button>
 
-      <div v-show="!isMobile || showMobileList" class="custom-scrollbar flex-1 overflow-y-auto px-4 pb-5 pt-1 md:px-5 md:pt-24">
+      <div v-show="!isMobile || showMobileList" class="custom-scrollbar flex-1 overflow-y-auto px-4 pb-5 pt-1 md:px-5 md:pt-5">
         <header class="mb-5">
           <div class="la-eyebrow"><span class="la-eyebrow-dot" aria-hidden="true"></span>位置图鉴 · JOURNEY ARCHIVE</div>
           <div class="mt-1 flex items-end justify-between gap-3">
@@ -142,7 +150,7 @@
             >
               <div class="flex items-start gap-3">
                 <img v-if="journey.coverId" :src="getThumbnailUrl(journey.coverId)" class="h-16 w-16 shrink-0 rounded-2xl object-cover" loading="lazy" />
-                <div v-else class="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-[#132b42] text-primary-500"><Route class="h-5 w-5" /></div>
+                <div v-else class="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-primary-50 dark:bg-slate-800 text-primary-500"><Route class="h-5 w-5" /></div>
                 <div class="min-w-0 flex-1">
                   <div class="flex items-start justify-between gap-2">
                     <h3 class="trajectory-title truncate text-sm font-semibold">{{ journey.title }}</h3>
@@ -185,7 +193,8 @@
 <script setup lang="ts">
 import MapUnavailable from '@/components/MapUnavailable.vue'
 import { ref, watch, onMounted, onUnmounted, computed, nextTick } from 'vue'
-import { ChevronRight, LoaderCircle, Map, Pause, Play, Route } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, LoaderCircle, Map, Pause, Play, Route } from 'lucide-vue-next'
+import { useWindowSize } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import { locationService } from '@/api/location'
 import type { TimelineNode, TrajectoryPoint } from '@/types/location'
@@ -212,8 +221,13 @@ const { currentTheme, isDarkMode } = injectTheme()
 const timelineNodes = ref<TimelineNode[]>([])
 const map = ref<any>(null)
 const mapAccessToken = ref('')
-const isMobile = computed(() => window.innerWidth <= 768)
+const { width: viewportWidth } = useWindowSize()
+const isMobile = computed(() => viewportWidth.value < 768)
 const showMobileList = ref(!isMobile.value)
+
+watch(isMobile, (mobile) => {
+  if (!mobile) showMobileList.value = true
+})
 const selectedJourneyKey = ref('')
 const detailPoints = ref<TrajectoryPoint[]>([])
 const detailLoading = ref(false)
@@ -771,7 +785,7 @@ onUnmounted(() => {
   box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.25);
 }
 .journey-panel {
-  z-index: 40;
+  z-index: 20;
   border-color: rgba(var(--theme-rgb), 0.18);
   background:
     radial-gradient(120% 46% at 0% 0%, rgba(var(--theme-rgb), 0.1), transparent 60%),
@@ -880,9 +894,9 @@ onUnmounted(() => {
 }
 .journey-hud {
   position: absolute;
-  z-index: 1000;
-  left: 24px;
-  top: 84px;
+  z-index: 30;
+  left: 20px;
+  top: 68px;
   min-width: 300px;
   max-width: min(440px, 46vw);
   padding: 15px 18px;
@@ -999,11 +1013,19 @@ onUnmounted(() => {
   border-radius: 20px;
 }
 
+@media (max-width: 1023px) {
+  #trajectory-map :deep(.tdt-top.tdt-left),
+  #trajectory-map :deep(.leaflet-top.leaflet-left) {
+    top: 58px;
+  }
+}
+
 @media (max-width: 767px) {
   .journey-panel-mobile {
-    bottom: calc(var(--ts-tabbar-h) + var(--ts-safe-area-bottom));
-    max-height: min(62vh, calc(100dvh - var(--ts-tabbar-h) - 120px));
-    box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.36);
+    bottom: 0;
+    z-index: 30;
+    max-height: min(60vh, calc(100% - 68px));
+    box-shadow: 0 -14px 36px var(--location-shadow);
   }
   .journey-mobile-summary {
     display: flex;
@@ -1041,8 +1063,8 @@ onUnmounted(() => {
   .playback-dock {
     left: 12px;
     right: 12px;
-    bottom: 48px;
+    bottom: 92px;
   }
-  .loading-chip { top: 70px; }
+  .loading-chip { top: 64px; }
 }
 </style>

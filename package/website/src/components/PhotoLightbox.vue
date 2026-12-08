@@ -12,7 +12,7 @@
         'details-settling': isMobileDetailsSettling,
       }"
       :style="{ ...mobileDetailsRootStyle, zIndex: layerZIndex, '--viewer-mobile-toolbar-height': `${mobileToolbarHeight}px` }"
-      @click="close"
+      @click="handleShellClick"
       tabindex="0"
     >
 
@@ -173,6 +173,10 @@
 
       <!-- Main Image Area (hidden when editing) -->
       <div v-else class="viewer-stage flex-1 relative flex items-center justify-center h-full overflow-hidden group">
+        <!-- 暗房自适应色彩投射光晕：提取当前影像微光漫射于画框后方 -->
+        <div v-if="image && !isCurrentVideo && !panoramaActive" class="viewer-ambient-halo pointer-events-none" aria-hidden="true">
+          <img :key="`halo-${image.id}`" :src="adjacentPreviewSrc(image)" alt="" />
+        </div>
 
         <!-- Navigation -->
         <button
@@ -200,7 +204,7 @@
           data-testid="photo-lightbox-media"
           class="photo-lightbox-media relative w-full h-full flex items-center justify-center overflow-hidden touch-none"
           @click.stop="handleMediaTap"
-          @dblclick.stop.prevent="handleMediaDoubleClick"
+          @dblclick.stop="handleMediaDoubleClick"
           @wheel.prevent="handleWheel"
           @touchstart="startTouch"
         >
@@ -272,19 +276,19 @@
                         </div>
                     </div>
 
-                    <!-- OCR Overlay -->
-                    <div v-if="showOCR && ocrRecords.length > 0" class="absolute inset-0 z-10">
-                        <svg viewBox="0 0 1 1" class="w-full h-full pointer-events-none" preserveAspectRatio="none">
-                            <polygon
-                                v-for="rec in ocrRecords"
-                                :key="rec.id"
-                                :points="getPolygonPoints(rec.polygon)"
-                                class="fill-transparent stroke-primary-500 stroke-[0.002] cursor-pointer pointer-events-auto hover:fill-primary-500/20 hover:stroke-[0.004] transition-all"
-                                :class="{ 'fill-primary-500/30 stroke-[0.004]': highlightedOCR?.id === rec.id }"
-                                @click.stop="onPolygonClick(rec)"
-                            />
-                        </svg>
-                    </div>
+                    <!-- OCR Live Text & Highlight Overlay -->
+                    <PhotoTextOverlay
+                        v-if="ocrRecords.length > 0 && !isPlayingLive && !showFaces && !selectedPhotoFace"
+                        ref="ocrOverlayRef"
+                        :records="ocrRecords"
+                        :image-element="imageRef"
+                        :loaded="currentImageLoaded"
+                        :zoom="scale"
+                        :reveal-all="showOCR"
+                        :highlighted-id="highlightedOCR?.id ?? null"
+                        @select-record="onOCRRecordClick"
+                        @selection-change="hasOCRSelection = $event"
+                    />
 
                     <!-- Live Photo Video Overlay -->
                     <video
@@ -662,6 +666,7 @@ import { albumService } from '@/api/album'
 import { ocrApi, type OCRRecord } from '@/api/ocr'
 import { faceApi, type PhotoFace } from '@/api/face'
 import PhotoFaceOverlay from './PhotoFaceOverlay.vue'
+import PhotoTextOverlay from './PhotoTextOverlay.vue'
 import FaceThumbnail from './FaceThumbnail.vue'
 const SimilarFacesDialog = defineAsyncComponent(() => import('./SimilarFacesDialog.vue'))
 import { containFaceCircle } from '@/utils/photoFaces'
@@ -823,6 +828,8 @@ const handleEscKey = () => {
     showDescription.value = false
   } else if (shortcutHelpOpened.value) {
     showShortcutHelp.value = false
+  } else if (clearActiveOCRSelection()) {
+    return
   } else {
     close()
   }
@@ -1147,6 +1154,48 @@ const showOCR = ref(false)
 const ocrLoading = ref(false)
 const ocrRecords = ref<OCRRecord[]>([])
 const highlightedOCR = ref<OCRRecord | null>(null)
+const hasOCRSelection = ref(false)
+const ocrOverlayRef = ref<InstanceType<typeof PhotoTextOverlay> | null>(null)
+const loadedOCRPhotoId = ref<string | null>(null)
+let ocrRequest = 0
+let ocrLoadTimer: ReturnType<typeof setTimeout> | null = null
+let ocrDragSuppressCloseUntil = 0
+
+function finishOCRSelectionDrag() {
+    window.removeEventListener('mouseup', finishOCRSelectionDrag)
+    ocrDragSuppressCloseUntil = performance.now() + 350
+    suppressNextTap.value = true
+    if (suppressTapTimer) clearTimeout(suppressTapTimer)
+    suppressTapTimer = setTimeout(() => { suppressNextTap.value = false }, 350)
+}
+
+const clearActiveOCRSelection = (): boolean => {
+    if (ocrOverlayRef.value?.clearSelection()) {
+        hasOCRSelection.value = false
+        return true
+    }
+    if (hasOCRSelection.value) {
+        hasOCRSelection.value = false
+        return true
+    }
+    return false
+}
+
+const isOCREventTarget = (target: EventTarget | null, actionOnly = false): boolean => {
+    if (!(target instanceof Element)) return false
+    const selector = actionOnly ? '[data-ocr-action]' : '[data-ocr-selectable], [data-ocr-action]'
+    const el = target.closest<HTMLElement>(selector)
+    if (!el) return false
+    return actionOnly
+        ? el.dataset?.ocrAction !== undefined
+        : el.dataset?.ocrSelectable !== undefined || el.dataset?.ocrAction !== undefined
+}
+
+const handleShellClick = () => {
+    if (performance.now() < ocrDragSuppressCloseUntil) return
+    if (clearActiveOCRSelection()) return
+    close()
+}
 const imageRef = ref<HTMLImageElement | null>(null)
 const onCurrentImageLoad = async (event: Event) => {
     const image = event.target as HTMLImageElement
@@ -1326,6 +1375,9 @@ onUnmounted(() => {
     if (mediaTapTimer) clearTimeout(mediaTapTimer)
     if (facesLoadTimer) clearTimeout(facesLoadTimer)
     ++facesRequest
+    if (ocrLoadTimer) clearTimeout(ocrLoadTimer)
+    ++ocrRequest
+    window.removeEventListener('mouseup', finishOCRSelectionDrag)
     if (swipeAnimationTimer) clearTimeout(swipeAnimationTimer)
     if (mobileDetailsSettleTimer) clearTimeout(mobileDetailsSettleTimer)
     if (photoProcessingPollTimer) {
@@ -1351,7 +1403,9 @@ watch(() => props.image, async (newImg, oldImg) => {
     translateX.value = 0
     translateY.value = 0
     ocrRecords.value = []
+    loadedOCRPhotoId.value = null
     highlightedOCR.value = null
+    hasOCRSelection.value = false
     highlightedFace.value = null
     videoStyle.value = {}
     isLiveVideoVisible.value = false
@@ -1434,6 +1488,8 @@ watch(() => props.visible, async (newVal) => {
         isMobileDetailsDragging.value = false
         isMobileDetailsSettling.value = false
         showOCR.value = false
+        hasOCRSelection.value = false
+        ocrOverlayRef.value?.clearSelection()
         showShortcutHint.value = false
         showShortcutHelp.value = false
         closeMobileMenu()
@@ -1469,14 +1525,23 @@ const handleMediaTap = (event?: Event) => {
         suppressNextTap.value = false
         return
     }
+    const ocrTarget = event?.target instanceof Element
+        ? event.target.closest<HTMLElement>('[data-ocr-selectable], [data-ocr-action]')
+        : null
+    if (ocrTarget && (ocrTarget.dataset?.ocrSelectable !== undefined || ocrTarget.dataset?.ocrAction !== undefined)) {
+        return
+    }
     if (mediaTapTimer) clearTimeout(mediaTapTimer)
     const target = event?.target instanceof Element ? event.target.closest<HTMLElement>('[data-face-id]') : null
-    const faceId = target ? Number(target.dataset.faceId) : null
+    const faceId = target && target.dataset?.faceId !== undefined ? Number(target.dataset.faceId) : null
     mediaTapTimer = setTimeout(() => {
         mediaTapTimer = null
         if (faceId !== null) {
             selectedPhotoFace.value = photoFaces.value.find(face => face.id === faceId) || null
             controlsVisible.value = true
+            return
+        }
+        if (typeof clearActiveOCRSelection === 'function' && clearActiveOCRSelection()) {
             return
         }
         selectedPhotoFace.value = null
@@ -1493,6 +1558,13 @@ const toggleZoomAt = (clientX: number, clientY: number) => {
 }
 
 const handleMediaDoubleClick = (event: MouseEvent) => {
+    const ocrTarget = event?.target instanceof Element
+        ? event.target.closest<HTMLElement>('[data-ocr-selectable], [data-ocr-action]')
+        : null
+    if (ocrTarget && (ocrTarget.dataset?.ocrSelectable !== undefined || ocrTarget.dataset?.ocrAction !== undefined)) {
+        return
+    }
+    event?.preventDefault?.()
     // Touch double-taps are handled on touchend; ignore the following synthetic dblclick.
     if (performance.now() - lastTouchZoomAt < 400) return
     toggleZoomAt(event.clientX, event.clientY)
@@ -1565,6 +1637,8 @@ async function moveToPrivate() {
         if (closeViewer) {
             // Close the viewer even when OCR is open.
             showOCR.value = false
+        hasOCRSelection.value = false
+        ocrOverlayRef.value?.clearSelection()
             close()
         }
         privacy.invalidatePhotos([photoId])
@@ -1991,36 +2065,76 @@ const toggleOCR = async () => {
     showOCR.value = !showOCR.value
     if (showOCR.value) {
         finishMobileDetailsSettle(false)
-        if (props.image) {
+        if (props.image && loadedOCRPhotoId.value !== props.image.id) {
             await fetchOCR(props.image.id)
         }
     }
 }
 
-const fetchOCR = async (photoId: string) => {
+const fetchOCR = async (photoId: string, silent = false) => {
+    const request = ++ocrRequest
     ocrLoading.value = true
     try {
         const res = await ocrApi.getOCR(photoId)
-        ocrRecords.value = res.records
+        if (request === ocrRequest && props.visible && props.image?.id === photoId) {
+            ocrRecords.value = res.records || []
+            loadedOCRPhotoId.value = photoId
+        }
     } catch (error) {
-        console.error("Failed to fetch OCR records", error)
-        ElMessage.error("获取OCR记录失败")
+        if (request === ocrRequest && !silent) {
+            console.error("Failed to fetch OCR records", error)
+            ElMessage.error("获取OCR记录失败")
+        }
     } finally {
+        if (request === ocrRequest) {
+            ocrLoading.value = false
+        }
+    }
+}
+
+const canLoadOCR = computed(() => canShowFaces.value)
+
+const loadPhotoOCR = async () => {
+    const photoId = props.image?.id
+    if (!photoId || !props.visible || !canLoadOCR.value) return
+    if (loadedOCRPhotoId.value === photoId) return
+    await fetchOCR(photoId, true)
+}
+
+watch([showFaces, selectedPhotoFace], ([facesVisible, face]) => {
+    if (facesVisible || face) {
+        hasOCRSelection.value = false
+    }
+})
+
+watch([() => props.image?.id, () => props.visible, canLoadOCR], () => {
+    window.removeEventListener('mouseup', finishOCRSelectionDrag)
+    if (ocrLoadTimer) {
+        clearTimeout(ocrLoadTimer)
+        ocrLoadTimer = null
+    }
+    const photoId = props.image?.id
+    if (!props.visible || !canLoadOCR.value || !photoId) {
+        ++ocrRequest
+        ocrRecords.value = []
+        loadedOCRPhotoId.value = null
+        highlightedOCR.value = null
         ocrLoading.value = false
+        hasOCRSelection.value = false
+        return
     }
-}
-
-const getPolygonPoints = (polygon: number[][]) => {
-    return polygon.map(p => p.join(',')).join(' ')
-}
-
-const onPolygonClick = (record: OCRRecord) => {
-    highlightedOCR.value = record
-    if (!showOCR.value) {
-        showOCR.value = true
-        // Fetch OCR if not already (though if records exist, we likely fetched)
+    if (loadedOCRPhotoId.value && loadedOCRPhotoId.value !== photoId) {
+        ++ocrRequest
+        ocrRecords.value = []
+        loadedOCRPhotoId.value = null
+        highlightedOCR.value = null
+        hasOCRSelection.value = false
     }
-}
+    ocrLoadTimer = setTimeout(() => {
+        ocrLoadTimer = null
+        void loadPhotoOCR()
+    }, 150)
+}, { immediate: true })
 
 const onOCRRecordClick = (record: OCRRecord) => {
     highlightedOCR.value = record
@@ -2117,6 +2231,11 @@ const handleWheel = (e: WheelEvent) => {
 let mouseDragOrigin: { x: number, y: number } | null = null
 const startDrag = (e: MouseEvent) => {
     if (e.button !== 0) return
+    if (isOCREventTarget(e.target)) {
+        ocrDragSuppressCloseUntil = performance.now() + 60_000
+        window.addEventListener('mouseup', finishOCRSelectionDrag)
+        return
+    }
     mouseDragOrigin = { x: e.clientX, y: e.clientY }
     if (scale.value > 1) {
         isDragging.value = true
@@ -2209,6 +2328,7 @@ const startTouch = (e: TouchEvent) => {
     // Keep the player's progress, volume and option menus interactive while
     // allowing horizontal swipes that begin on the video surface.
     if (e.target instanceof Element && e.target.closest('xg-controls')) return
+    if (isOCREventTarget(e.target, true)) return
     if (e.touches.length === 1) {
         touchStartX.value = e.touches[0].clientX
         touchStartY.value = e.touches[0].clientY
@@ -2551,10 +2671,30 @@ const handleEditorSave = async (blob: Blob, filename: string, mode: 'replace' | 
 .viewer-ident { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .viewer-ident .viewer-caption { max-width: min(40vw, 420px); }
 .viewer-close, .viewer-chrome-pill, .viewer-stage > button {
-  border: 1px solid var(--viewer-chrome-border);
+  border: 1px solid var(--ts-glass-border);
   border-radius: 999px;
   background: var(--viewer-chrome-bg);
   color: var(--viewer-chrome-text);
+  box-shadow: var(--ts-shadow-glass);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+.viewer-ambient-halo {
+  position: absolute;
+  inset: -12%;
+  z-index: 0;
+  overflow: hidden;
+  opacity: .18;
+  filter: blur(88px) saturate(1.75);
+  transition: opacity 400ms ease;
+}
+html.dark .viewer-ambient-halo {
+  opacity: .28;
+}
+.viewer-ambient-halo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .viewer-close { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; }
 .viewer-close:hover, .viewer-stage > button:hover { background: color-mix(in srgb, var(--theme-primary) 12%, var(--ts-color-surface)); }

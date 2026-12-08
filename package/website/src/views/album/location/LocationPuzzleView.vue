@@ -57,21 +57,10 @@
         @resize="resize"
       />
 
-      <div v-if="scope !== 'province'" class="puzzle-atlas-title">
-        <p class="la-eyebrow">
-          <span class="la-eyebrow-dot" aria-hidden="true"></span>
-          <span>照片拼图</span>
-          <span class="la-eyebrow-rule" aria-hidden="true"></span>
-          <span>{{ cells.length.toLocaleString() }} 格</span>
-        </p>
-        <h2 class="la-display puzzle-atlas-name">中国</h2>
-        <p class="puzzle-atlas-sub">{{ usedPhotoCount.toLocaleString() }} 张照片拼成的足迹</p>
-      </div>
-
       <!-- 面包屑导航（单省模式，浮在画布左上，与地图视图保持一致） -->
       <div
         v-if="scope === 'province'"
-        class="puzzle-breadcrumb absolute top-6 left-6 z-20 flex items-center gap-2 px-3 py-2 rounded-xl"
+        class="puzzle-breadcrumb absolute top-4 left-5 z-20 flex items-center gap-2 px-3 py-2 rounded-xl"
       >
         <BackButton label="返回全国" @click="handleDrillUp" />
         <div class="w-px h-4 bg-gray-300 dark:bg-gray-600" />
@@ -89,7 +78,7 @@
 
     <!-- 右侧配置面板：移动端为 fixed 底部抽屉（peek/expand），桌面端为侧栏 -->
     <div
-      class="puzzle-panel fixed md:static inset-x-0 bottom-[calc(var(--ts-tabbar-h)+var(--ts-safe-area-bottom))] md:inset-auto z-30 md:z-auto flex flex-col h-auto md:h-full md:w-80 lg:w-96 border-t md:border-t-0 md:border-l rounded-t-2xl md:rounded-none shadow-2xl md:shadow-sm transition-[height] duration-300 ease-out"
+      class="puzzle-panel fixed md:static inset-x-0 bottom-[calc(var(--ts-tabbar-h)+var(--ts-safe-area-bottom))] md:inset-auto z-30 md:z-auto flex flex-col h-auto md:h-full md:w-80 xl:w-[340px] 2xl:w-96 border-t md:border-t-0 md:border-l rounded-t-2xl md:rounded-none shadow-2xl md:shadow-sm transition-[height] duration-300 ease-out"
       :class="{ '!transition-none': isDragging }"
       :style="isMobile ? { height: sheetHeight + 'px', transition: 'none' } : {}"
     >
@@ -469,24 +458,6 @@ onUnmounted(() => {
     repeating-radial-gradient(ellipse at 72% 72%, transparent 0 34px, rgba(var(--theme-rgb), 0.05) 35px 36px);
   mask-image: radial-gradient(ellipse at center, #000, transparent 76%);
 }
-.puzzle-atlas-title {
-  position: absolute;
-  z-index: 15;
-  top: 28px;
-  left: 30px;
-  pointer-events: none;
-}
-.puzzle-atlas-name {
-  margin: 6px 0 0;
-  font-size: clamp(32px, 3.4vw, 46px);
-  line-height: 1;
-}
-.puzzle-atlas-sub {
-  margin: 8px 0 0;
-  color: var(--ts-color-text-secondary);
-  font-size: 11.5px;
-  font-weight: 500;
-}
 .puzzle-panel {
   border-color: var(--ts-color-border);
   background:
@@ -509,9 +480,8 @@ onUnmounted(() => {
   from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@media (max-width: 767px) {
-  .puzzle-atlas-title { display: none; }
-  .puzzle-breadcrumb { top: 14px; left: 14px; }
+@media (max-width: 1023px) {
+  .puzzle-breadcrumb { top: 58px; left: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .puzzle-breadcrumb, .animate-fade-in { animation: none !important; }

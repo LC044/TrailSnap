@@ -17,6 +17,8 @@ export interface TicketMap {
   features: MapFeature[];
 }
 
+let cachedStationsPromise: Promise<Map<string, string>> | null = null;
+
 export const ticketStatisticsApi = {
   async map(signal?: AbortSignal) {
     return (
@@ -44,5 +46,14 @@ export const ticketStatisticsApi = {
       if (count >= data.total) break;
     }
     return cities;
+  },
+  stationCitiesCached() {
+    if (!cachedStationsPromise) {
+      cachedStationsPromise = this.stationCities().catch((err) => {
+        cachedStationsPromise = null;
+        throw err;
+      });
+    }
+    return cachedStationsPromise;
   },
 };
