@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>流年记 · 岁月与同行人回忆录</title>
+  <style>
+    :root {
+      --bg: #f5efe6;
+      --paper: #fcf9f3;
+      --paper-warm: #f1e8dc;
+      --linen: #2c221d;
+      --linen-light: #3d3029;
+      --gold: #d6b278;
+      --ink: #3c2f26;
+      --ink-soft: #6e5c4e;
+      --muted: #938170;
+      --line: rgba(110, 92, 78, 0.16);
+      --accent: #a64b3b;
+      --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Georgia", serif;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background:
+        radial-gradient(circle at 15% 10%, rgba(214, 178, 120, 0.14), transparent 45%),
+        var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.85;
+      min-height: 100vh;
+    }
+
+    /* 精装布面封皮视图 */
+    .cover-stage {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.25rem;
+    }
+
+    .hardcover {
+      width: min(500px, 100%);
+      background:
+        linear-gradient(90deg, rgba(0, 0, 0, 0.25) 0, rgba(255, 255, 255, 0.05) 14px, transparent 28px),
+        radial-gradient(circle at 75% 20%, rgba(214, 178, 120, 0.12), transparent 55%),
+        var(--linen);
+      color: #f3e8d6;
+      border-radius: 6px 18px 18px 6px;
+      padding: 2.4rem 2rem 2.2rem 2.6rem;
+      box-shadow:
+        18px 24px 55px rgba(34, 24, 18, 0.34),
+        inset 0 0 0 1px rgba(214, 178, 120, 0.22);
+      position: relative;
+      text-align: center;
+      transition: transform 0.35s ease;
+    }
+
+    .hardcover::before {
+      content: "";
+      position: absolute;
+      inset: 14px 14px 14px 24px;
+      border: 1px solid rgba(214, 178, 120, 0.28);
+      border-radius: 4px 12px 12px 4px;
+      pointer-events: none;
+    }
+
+    .cover-years {
+      font-family: Georgia, serif;
+      font-size: 0.85rem;
+      letter-spacing: 0.35em;
+      color: var(--gold);
+      margin-bottom: 1.2rem;
+    }
+
+    .cover-photo-window {
+      width: min(290px, 86%);
+      margin: 0 auto 1.5rem;
+      padding: 8px;
+      background: #faf5ec;
+      border-radius: 4px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+      transform: rotate(-1.2deg);
+    }
+
+    .cover-photo-window img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      display: block;
+      border-radius: 2px;
+    }
+
+    .hardcover h1 {
+      font-family: var(--serif);
+      font-size: clamp(2rem, 5vw, 2.75rem);
+      font-weight: 500;
+      letter-spacing: 0.26em;
+      color: #f9ebd4;
+      margin-bottom: 0.55rem;
+    }
+
+    .cover-dedication {
+      font-family: var(--serif);
+      font-size: 0.96rem;
+      color: rgba(243, 232, 214, 0.78);
+      letter-spacing: 0.14em;
+      margin-bottom: 1.8rem;
+    }
+
+    .open-book-btn {
+      cursor: pointer;
+      border: 1px solid rgba(214, 178, 120, 0.65);
+      background: rgba(214, 178, 120, 0.15);
+      color: #fbe9c8;
+      padding: 0.65rem 1.9rem;
+      border-radius: 999px;
+      font-family: var(--serif);
+      font-size: 0.96rem;
+      letter-spacing: 0.16em;
+      transition: all 0.22s ease;
+    }
+
+    .open-book-btn:hover {
+      background: var(--gold);
+      color: var(--linen);
+      transform: translateY(-2px);
+    }
+
+    /* 内页容器 */
+    .memoir-wrap {
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4.5rem;
+    }
+
+    .top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px dashed var(--line);
+      margin-bottom: 1.8rem;
+    }
+
+    .book-meta-title {
+      font-family: var(--serif);
+      font-size: 1.45rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+    }
+
+    .book-meta-sub {
+      font-size: 0.86rem;
+      color: var(--ink-soft);
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 0.55rem;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      cursor: pointer;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink-soft);
+      border-radius: 999px;
+      padding: 0.45rem 0.95rem;
+      font-size: 0.84rem;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* 同行人像谱系条 */
+    .companions-section {
+      margin-bottom: 2.5rem;
+    }
+
+    .section-kicker {
+      font-size: 0.78rem;
+      letter-spacing: 0.22em;
+      color: var(--accent);
+      margin-bottom: 0.75rem;
+      font-weight: 600;
+    }
+
+    .companions-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 0.85rem;
+    }
+
+    .person-card {
+      cursor: pointer;
+      text-align: left;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 0.9rem 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      transition: all 0.22s ease;
+    }
+
+    .person-card:hover {
+      border-color: rgba(166, 75, 59, 0.45);
+      transform: translateY(-2px);
+    }
+
+    .person-card.active {
+      background: var(--linen);
+      color: #f9ebd4;
+      border-color: var(--linen);
+      box-shadow: 0 10px 26px rgba(44, 34, 29, 0.16);
+    }
+
+    .avatar-ring {
+      width: 48px;
+      height: 48px;
+      border-radius: 999px;
+      overflow: hidden;
+      flex-shrink: 0;
+      border: 2px solid rgba(214, 178, 120, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--paper-warm);
+      font-family: var(--serif);
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .avatar-ring img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .person-name {
+      font-family: var(--serif);
+      font-size: 0.98rem;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    .person-stat {
+      font-size: 0.75rem;
+      opacity: 0.76;
+      margin-top: 0.15rem;
+    }
+
+    /* 篇章内容 */
+    .chapter-list {
+      display: grid;
+      gap: 2.6rem;
+    }
+
+    .memoir-chapter {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: clamp(1.4rem, 3vw, 2.4rem);
+      box-shadow: 0 10px 30px rgba(60, 47, 38, 0.06);
+    }
+
+    .chapter-banner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.8rem;
+      margin-bottom: 0.8rem;
+    }
+
+    .chapter-num {
+      font-family: var(--serif);
+      font-size: 0.82rem;
+      letter-spacing: 0.2em;
+      color: var(--accent);
+    }
+
+    .chapter-years {
+      font-family: Georgia, serif;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .chapter-h2 {
+      font-family: var(--serif);
+      font-size: clamp(1.35rem, 2.6vw, 1.85rem);
+      color: var(--ink);
+      font-weight: 600;
+      margin-bottom: 0.65rem;
+    }
+
+    .chapter-preface {
+      font-size: 0.96rem;
+      color: var(--ink-soft);
+      margin-bottom: 1.25rem;
+      padding-left: 0.95rem;
+      border-left: 3px solid var(--gold);
+    }
+
+    .city-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 1.35rem;
+    }
+
+    .city-tag {
+      font-size: 0.76rem;
+      padding: 0.18rem 0.68rem;
+      border-radius: 999px;
+      background: var(--paper-warm);
+      color: var(--ink-soft);
+    }
+
+    .moments-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.15rem;
+    }
+
+    .moment-card {
+      background: #fff;
+      padding: 10px 10px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(110, 92, 78, 0.12);
+      box-shadow: 0 6px 18px rgba(60, 47, 38, 0.07);
+      cursor: zoom-in;
+      transition: transform 0.24s ease;
+    }
+
+    .moment-card:hover { transform: translateY(-3px); }
+
+    .moment-card img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      display: block;
+      border-radius: 4px;
+    }
+
+    .moment-meta {
+      margin-top: 0.65rem;
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .moment-quote {
+      margin-top: 0.35rem;
+      font-family: var(--serif);
+      font-size: 0.92rem;
+      color: var(--ink);
+      line-height: 1.6;
+    }
+
+    /* 那年今日 · 跨年回响专栏 */
+    .echoes-box {
+      margin-top: 3rem;
+      background: var(--paper-warm);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 1.8rem 1.5rem;
+    }
+
+    .echoes-head {
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+
+    .echoes-head h3 {
+      font-family: var(--serif);
+      font-size: 1.3rem;
+      color: var(--ink);
+      letter-spacing: 0.12em;
+    }
+
+    .echoes-head p {
+      font-size: 0.88rem;
+      color: var(--ink-soft);
+      margin-top: 0.25rem;
+    }
+
+    .echoes-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+    }
+
+    .echo-card {
+      background: var(--paper);
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      cursor: zoom-in;
+    }
+
+    .echo-card img {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      display: block;
+    }
+
+    .echo-body {
+      padding: 0.95rem 1rem 1.1rem;
+    }
+
+    .echo-year {
+      font-family: Georgia, serif;
+      font-size: 0.84rem;
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .echo-body h4 {
+      font-family: var(--serif);
+      font-size: 1rem;
+      margin: 0.25rem 0 0.35rem;
+    }
+
+    .echo-body p {
+      font-size: 0.84rem;
+      color: var(--ink-soft);
+      line-height: 1.65;
+    }
+
+    .footer-sign {
+      margin-top: 3rem;
+      text-align: center;
+      font-family: var(--serif);
+      font-size: 0.86rem;
+      color: var(--muted);
+      letter-spacing: 0.14em;
+    }
+
+    /* 灯箱 */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(24, 18, 15, 0.86);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      z-index: 60;
+    }
+
+    .lightbox.open { display: flex; }
+
+    .lightbox-card {
+      max-width: 880px;
+      width: 100%;
+      background: var(--paper);
+      border-radius: 16px;
+      overflow: hidden;
+      position: relative;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+    }
+
+    .lightbox-card img {
+      width: 100%;
+      max-height: 68vh;
+      object-fit: contain;
+      background: #1a1512;
+      display: block;
+    }
+
+    .lb-body { padding: 1.2rem 1.5rem; }
+    .lb-body h4 { font-family: var(--serif); font-size: 1.08rem; margin-bottom: 0.3rem; }
+    .lb-body p { font-size: 0.9rem; color: var(--ink-soft); }
+    .lb-meta { font-size: 0.78rem; color: var(--muted); margin-bottom: 0.35rem; }
+
+    .lb-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(255, 255, 255, 0.9);
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 780px) {
+      .echoes-grid { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      .cover-stage { display: none !important; }
+      #memoirView { display: block !important; }
+      .top-actions, .companions-section, .lightbox { display: none !important; }
+      .memoir-chapter, .echoes-box { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 布面精装封面 -->
+  <section class="cover-stage" id="coverView">
+    <div class="hardcover">
+      <div class="cover-years">2021 — 2025</div>
+      <div class="cover-photo-window">
+        <img src="assets/seaside-companions.webp" alt="一起看海望月的背影" />
+      </div>
+      <h1>流年记</h1>
+      <p class="cover-dedication">谨以此书，致一起走过山海的人</p>
+      <button class="open-book-btn" id="openBookBtn" type="button">翻开书页</button>
+    </div>
+  </section>
+
+  <!-- 回忆录内页 -->
+  <main class="memoir-wrap hidden" id="memoirView">
+    <header class="top-bar">
+      <div>
+        <div class="book-meta-title">流年记 · 岁月与同行人回忆录</div>
+        <div class="book-meta-sub">五年光阴、四段人生章节、一千一百多张同框记忆</div>
+      </div>
+      <div class="top-actions">
+        <button class="btn" id="closeCoverBtn" type="button">合上封面</button>
+        <button class="btn" id="printBtn" type="button">打印成册</button>
+      </div>
+    </header>
+
+    <section class="companions-section">
+      <div class="section-kicker">按同行人翻阅共同回忆</div>
+      <div class="companions-grid" id="companionsGrid"></div>
+    </section>
+
+    <section class="chapter-list" id="chaptersList"></section>
+
+    <section class="echoes-box">
+      <div class="echoes-head">
+        <h3>那年今日 · 跨年回响</h3>
+        <p>同一个秋夜与海风，在不同年份里留下的遥远呼应</p>
+      </div>
+      <div class="echoes-grid" id="echoesGrid"></div>
+    </section>
+
+    <footer class="footer-sign">谨以行影集 TrailSnap 珍藏岁时与山海</footer>
+  </main>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="回忆照片详情">
+    <div class="lightbox-card">
+      <button class="lb-close" id="lbClose" type="button" aria-label="关闭">×</button>
+      <img id="lbImg" src="" alt="" />
+      <div class="lb-body">
+        <div class="lb-meta" id="lbMeta"></div>
+        <h4 id="lbTitle"></h4>
+        <p id="lbDesc"></p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PEOPLE = [
+      { id: "all", name: "全部流年", role: "2021—2025 合集", stats: "4 篇章 · 22 座城市", img: "assets/seaside-companions.webp" },
+      { id: "linxia", name: "林夏", role: "伴侣", stats: "418 张同框 · 共走 9 城", img: "assets/suzhou-pingjianglu.webp" },
+      { id: "friends", name: "阿哲 & 老周", role: "挚友", stats: "236 张同框 · 共走 6 城", img: "assets/zhangye-danxia.webp" },
+      { id: "family", name: "父母家人", role: "团圆", stats: "185 张同框 · 共走 4 城", img: "assets/chengkan-fish-lamp.webp" },
+      { id: "solo", name: "独行时光", role: "旷野与自己", stats: "312 张记录 · 7 座山海", img: "assets/western-sichuan-valley.webp" }
+    ];
+
+    const CHAPTERS = [
+      {
+        num: "第一章",
+        years: "2021 — 2022",
+        title: "初入江湖 · 屋檐下与山水间的缓慢成长",
+        preface: "那两年刚学会在工作之余给自己留喘息的缝隙。周末沿着江南水乡走走停停，也在春节把家人带去徽州古镇看了一夜鱼灯。",
+        cities: ["苏州", "桐庐", "黄山呈坎", "桂林"],
+        peopleKeys: ["linxia", "family"],
+        moments: [
+          { who: "linxia", img: "assets/suzhou-garden-mist.webp", date: "2022.04.19", place: "苏州 · 留园春雾", quote: "薄雾刚好盖住石桥时，你说江南的雨季其实挺可爱的。", story: "刚下过小雨的早晨，两人撑一把透明伞踩着湿石板走进园林，结果一待就是大半天。" },
+          { who: "linxia", img: "assets/spring-mist-boat.webp", date: "2022.05.14", place: "桐庐 · 富春江", quote: "早起没白费，整个江面像只为我们俩撑了一叶舟。", story: "住在江边老木屋的第二天早上，推开窗户就看见雾气里缓缓划来的小船。" },
+          { who: "family", img: "assets/chengkan-fish-lamp.webp", date: "2022.10.02", place: "徽州 · 呈坎古巷", quote: "爸爸妈妈也跟着年轻人一起扶着鱼灯跑过长街，灯火把笑声照得很暖。", story: "平时总说不爱拍照的父母，这天夜里在鱼灯队伍里比谁都开心。" }
+        ]
+      },
+      {
+        num: "第二章",
+        years: "2023",
+        title: "一个人的远行 · 站在三千八百米雪线听风",
+        preface: "2023 年秋末，背着相机一个人去了一次西部高原。没有太多对话，只有雪峰、湖湾和凌晨寒风里等来的日照金山。",
+        cities: ["西宁", "川西", "梅里雪山", "大理"],
+        peopleKeys: ["solo"],
+        moments: [
+          { who: "solo", img: "assets/western-sichuan-valley.webp", date: "2023.10.18", place: "川西 · 牧场深谷", quote: "在没有信号的高原山谷里走了一上午，耳朵里只有风声和马铃。", story: "离开人群之后才发现，自己其实可以和很安静的世界相处得很好。" },
+          { who: "solo", img: "assets/alpine-lake-cabin.webp", date: "2023.11.02", place: "青藏门户 · 湖畔木屋", quote: "水面倒映出云雾和山脊，那一刻决定不再赶下一班车。", story: "临时多续住了一晚，在湖边长木栈道上看云怎么一点点爬过雪线。" },
+          { who: "solo", img: "assets/golden-alpenglow-peak.webp", date: "2023.12.21", place: "飞来寺 · 日照金山", quote: "守到嘴唇发白等来的赤金峰顶，替辛苦了一整年的自己鼓了个掌。", story: "看完日照金山后一个人吃下一大碗热面，买好机票准备回家过年。" }
+        ]
+      },
+      {
+        num: "第三章",
+        years: "2024",
+        title: "三五好友与万里公路 · 草原、丹霞与瓷都夜市",
+        preface: "有些路就是要几个人挤在一辆车里才有意思。从呼伦贝尔夏草开到张掖斜阳，再去景德镇夜市抱回三个奇奇怪怪的小陶杯。",
+        cities: ["呼伦贝尔", "张掖", "景德镇", "杭州"],
+        peopleKeys: ["friends"],
+        moments: [
+          { who: "friends", img: "assets/hulunbuir-grassland.webp", date: "2024.07.18", place: "呼伦贝尔 · 绿丘公路", quote: "车窗全降下来，阿哲在副驾放了一路的歌，草浪扑面而来。", story: "那天开错了两条岔路，却意外找到整趟旅程最好看的草坡弯道。" },
+          { who: "friends", img: "assets/zhangye-danxia.webp", date: "2024.09.22", place: "张掖 · 七彩丹霞", quote: "日落前一刻并排站上坡顶，地上长长的影子像是永远不会散场的合影。", story: "虽然谁也没正脸看镜头，这张剪影却成了三个人共同的聊天背景图。" },
+          { who: "friends", img: "assets/jingdezhen-ceramics.webp", date: "2024.10.03", place: "景德镇 · 夜市小摊", quote: "老周一眼挑中了这个咧嘴大笑的红唇杯，说以后聚会拿来碰杯。", story: "夜市挤得走不动路，每人拎着鼓鼓囊囊的牛皮纸袋子满载而归。" }
+        ]
+      },
+      {
+        num: "第四章",
+        years: "2025",
+        title: "烟火与海月 · 与最爱的人看遍长桥与新年灯火",
+        preface: "2025 年走了不少海边，也把重要的节日留给家里。海堤上的明月、大年初一的南海晨浪、岁末升空的万盏天灯，都成了最笃定的温柔。",
+        cities: ["舟山", "上海", "三亚", "上饶"],
+        peopleKeys: ["linxia", "family"],
+        moments: [
+          { who: "linxia", img: "assets/seaside-companions.webp", date: "2025.10.05", place: "舟山 · 东海堤坝", quote: "把三脚架支在风里，两个人并肩坐在石堤上等月亮升到长桥上方。", story: "海风吹得头发乱糟糟的，可是那晚看海月看了整整一个半小时。" },
+          { who: "linxia", img: "assets/tropical-warm-beach.webp", date: "2025.01.20", place: "三亚 · 暖冬晨浪", quote: "穿着短袖在冬天清晨踩进温柔的海水里，时间仿佛慢了半拍。", story: "躲开严冬往南飞，早上六点半醒来只有我们俩走在干净的沙滩上。" },
+          { who: "family", img: "assets/sky-lanterns-fireworks.webp", date: "2025.12.31", place: "岁暮夜宴 · 万灯祈愿", quote: "全家人仰头看着灯火飘向夜空时，突然很感谢相册记下了这一刻。", story: "五年流年写到这里刚刚好，旧的遗憾慢慢散开，新的故事正要开篇。" }
+        ]
+      }
+    ];
+
+    const ECHOES = [
+      {
+        year: "2022 · 深秋 · 呈坎",
+        img: "assets/chengkan-lotus-lanterns.webp",
+        title: "荷塘千盏灯",
+        desc: "第一次全家一起过国庆长假，在荷塘对岸挤着拍下满池红灯倒影。"
+      },
+      {
+        year: "2024 · 深秋 · 张掖",
+        img: "assets/zhangye-danxia.webp",
+        title: "夕照同行影",
+        desc: "两年后的同一个季节站在西北高原，身边的朋友笑得比落日还热烈。"
+      },
+      {
+        year: "2025 · 深秋 · 舟山",
+        img: "assets/zhoushan-bridge-moon.webp",
+        title: "海上生明月",
+        desc: "又是一年金秋十月，站在东海跨海长桥边看圆月升起，内心安静而笃定。"
+      }
+    ];
+
+    let activePerson = "all";
+
+    function openLightbox(img, meta, title, desc) {
+      document.getElementById("lbImg").src = img;
+      document.getElementById("lbMeta").textContent = meta;
+      document.getElementById("lbTitle").textContent = title;
+      document.getElementById("lbDesc").textContent = desc;
+      document.getElementById("lightbox").classList.add("open");
+    }
+
+    function renderPeople() {
+      const grid = document.getElementById("companionsGrid");
+      grid.innerHTML = PEOPLE.map(p => `
+        <button class="person-card ${p.id === activePerson ? "active" : ""}" data-id="${p.id}" type="button">
+          <div class="avatar-ring"><img src="${p.img}" alt="${p.name}" /></div>
+          <div>
+            <div class="person-name">${p.name} <span style="font-size:0.75rem;font-weight:400;opacity:0.78;">· ${p.role}</span></div>
+            <div class="person-stat">${p.stats}</div>
+          </div>
+        </button>
+      `).join("");
+
+      grid.querySelectorAll(".person-card").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activePerson = btn.dataset.id;
+          renderPeople();
+          renderChapters();
+        });
+      });
+    }
+
+    function renderChapters() {
+      const listEl = document.getElementById("chaptersList");
+      const filtered = activePerson === "all"
+        ? CHAPTERS
+        : CHAPTERS.filter(ch => ch.peopleKeys.includes(activePerson) || ch.moments.some(m => m.who === activePerson));
+
+      listEl.innerHTML = filtered.map(ch => {
+        const shots = activePerson === "all"
+          ? ch.moments
+          : ch.moments.filter(m => m.who === activePerson);
+        const visibleShots = shots.length ? shots : ch.moments;
+
+        return `
+          <article class="memoir-chapter">
+            <div class="chapter-banner">
+              <span class="chapter-num">${ch.num}</span>
+              <span class="chapter-years">${ch.years}</span>
+            </div>
+            <h2 class="chapter-h2">${ch.title}</h2>
+            <p class="chapter-preface">${ch.preface}</p>
+            <div class="city-badges">
+              ${ch.cities.map(c => `<span class="city-tag">📍 ${c}</span>`).join("")}
+            </div>
+            <div class="moments-grid">
+              ${visibleShots.map(m => `
+                <figure class="moment-card" data-img="${m.img}" data-meta="${m.date} · ${m.place}" data-title="${m.quote}" data-desc="${m.story}">
+                  <img src="${m.img}" alt="${m.place}" loading="lazy" />
+                  <div class="moment-meta"><span>${m.date}</span><span>${m.place}</span></div>
+                  <figcaption class="moment-quote">“${m.quote}”</figcaption>
+                </figure>
+              `).join("")}
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      listEl.querySelectorAll(".moment-card").forEach(card => {
+        card.addEventListener("click", () => {
+          openLightbox(card.dataset.img, card.dataset.meta, card.dataset.title, card.dataset.desc);
+        });
+      });
+    }
+
+    function renderEchoes() {
+      const el = document.getElementById("echoesGrid");
+      el.innerHTML = ECHOES.map(ec => `
+        <article class="echo-card" data-img="${ec.img}" data-meta="${ec.year}" data-title="${ec.title}" data-desc="${ec.desc}">
+          <img src="${ec.img}" alt="${ec.title}" loading="lazy" />
+          <div class="echo-body">
+            <div class="echo-year">${ec.year}</div>
+            <h4>${ec.title}</h4>
+            <p>${ec.desc}</p>
+          </div>
+        </article>
+      `).join("");
+
+      el.querySelectorAll(".echo-card").forEach(card => {
+        card.addEventListener("click", () => {
+          openLightbox(card.dataset.img, card.dataset.meta, card.dataset.title, card.dataset.desc);
+        });
+      });
+    }
+
+    document.getElementById("openBookBtn").addEventListener("click", () => {
+      document.getElementById("coverView").classList.add("hidden");
+      document.getElementById("memoirView").classList.remove("hidden");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    document.getElementById("closeCoverBtn").addEventListener("click", () => {
+      document.getElementById("memoirView").classList.add("hidden");
+      document.getElementById("coverView").classList.remove("hidden");
+    });
+
+    document.getElementById("printBtn").addEventListener("click", () => window.print());
+    document.getElementById("lbClose").addEventListener("click", () => document.getElementById("lightbox").classList.remove("open"));
+    document.getElementById("lightbox").addEventListener("click", (e) => {
+      if (e.target.id === "lightbox") e.target.classList.remove("open");
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") document.getElementById("lightbox").classList.remove("open");
+    });
+
+    renderPeople();
+    renderChapters();
+    renderEchoes();
+  </script>
+</body>
+</html>

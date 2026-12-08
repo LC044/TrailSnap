@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>山海行旅册 · 千山万海足迹地图集</title>
+  <style>
+    :root {
+      --night: #151922;
+      --night-card: #1d2330;
+      --night-border: rgba(255, 255, 255, 0.12);
+      --amber: #f5b461;
+      --teal: #79e2d2;
+      --paper: #faf7f2;
+      --paper-card: #ffffff;
+      --paper-soft: #f2ece2;
+      --ink: #433529;
+      --ink-soft: #786655;
+      --muted: #9a8877;
+      --seal: #b64736;
+      --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Georgia", serif;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.85;
+    }
+
+    /* 上半卷：中国点阵足迹星图 */
+    .atlas-hero {
+      background:
+        radial-gradient(circle at 20% 15%, rgba(245, 180, 97, 0.12), transparent 45%),
+        radial-gradient(circle at 82% 80%, rgba(121, 226, 210, 0.1), transparent 45%),
+        var(--night);
+      color: #f3ede4;
+      padding: 2rem 1.25rem 2.8rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .atlas-wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    .atlas-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 1.2rem;
+      margin-bottom: 1.4rem;
+    }
+
+    .atlas-kicker {
+      font-size: 0.78rem;
+      letter-spacing: 0.28em;
+      color: var(--amber);
+      margin-bottom: 0.35rem;
+    }
+
+    .atlas-header h1 {
+      font-family: var(--serif);
+      font-size: clamp(1.75rem, 3.6vw, 2.55rem);
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      line-height: 1.25;
+    }
+
+    .atlas-lead {
+      margin-top: 0.35rem;
+      color: rgba(243, 237, 228, 0.72);
+      font-size: 0.92rem;
+      max-width: 640px;
+    }
+
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(110px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .stat-box {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--night-border);
+      border-radius: 12px;
+      padding: 0.65rem 0.9rem;
+    }
+
+    .stat-val {
+      font-family: var(--serif);
+      font-size: 1.35rem;
+      font-weight: 600;
+      color: var(--amber);
+      line-height: 1.2;
+    }
+
+    .stat-lbl {
+      font-size: 0.74rem;
+      color: rgba(243, 237, 228, 0.65);
+    }
+
+    /* 路线切换器 */
+    .route-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      margin-bottom: 1.2rem;
+    }
+
+    .route-btn {
+      cursor: pointer;
+      border: 1px solid var(--night-border);
+      background: rgba(255, 255, 255, 0.04);
+      color: rgba(243, 237, 228, 0.82);
+      border-radius: 999px;
+      padding: 0.45rem 1rem;
+      font-size: 0.84rem;
+      transition: all 0.2s ease;
+    }
+
+    .route-btn:hover { border-color: var(--amber); color: #fff; }
+    .route-btn.active {
+      background: linear-gradient(135deg, #f5b461, #df893c);
+      border-color: transparent;
+      color: #1b150e;
+      font-weight: 600;
+    }
+
+    /* 地图舞台与旁侧拍立得卡 */
+    .map-stage {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 1.25rem;
+      align-items: center;
+    }
+
+    .map-canvas-box {
+      position: relative;
+      height: clamp(320px, 50vw, 500px);
+      background: rgba(10, 13, 19, 0.48);
+      border: 1px solid var(--night-border);
+      border-radius: 18px;
+      overflow: hidden;
+    }
+
+    #chinaCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: pointer;
+    }
+
+    .map-hint {
+      position: absolute;
+      left: 14px;
+      bottom: 12px;
+      font-size: 0.76rem;
+      color: rgba(243, 237, 228, 0.62);
+      background: rgba(15, 19, 28, 0.72);
+      padding: 0.25rem 0.7rem;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      pointer-events: none;
+    }
+
+    /* 右侧拍立得城市明信片 */
+    .polaroid-panel {
+      background: var(--night-card);
+      border: 1px solid var(--night-border);
+      border-radius: 18px;
+      padding: 1.2rem;
+    }
+
+    .polaroid-frame {
+      background: #fdfaf4;
+      color: var(--ink);
+      padding: 10px 10px 14px;
+      border-radius: 6px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+      transform: rotate(0.9deg);
+      cursor: zoom-in;
+      transition: transform 0.25s ease;
+    }
+
+    .polaroid-frame:hover { transform: rotate(0deg); }
+
+    .polaroid-frame img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      display: block;
+      border-radius: 3px;
+    }
+
+    .polaroid-foot {
+      margin-top: 0.65rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-family: var(--serif);
+    }
+
+    .polaroid-foot strong { font-size: 1.05rem; color: var(--ink); }
+    .polaroid-foot span {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
+    .polaroid-desc {
+      margin-top: 0.95rem;
+      font-size: 0.88rem;
+      color: rgba(243, 237, 228, 0.85);
+      line-height: 1.75;
+    }
+
+    .polaroid-actions {
+      margin-top: 0.85rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: var(--teal);
+    }
+
+    .jump-link {
+      cursor: pointer;
+      background: none;
+      border: none;
+      color: var(--amber);
+      font-size: 0.84rem;
+      font-family: var(--sans);
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+
+    /* 下半卷：纸本旅行画册 */
+    .book-body {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 3rem 1.25rem 4.5rem;
+    }
+
+    .route-banner {
+      text-align: center;
+      padding: 1.4rem 1.2rem 2.2rem;
+      border-bottom: 1px dashed rgba(110, 92, 78, 0.22);
+      margin-bottom: 2.8rem;
+    }
+
+    .route-banner h2 {
+      font-family: var(--serif);
+      font-size: clamp(1.5rem, 3vw, 2.05rem);
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      color: var(--ink);
+    }
+
+    .route-chain {
+      margin: 0.75rem 0;
+      font-family: var(--serif);
+      font-size: 0.98rem;
+      color: var(--ink-soft);
+      letter-spacing: 0.08em;
+    }
+
+    .route-chain span { color: #c77b38; margin: 0 0.35rem; }
+
+    .route-preface {
+      max-width: 660px;
+      margin: 0 auto;
+      font-size: 0.94rem;
+      color: var(--ink-soft);
+    }
+
+    .chapter {
+      margin-bottom: 3.4rem;
+      scroll-margin-top: 1.5rem;
+    }
+
+    .chapter-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.8rem;
+      margin-bottom: 1rem;
+    }
+
+    .chapter-left {
+      display: flex;
+      align-items: baseline;
+      gap: 0.9rem;
+    }
+
+    .chapter-date {
+      font-family: Georgia, serif;
+      font-size: 0.92rem;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+    }
+
+    .chapter-title {
+      font-family: var(--serif);
+      font-size: 1.32rem;
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .chapter-coord {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .spread-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.85rem;
+    }
+
+    .spread-grid .wide { grid-column: 1 / -1; }
+
+    .shot-card {
+      position: relative;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #ece4d8;
+      box-shadow: 0 4px 18px rgba(67, 53, 41, 0.09);
+      cursor: zoom-in;
+    }
+
+    .shot-card img {
+      width: 100%;
+      height: 250px;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.55s ease;
+    }
+
+    .shot-card.wide img { height: 370px; }
+    .shot-card:hover img { transform: scale(1.03); }
+
+    .shot-overlay {
+      position: absolute;
+      inset: auto 0 0 0;
+      padding: 2rem 1.2rem 0.95rem;
+      background: linear-gradient(to bottom, transparent, rgba(28, 20, 14, 0.78));
+      color: #fffdf9;
+    }
+
+    .shot-overlay p {
+      font-family: var(--serif);
+      font-size: 0.94rem;
+      line-height: 1.65;
+    }
+
+    .shot-place {
+      display: inline-block;
+      margin-top: 0.35rem;
+      font-size: 0.72rem;
+      padding: 0.14rem 0.6rem;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      letter-spacing: 0.06em;
+    }
+
+    .chapter-note {
+      margin-top: 0.9rem;
+      padding-left: 0.9rem;
+      border-left: 2px solid #d5c8b8;
+      color: var(--ink-soft);
+      font-size: 0.92rem;
+    }
+
+    /* 5A 景区与山海邮戳墙 */
+    .seal-wall {
+      background: var(--paper-card);
+      border-radius: 18px;
+      padding: 1.8rem;
+      border: 1px solid rgba(110, 92, 78, 0.14);
+      box-shadow: 0 6px 24px rgba(67, 53, 41, 0.06);
+      margin-top: 2.5rem;
+    }
+
+    .seal-wall h3 {
+      text-align: center;
+      font-family: var(--serif);
+      font-size: 1.08rem;
+      color: var(--ink-soft);
+      letter-spacing: 0.2em;
+      margin-bottom: 1.3rem;
+      font-weight: 500;
+    }
+
+    .seals {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.85rem;
+    }
+
+    .seal-badge {
+      border: 1.5px solid rgba(182, 71, 54, 0.45);
+      background: rgba(182, 71, 54, 0.04);
+      color: var(--seal);
+      border-radius: 10px;
+      padding: 0.45rem 0.95rem;
+      font-family: var(--serif);
+      font-size: 0.85rem;
+      transform: rotate(-1.5deg);
+    }
+
+    .seal-badge:nth-child(even) {
+      transform: rotate(1.5deg);
+      border-color: rgba(140, 98, 52, 0.45);
+      color: #8c6234;
+      background: rgba(140, 98, 52, 0.05);
+    }
+
+    .footer-sign {
+      margin-top: 3rem;
+      text-align: center;
+      font-family: var(--serif);
+      font-size: 0.86rem;
+      color: var(--muted);
+      letter-spacing: 0.14em;
+    }
+
+    /* 灯箱 */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(20, 18, 16, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      z-index: 60;
+    }
+
+    .lightbox.open { display: flex; }
+
+    .lightbox-box {
+      max-width: 920px;
+      width: 100%;
+      background: var(--paper-card);
+      border-radius: 16px;
+      overflow: hidden;
+      position: relative;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+    }
+
+    .lightbox-box img {
+      width: 100%;
+      max-height: 70vh;
+      object-fit: contain;
+      background: #141210;
+      display: block;
+    }
+
+    .lightbox-cap {
+      padding: 1.15rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .lightbox-cap h4 { font-family: var(--serif); font-size: 1.06rem; color: var(--ink); }
+    .lightbox-cap p { font-size: 0.88rem; color: var(--ink-soft); }
+
+    .lb-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(255, 255, 255, 0.9);
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+
+    @media (max-width: 860px) {
+      .stats-row { grid-template-columns: repeat(2, 1fr); }
+      .map-stage { grid-template-columns: 1fr; }
+      .spread-grid { grid-template-columns: 1fr; }
+      .shot-card.wide img { height: 250px; }
+    }
+
+    @media print {
+      .route-tabs, .map-hint, .jump-link, .lightbox { display: none !important; }
+      .chapter { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <section class="atlas-hero">
+    <div class="atlas-wrap">
+      <div class="atlas-header">
+        <div>
+          <div class="atlas-kicker">足迹星图 · 千山万海</div>
+          <h1>山海行旅册 · 足迹地图集</h1>
+          <p class="atlas-lead">每一张带坐标的照片都是微小的星火——从江南水巷到河西大漠，从北国雪原到南海波光，走过的路最终在版图上连成了自己的山海卷。</p>
+        </div>
+
+        <div class="stats-row">
+          <div class="stat-box"><div class="stat-val" id="statProv">18</div><div class="stat-lbl">点亮省份</div></div>
+          <div class="stat-box"><div class="stat-val" id="statCity">26</div><div class="stat-lbl">抵达城市</div></div>
+          <div class="stat-box"><div class="stat-val" id="statScene">11</div><div class="stat-lbl">5A 景区</div></div>
+          <div class="stat-box"><div class="stat-val" id="statKm">10,540</div><div class="stat-lbl">跨越里程 km</div></div>
+        </div>
+      </div>
+
+      <div class="route-tabs" role="tablist" aria-label="选择旅行路线">
+        <button class="route-btn active" data-route="all" type="button">✦ 全部山海足迹</button>
+        <button class="route-btn" data-route="jiangnan" type="button">🏮 江南烟火环线 · 1,180 km</button>
+        <button class="route-btn" data-route="hexi" type="button">🏜️ 河西走廊与雪域线 · 3,420 km</button>
+        <button class="route-btn" data-route="north" type="button">🌲 北国草原与雪岭线 · 2,650 km</button>
+        <button class="route-btn" data-route="south" type="button">🌊 桂滇山水与南海线 · 2,290 km</button>
+      </div>
+
+      <div class="map-stage">
+        <div class="map-canvas-box" id="mapBox">
+          <canvas id="chinaCanvas" aria-label="中国足迹点阵地图"></canvas>
+          <div class="map-hint">点击地图上亮起的城市光点，查看当日照片与手记</div>
+        </div>
+
+        <aside class="polaroid-panel" id="polaroidPanel">
+          <div class="polaroid-frame" id="polaroidBtn">
+            <img id="pImg" src="assets/zhangye-danxia.webp" alt="" />
+            <div class="polaroid-foot">
+              <strong id="pCity">张掖 · 七彩丹霞</strong>
+              <span id="pCoord">38.93°N · 100.45°E</span>
+            </div>
+          </div>
+          <p class="polaroid-desc" id="pDesc"></p>
+          <div class="polaroid-actions">
+            <span id="pDate"></span>
+            <button class="jump-link" id="jumpChapterBtn" type="button">翻到该站旅途画册 ↓</button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <main class="book-body">
+    <div class="route-banner">
+      <h2 id="bookRouteTitle">全部山海足迹 · 行旅合集</h2>
+      <div class="route-chain" id="bookRouteChain"></div>
+      <p class="route-preface" id="bookRoutePreface"></p>
+    </div>
+
+    <div id="chaptersContainer"></div>
+
+    <section class="seal-wall">
+      <h3>已解锁 5A 景区与山海纪念邮戳</h3>
+      <div class="seals">
+        <span class="seal-badge">苏州园林景区 · 甲辰春</span>
+        <span class="seal-badge">古徽州文化旅游区 · 呈坎</span>
+        <span class="seal-badge">张掖七彩丹霞 · 河西</span>
+        <span class="seal-badge">桂林漓江百里画廊</span>
+        <span class="seal-badge">呼伦贝尔大草原</span>
+        <span class="seal-badge">梅里雪山飞来寺</span>
+        <span class="seal-badge">舟山跨海长桥 · 东海</span>
+        <span class="seal-badge">布达拉与高原雪域</span>
+      </div>
+    </section>
+
+    <footer class="footer-sign">谨以行影集 TrailSnap 珍藏岁时与山海</footer>
+  </main>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="旅行照片大图">
+    <div class="lightbox-box">
+      <button class="lb-close" id="lbClose" type="button" aria-label="关闭">×</button>
+      <img id="lbImg" src="" alt="" />
+      <div class="lightbox-cap">
+        <div>
+          <h4 id="lbTitle"></h4>
+          <p id="lbDesc"></p>
+        </div>
+        <span id="lbCoord" class="chapter-coord"></span>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/china-dots.js"></script>
+  <script>
+    const CITIES = [
+      { id: "上海", lng: 121.47, lat: 31.23, prov: "上海", route: "jiangnan", date: "2025.10.07", img: "assets/shanghai-night.webp", quote: "灯火在黄浦江畔铺开时，一程山海恰好收尾。", spot: "陆家嘴", chapterId: "ch-jiangnan-2" },
+      { id: "苏州", lng: 120.58, lat: 31.30, prov: "江苏", route: "jiangnan", date: "2025.10.01", img: "assets/suzhou-pingjianglu.webp", quote: "白墙黛瓦落在墨色河心里，比岸边更安稳些。", spot: "平江路与园林", chapterId: "ch-jiangnan-1" },
+      { id: "黄山", lng: 118.34, lat: 29.71, prov: "安徽", route: "jiangnan", date: "2025.10.02", img: "assets/chengkan-firework.webp", quote: "夜色被烟火与满城鱼灯烫出了热腾腾的颜色。", spot: "徽州呈坎", chapterId: "ch-jiangnan-1" },
+      { id: "景德镇", lng: 117.18, lat: 29.27, prov: "江西", route: "jiangnan", date: "2025.10.03", img: "assets/jingdezhen-night-street.webp", quote: "瓷都的红砖夜街越晚越热闹，让人舍不得回旅店。", spot: "陶溪川夜市", chapterId: "ch-jiangnan-2" },
+      { id: "舟山", lng: 122.21, lat: 29.99, prov: "浙江", route: "jiangnan", date: "2025.10.05", img: "assets/zhoushan-sunrise.webp", quote: "长桥沉默地托举着一轮红日从东海海面升起。", spot: "舟山跨海大桥", chapterId: "ch-jiangnan-2" },
+
+      { id: "西安", lng: 108.94, lat: 34.34, prov: "陕西", route: "hexi", date: "2024.09.18", img: "assets/suzhou-lantern.webp", quote: "从关中出发往西看，一盏暖灯后便是长风千里。", spot: "古城起点", chapterId: "ch-hexi-1" },
+      { id: "西宁", lng: 101.78, lat: 36.62, prov: "青海", route: "hexi", date: "2024.09.20", img: "assets/alpine-lake-cabin.webp", quote: "越过日月山，湖水与云影离天空越来越近。", spot: "青藏门户", chapterId: "ch-hexi-1" },
+      { id: "张掖", lng: 100.45, lat: 38.93, prov: "甘肃", route: "hexi", date: "2024.09.22", img: "assets/zhangye-danxia.webp", quote: "斜阳把并肩同行的影子拉过赤色丘陵，比岁月还要长。", spot: "七彩丹霞", chapterId: "ch-hexi-1" },
+      { id: "敦煌", lng: 94.66, lat: 40.14, prov: "甘肃", route: "hexi", date: "2024.09.24", img: "assets/sky-lanterns-fireworks.webp", quote: "大漠边缘的夜空亮起时，千年前的商旅声仿佛还在风里。", spot: "河西尽头", chapterId: "ch-hexi-1" },
+      { id: "拉萨", lng: 91.13, lat: 29.65, prov: "西藏", route: "hexi", date: "2024.09.27", img: "assets/western-sichuan-valley.webp", quote: "澄澈晴云压在雪峰群山之上，呼吸一口全是自由的味道。", spot: "雪域高原", chapterId: "ch-hexi-2" },
+
+      { id: "北京", lng: 116.40, lat: 39.90, prov: "北京", route: "north", date: "2024.07.15", img: "assets/spring-mist-boat.webp", quote: "盛夏一路往北出发，把潮热留给身后。", spot: "北行起点", chapterId: "ch-north-1" },
+      { id: "呼伦贝尔", lng: 119.77, lat: 49.21, prov: "内蒙古", route: "north", date: "2024.07.18", img: "assets/hulunbuir-grassland.webp", quote: "万顷绿浪一直铺到云底，公路像一根细细的银线。", spot: "莫日格勒河", chapterId: "ch-north-1" },
+      { id: "哈尔滨", lng: 126.64, lat: 45.76, prov: "黑龙江", route: "north", date: "2024.12.06", img: "assets/winter-snow-ridge.webp", quote: "北方的雪下得坦荡又干净，天地只剩白与蓝。", spot: "北国冰雪", chapterId: "ch-north-1" },
+      { id: "长白山", lng: 128.06, lat: 42.00, prov: "吉林", route: "north", date: "2024.12.21", img: "assets/golden-alpenglow-peak.webp", quote: "寒风里等来的金色峰顶，替整个冬天写下温暖注脚。", spot: "雪岭日出", chapterId: "ch-north-1" },
+
+      { id: "广州", lng: 113.26, lat: 23.13, prov: "广东", route: "south", date: "2024.06.12", img: "assets/suzhou-garden-mist.webp", quote: "南岭的风湿润温暖，一路往西南山水里走去。", spot: "南国出发", chapterId: "ch-south-1" },
+      { id: "桂林", lng: 110.29, lat: 25.27, prov: "广西", route: "south", date: "2024.06.14", img: "assets/guilin-lijiang.webp", quote: "竹筏划过喀斯特烟波，两岸青峰如一卷展开的山水。", spot: "漓江画廊", chapterId: "ch-south-1" },
+      { id: "昆明", lng: 102.71, lat: 25.04, prov: "云南", route: "south", date: "2024.08.01", img: "assets/plateau-azure-lake.webp", quote: "高天流云垂进湛蓝湖湾，连夏天都学会了温柔。", spot: "云贵高原", chapterId: "ch-south-1" },
+      { id: "大理", lng: 100.27, lat: 25.61, prov: "云南", route: "south", date: "2024.08.04", img: "assets/alpine-lake-cabin.webp", quote: "苍山云海下的湖湾与木屋，适合把日子过得很慢。", spot: "苍山洱海", chapterId: "ch-south-1" },
+      { id: "三亚", lng: 109.51, lat: 18.25, prov: "海南", route: "south", date: "2025.01.18", img: "assets/tropical-warm-beach.webp", quote: "零下的冬天逃来南海边，看第一层白浪亲吻暖沙。", spot: "天涯暖冬", chapterId: "ch-south-1" }
+    ];
+
+    const ROUTES = {
+      all: {
+        title: "跨越千山万海 · 四路行旅总览",
+        chain: ["江南烟火环线", "河西走廊与雪域线", "北国草原与雪岭线", "桂滇山水与南海线"],
+        preface: "相册里的经纬度连起来，恰好画出了这几年的山河：走过江南烟雨古桥，也穿过西北赤色大漠、北疆夏草冬雪与西南高原海湾。",
+        segments: [
+          ["上海", "苏州"], ["苏州", "黄山"], ["黄山", "景德镇"], ["景德镇", "舟山"], ["舟山", "上海"],
+          ["西安", "西宁"], ["西宁", "张掖"], ["张掖", "敦煌"], ["敦煌", "拉萨"],
+          ["北京", "呼伦贝尔"], ["呼伦贝尔", "哈尔滨"], ["哈尔滨", "长白山"],
+          ["广州", "桂林"], ["桂林", "昆明"], ["昆明", "大理"], ["大理", "三亚"]
+        ],
+        stats: { prov: 18, city: 26, scene: 11, km: "10,540" }
+      },
+      jiangnan: {
+        title: "第一卷 · 江南烟火七日环线",
+        chain: ["上海", "苏州", "黄山徽州", "景德镇", "舟山", "上海"],
+        preface: "七天跨过五座城：白墙黛瓦的苏州晨雾、呈坎漫天烟火和七米大鱼灯、景德镇买回家的笑脸瓷杯，最后在舟山跨海大桥上看过海上圆月与日出。",
+        segments: [["上海", "苏州"], ["苏州", "黄山"], ["黄山", "景德镇"], ["景德镇", "舟山"], ["舟山", "上海"]],
+        stats: { prov: 4, city: 5, scene: 3, km: "1,180" }
+      },
+      hexi: {
+        title: "第二卷 · 河西走廊与雪域线",
+        chain: ["西安", "西宁", "张掖", "敦煌", "拉萨"],
+        preface: "从关中一路向西，翻过青藏高原的草甸河谷，在张掖七彩丹霞看夕阳拉长一行人的影子，最后站在雪山与蓝天之间深呼吸。",
+        segments: [["西安", "西宁"], ["西宁", "张掖"], ["张掖", "敦煌"], ["敦煌", "拉萨"]],
+        stats: { prov: 4, city: 5, scene: 3, km: "3,420" }
+      },
+      north: {
+        title: "第三卷 · 北国草原与雪岭线",
+        chain: ["北京", "呼伦贝尔", "哈尔滨", "长白山"],
+        preface: "夏天的绿色草原像无边大海，冬天的冰川雪岭和日照金山又把一切擦得雪亮——一北一冬，装进了北国的全部慷慨。",
+        segments: [["北京", "呼伦贝尔"], ["呼伦贝尔", "哈尔滨"], ["哈尔滨", "长白山"]],
+        stats: { prov: 4, city: 4, scene: 2, km: "2,650" }
+      },
+      south: {
+        title: "第四卷 · 桂滇山水与南海线",
+        chain: ["广州", "桂林", "昆明", "大理", "三亚"],
+        preface: "沿着喀斯特江水与高原湛蓝湖湾一路向南，直到冬季最南端温暖的海浪打湿脚踝，才停下脚步晒太阳。",
+        segments: [["广州", "桂林"], ["桂林", "昆明"], ["昆明", "大理"], ["大理", "三亚"]],
+        stats: { prov: 4, city: 5, scene: 3, km: "2,290" }
+      }
+    };
+
+    const CHAPTERS = [
+      {
+        id: "ch-jiangnan-1",
+        route: "jiangnan",
+        date: "2025.10.01 — 10.02",
+        title: "苏州平江路与徽州呈坎 · 从青绿水巷走到烟火人间",
+        coord: "31°18′N / 29°55′N",
+        note: "白日里苏州园林还浸在薄雾和树影里，转天夜里来到徽州呈坎古镇，满河红灯笼、巨型鱼灯与国庆烟火一下子把夜色点得滚烫。",
+        shots: [
+          { wide: true, img: "assets/huizhou-aerial.webp", caption: "群山环抱里的徽州古城，白墙黛瓦铺成一幅安静的水墨长卷。", place: "安徽 · 古徽州航拍" },
+          { wide: false, img: "assets/suzhou-pingjianglu.webp", caption: "平江路河面上的倒影，比岸上的脚步更加笃定安稳。", place: "苏州 · 平江路" },
+          { wide: false, img: "assets/chengkan-fish-lamp.webp", caption: "同伴合力举起红鱼灯穿过古巷，光影映在每个人的笑脸上。", place: "呈坎 · 非遗鱼灯" }
+        ]
+      },
+      {
+        id: "ch-jiangnan-2",
+        route: "jiangnan",
+        date: "2025.10.03 — 10.07",
+        title: "景德镇夜市与舟山大桥 · 在东海日出与月色里收尾",
+        coord: "29°16′N / 29°59′N",
+        note: "陶溪川的红砖夜街带着刚出窑的余温，最后站在舟山跨海大桥畔：夜晚看圆月挂上桥塔，清晨看太阳从大海中间一点点爬出来。",
+        shots: [
+          { wide: true, img: "assets/zhoushan-sunrise.webp", caption: "跨海大桥沉默地托举着金轮跃出海面，整片海峡镀上了暖金。", place: "舟山 · 跨海大桥日出" },
+          { wide: false, img: "assets/zhoushan-bridge-moon.webp", caption: "暮色刚降下来时，一轮圆月安静悬在橘色桥塔上方。", place: "舟山 · 海上明月" },
+          { wide: false, img: "assets/seaside-companions.webp", caption: "两个人坐在海堤上吹风望月，把整片海浪收进取景框里。", place: "东海堤畔 · 同行时刻" }
+        ]
+      },
+      {
+        id: "ch-hexi-1",
+        route: "hexi",
+        date: "2024.09.20 — 09.24",
+        title: "河西走廊 · 七彩丹霞下的长影与大漠夜色",
+        coord: "38°50′N · 100°08′E",
+        note: "穿过河西走廊的风沙与壮阔天地，黄昏光线斜切过张掖丹霞层理时，一行人站在高坡上的长影连成了旅程最珍贵的一瞬。",
+        shots: [
+          { wide: true, img: "assets/zhangye-danxia.webp", caption: "夕阳下同行旅人的剪影斜斜落在赤色山坡上，比黄昏还令人难忘。", place: "甘肃 · 张掖七彩丹霞" },
+          { wide: false, img: "assets/sky-lanterns-fireworks.webp", caption: "大漠边缘升起满天天灯与星火，夜空里写满了旅途的愿望。", place: "敦煌之夜 · 万灯祈福" },
+          { wide: false, img: "assets/alpine-lake-cabin.webp", caption: "进高原前的青藏门户湖湾，静水里倒映着群山与小木屋。", place: "青海湖谷 · 驿站晨光" }
+        ]
+      },
+      {
+        id: "ch-hexi-2",
+        route: "hexi",
+        date: "2024.09.27",
+        title: "雪域晴空 · 群峰、牧场与风吹经幡的谷地",
+        coord: "29°39′N · 91°07′E",
+        note: "站在三千八百米以上的河谷草甸里，头顶的白云低得仿佛伸手就能拽下来一片，远处雪峰终年沉默。",
+        shots: [
+          { wide: true, img: "assets/western-sichuan-valley.webp", caption: "松林与秋草铺在谷底，灰白岩壁直刺向高原清澈的蓝空。", place: "雪域高原 · 牧场深谷" }
+        ]
+      },
+      {
+        id: "ch-north-1",
+        route: "north",
+        date: "2024.07 & 2024.12",
+        title: "从呼伦贝尔绿浪到冬至冰川 · 北国的盛夏与隆冬",
+        coord: "49°12′N / 42°00′N",
+        note: "北方的好处是极致的季节分明——七月的呼伦贝尔漫山绿草如绸缎，十二月的雪线与日照金山又纯净得像没有尘埃的世界。",
+        shots: [
+          { wide: true, img: "assets/hulunbuir-grassland.webp", caption: "风穿过起伏的绿野丘陵，蜿蜒小路把夏天送进远方蓝山。", place: "呼伦贝尔 · 盛夏牧野" },
+          { wide: false, img: "assets/winter-snow-ridge.webp", caption: "深冬洁白无瑕的雪岭与深蓝天幕，只有风掠过雪粒的声音。", place: "北国 · 纯白冰川" },
+          { wide: false, img: "assets/golden-alpenglow-peak.webp", caption: "清晨霞光烧红天际的那一刻，雪峰主峰变成了金色火炬。", place: "雪岭清晨 · 日照金山" }
+        ]
+      },
+      {
+        id: "ch-south-1",
+        route: "south",
+        date: "2024.06 — 2025.01",
+        title: "漓江竹筏、高原蓝湖与天涯海岸 · 一路向南看海",
+        coord: "25°16′N → 18°15′N",
+        note: "从桂林青山竹筏出发，经过西南澄澈如蓝宝石的高山湖湾，最后一路滑向三亚冬季温柔的海浪与金色晨光。",
+        shots: [
+          { wide: true, img: "assets/guilin-lijiang.webp", caption: "漓江暮色微凉，几叶竹筏缓缓驶入层层叠叠的青峰倒影里。", place: "广西 · 桂林漓江" },
+          { wide: false, img: "assets/plateau-azure-lake.webp", caption: "高山深处的湛蓝湖湾把白日浮云整个接住。", place: "滇西 · 高原蓝湾" },
+          { wide: false, img: "assets/tropical-warm-beach.webp", caption: "北国冰封的腊月里，南海柔软的清晨海浪刚刚吻上海滩。", place: "海南 · 三亚海岸" }
+        ]
+      }
+    ];
+
+    let activeRoute = "all";
+    let selectedCity = CITIES[7]; // 张掖
+    const byName = new Map(CITIES.map(c => [c.id, c]));
+
+    const canvas = document.getElementById("chinaCanvas");
+    const box = document.getElementById("mapBox");
+    const dotsData = window.TRAILSNAP_CHINA_DOTS || { dots: [], islands: [], dashes: [] };
+    const K = Math.cos(35 * Math.PI / 180);
+
+    let px = new Float32Array(0);
+    let near = new Int16Array(0);
+    let nearD = new Float32Array(0);
+    let islandPx = new Float32Array(0);
+    let dashPx = [];
+    let inset = { x: 0, y: 0, w: 0, h: 0 };
+    let W = 0, H = 0, dpr = 1, cell = 4;
+
+    function layoutMap() {
+      const rect = box.getBoundingClientRect();
+      W = rect.width;
+      H = rect.height;
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+
+      const lng0 = 73.5, lng1 = 135.1, lat0 = 17.8, lat1 = 53.6;
+      const mw = (lng1 - lng0) * K, mh = lat1 - lat0;
+      const pad = W < 560 ? 12 : 24;
+      const s = Math.min((W - pad * 2) / mw, (H - pad * 2) / mh);
+      const ox = (W - mw * s) / 2, oy = (H - mh * s) / 2;
+      const proj = (lng, lat) => [ox + (lng - lng0) * K * s, oy + (lat1 - lat) * s];
+      cell = 0.62 * K * s;
+
+      const dots = dotsData.dots || [];
+      px = new Float32Array(dots.length);
+      for (let i = 0; i < dots.length; i += 2) {
+        const [x, y] = proj(dots[i], dots[i + 1]);
+        px[i] = x;
+        px[i + 1] = y;
+      }
+
+      CITIES.forEach(c => {
+        const [x, y] = proj(c.lng, c.lat);
+        c.x = x;
+        c.y = y;
+      });
+
+      near = new Int16Array(dots.length / 2);
+      nearD = new Float32Array(dots.length / 2);
+      for (let i = 0; i < near.length; i++) {
+        let best = 0, bd = 1e9;
+        for (let k = 0; k < CITIES.length; k++) {
+          const dx = px[i * 2] - CITIES[k].x;
+          const dy = px[i * 2 + 1] - CITIES[k].y;
+          const d = dx * dx + dy * dy;
+          if (d < bd) { bd = d; best = k; }
+        }
+        near[i] = best;
+        nearD[i] = Math.sqrt(bd) / s;
+      }
+
+      const iw = mw * s * 0.135, ih = iw * 1.35;
+      inset = { x: ox + mw * s - iw, y: oy + mh * s - ih, w: iw, h: ih };
+      const ip = (lng, lat) => [inset.x + (lng - 106) / 18 * iw, inset.y + (24 - lat) / 21 * ih];
+      const islands = dotsData.islands || [];
+      islandPx = new Float32Array(islands.length);
+      for (let i = 0; i < islands.length; i += 2) {
+        if (islands[i + 1] > 17.5) { islandPx[i] = -1; continue; }
+        const [x, y] = ip(islands[i], islands[i + 1]);
+        islandPx[i] = x;
+        islandPx[i + 1] = y;
+      }
+      dashPx = (dotsData.dashes || []).map(line => {
+        const out = [];
+        for (let i = 0; i < line.length; i += 2) out.push(...ip(line[i], line[i + 1]));
+        return out;
+      });
+    }
+
+    function drawMap(t) {
+      const ctx = canvas.getContext("2d");
+      if (!ctx || !W) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      const routeInfo = ROUTES[activeRoute];
+      const activeSet = new Set();
+      routeInfo.segments.forEach(([a, b]) => { activeSet.add(a); activeSet.add(b); });
+
+      const r = Math.max(0.85, cell * 0.28);
+      for (let i = 0; i < near.length; i++) {
+        const c = CITIES[near[i]];
+        const isLit = activeRoute === "all" || activeSet.has(c.id);
+        const d = nearD[i];
+        const intensity = isLit ? Math.max(0, 1 - d / 2.6) : 0;
+        if (intensity > 0.04) {
+          const alpha = 0.22 + intensity * 0.72;
+          ctx.fillStyle = `rgba(245, ${Math.round(192 - intensity * 38)}, ${Math.round(120 - intensity * 45)}, ${alpha})`;
+          const rr = r * (1 + intensity * 0.55);
+          ctx.fillRect(px[i * 2] - rr, px[i * 2 + 1] - rr, rr * 2, rr * 2);
+        } else {
+          ctx.fillStyle = "rgba(243, 237, 228, 0.14)";
+          ctx.fillRect(px[i * 2] - r, px[i * 2 + 1] - r, r * 2, r * 2);
+        }
+      }
+
+      // 南海诸岛插图
+      ctx.strokeStyle = "rgba(255,255,255,0.14)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(inset.x + 0.5, inset.y + 0.5, inset.w, inset.h);
+      ctx.fillStyle = "rgba(243,237,228,0.34)";
+      for (let i = 0; i < islandPx.length; i += 2) {
+        if (islandPx[i] > 0) ctx.fillRect(islandPx[i] - r, islandPx[i + 1] - r, r * 2, r * 2);
+      }
+      ctx.strokeStyle = "rgba(243,237,228,0.32)";
+      for (const line of dashPx) {
+        ctx.beginPath();
+        ctx.moveTo(line[0], line[1]);
+        for (let i = 2; i < line.length; i += 2) ctx.lineTo(line[i], line[i + 1]);
+        ctx.stroke();
+      }
+      ctx.font = `${Math.max(9, inset.w * 0.12)}px sans-serif`;
+      ctx.fillStyle = "rgba(243,237,228,0.45)";
+      ctx.textAlign = "center";
+      ctx.fillText("南海诸岛", inset.x + inset.w / 2, inset.y + inset.h - 6);
+
+      // 弧形航线与彗星光点
+      ctx.lineCap = "round";
+      routeInfo.segments.forEach(([na, nb], idx) => {
+        const a = byName.get(na);
+        const b = byName.get(nb);
+        if (!a || !b) return;
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+        const cx = mx + (dy / len) * len * 0.2 * (dx > 0 ? -1 : 1);
+        const cy = my - Math.abs(dx / len) * len * 0.2 - len * 0.05;
+
+        const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+        grad.addColorStop(0, "rgba(121, 226, 210, 0.85)");
+        grad.addColorStop(1, "rgba(245, 180, 97, 0.92)");
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(cx, cy, b.x, b.y);
+        ctx.stroke();
+
+        const ct = ((t / 2600 + idx * 0.31) % 1);
+        const qx = (1 - ct) * (1 - ct) * a.x + 2 * (1 - ct) * ct * cx + ct * ct * b.x;
+        const qy = (1 - ct) * (1 - ct) * a.y + 2 * (1 - ct) * ct * cy + ct * ct * b.y;
+        const g = ctx.createRadialGradient(qx, qy, 0, qx, qy, 6);
+        g.addColorStop(0, "rgba(255, 245, 224, 1)");
+        g.addColorStop(1, "rgba(245, 180, 97, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(qx, qy, 6, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // 城市节点与文字
+      CITIES.forEach((c, idx) => {
+        const isLit = activeRoute === "all" || activeSet.has(c.id);
+        const isSel = selectedCity && selectedCity.id === c.id;
+        if (!isLit) {
+          ctx.fillStyle = "rgba(243, 237, 228, 0.25)";
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, 2, 0, Math.PI * 2);
+          ctx.fill();
+          return;
+        }
+        const pulse = (t / 1800 + idx * 0.14) % 1;
+        ctx.strokeStyle = isSel ? "rgba(121, 226, 210, 0.9)" : `rgba(245, 180, 97, ${(1 - pulse) * 0.65})`;
+        ctx.lineWidth = isSel ? 1.8 : 1;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, isSel ? 8 + pulse * 6 : 3 + pulse * 12, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = isSel ? "#79e2d2" : "#fff8ec";
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, isSel ? 4.2 : 2.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (W > 520 || isSel || activeRoute !== "all") {
+          ctx.font = `${isSel ? "600 13px" : "11.5px"} sans-serif`;
+          ctx.fillStyle = isSel ? "#79e2d2" : "rgba(243, 237, 228, 0.85)";
+          ctx.textAlign = "left";
+          ctx.fillText(c.id, c.x + 7, c.y + 4);
+        }
+      });
+
+      requestAnimationFrame(drawMap);
+    }
+
+    function updatePolaroid(city) {
+      selectedCity = city;
+      document.getElementById("pImg").src = city.img;
+      document.getElementById("pImg").alt = `${city.id} · ${city.spot}`;
+      document.getElementById("pCity").textContent = `${city.id} · ${city.spot}`;
+      document.getElementById("pCoord").textContent = `${city.lat.toFixed(2)}°N · ${city.lng.toFixed(2)}°E`;
+      document.getElementById("pDesc").textContent = city.quote;
+      document.getElementById("pDate").textContent = `${city.prov} · ${city.date}`;
+    }
+
+    function openLightbox(img, title, desc, coord) {
+      document.getElementById("lbImg").src = img;
+      document.getElementById("lbTitle").textContent = title;
+      document.getElementById("lbDesc").textContent = desc;
+      document.getElementById("lbCoord").textContent = coord || "";
+      document.getElementById("lightbox").classList.add("open");
+    }
+
+    function renderBook() {
+      const info = ROUTES[activeRoute];
+      document.getElementById("statProv").textContent = info.stats.prov;
+      document.getElementById("statCity").textContent = info.stats.city;
+      document.getElementById("statScene").textContent = info.stats.scene;
+      document.getElementById("statKm").textContent = info.stats.km;
+
+      document.getElementById("bookRouteTitle").textContent = info.title;
+      document.getElementById("bookRouteChain").innerHTML = info.chain.join(" <span>⟶</span> ");
+      document.getElementById("bookRoutePreface").textContent = info.preface;
+
+      const list = activeRoute === "all" ? CHAPTERS : CHAPTERS.filter(ch => ch.route === activeRoute);
+      const container = document.getElementById("chaptersContainer");
+      container.innerHTML = list.map(ch => `
+        <article class="chapter" id="${ch.id}">
+          <div class="chapter-head">
+            <div class="chapter-left">
+              <span class="chapter-date">${ch.date}</span>
+              <h3 class="chapter-title">${ch.title}</h3>
+            </div>
+            <span class="chapter-coord">${ch.coord}</span>
+          </div>
+          <div class="spread-grid">
+            ${ch.shots.map(s => `
+              <figure class="shot-card ${s.wide ? "wide" : ""}" data-img="${s.img}" data-title="${s.place}" data-desc="${s.caption}" data-coord="${ch.coord}">
+                <img src="${s.img}" alt="${s.place}" loading="lazy" />
+                <figcaption class="shot-overlay">
+                  <p>“${s.caption}”</p>
+                  <span class="shot-place">${s.place}</span>
+                </figcaption>
+              </figure>
+            `).join("")}
+          </div>
+          <p class="chapter-note">${ch.note}</p>
+        </article>
+      `).join("");
+
+      container.querySelectorAll(".shot-card").forEach(card => {
+        card.addEventListener("click", () => {
+          openLightbox(card.dataset.img, card.dataset.title, card.dataset.desc, card.dataset.coord);
+        });
+      });
+    }
+
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      let hit = null, minD = 30;
+      for (const c of CITIES) {
+        const d = Math.hypot(c.x - x, c.y - y);
+        if (d < minD) { minD = d; hit = c; }
+      }
+      if (hit) updatePolaroid(hit);
+    });
+
+    document.querySelectorAll(".route-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeRoute = btn.dataset.route;
+        document.querySelectorAll(".route-btn").forEach(b => b.classList.toggle("active", b === btn));
+        if (activeRoute !== "all") {
+          const firstCity = CITIES.find(c => c.route === activeRoute);
+          if (firstCity) updatePolaroid(firstCity);
+        }
+        renderBook();
+      });
+    });
+
+    document.getElementById("polaroidBtn").addEventListener("click", () => {
+      openLightbox(selectedCity.img, `${selectedCity.id} · ${selectedCity.spot}`, selectedCity.quote, `${selectedCity.lat.toFixed(2)}°N · ${selectedCity.lng.toFixed(2)}°E`);
+    });
+
+    document.getElementById("jumpChapterBtn").addEventListener("click", () => {
+      const target = document.getElementById(selectedCity.chapterId);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else {
+        activeRoute = selectedCity.route;
+        document.querySelectorAll(".route-btn").forEach(b => b.classList.toggle("active", b.dataset.route === activeRoute));
+        renderBook();
+        setTimeout(() => {
+          const el = document.getElementById(selectedCity.chapterId);
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 60);
+      }
+    });
+
+    document.getElementById("lbClose").addEventListener("click", () => document.getElementById("lightbox").classList.remove("open"));
+    document.getElementById("lightbox").addEventListener("click", (e) => {
+      if (e.target.id === "lightbox") e.target.classList.remove("open");
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") document.getElementById("lightbox").classList.remove("open");
+    });
+
+    window.addEventListener("resize", layoutMap);
+    layoutMap();
+    updatePolaroid(selectedCity);
+    renderBook();
+    requestAnimationFrame(drawMap);
+  </script>
+</body>
+</html>

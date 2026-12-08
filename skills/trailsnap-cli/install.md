@@ -39,7 +39,7 @@ npx skills add lc044/trailsnap  -y -g
 
 ## 第 2 步 配置 API URL 和 Agent Token
 
-Agent 需要询问用户 TrailSnap 的访问地址和 `ts_` 开头的只读 Agent Token（如何获取请参考[TrailSnap API 文档](https://trailsnap.cn/docs/guide/settings/tokensetting.html)），收到用户输入后执行。不要把 Token 输出到日志或提交到仓库：
+Agent 需要询问用户 TrailSnap 的访问地址和 `ts_` 开头的 Agent Token（默认只读，用户可在「设置 → 外部工具授权」中按需勾选读写权限，获取方式参考 [TrailSnap API 文档](https://trailsnap.cn/docs/guide/settings/tokensetting.html)），收到用户输入后执行。不要把 Token 输出到日志或提交到仓库：
 
 ```shell
 trailsnap config set --url <url> --token <ts_token>

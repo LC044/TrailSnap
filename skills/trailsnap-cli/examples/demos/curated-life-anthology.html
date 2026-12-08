@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>人间风物志 · 相册分类珍藏画册</title>
+  <style>
+    :root {
+      --rice: #faf8f3;
+      --card: #ffffff;
+      --warm: #f2eee6;
+      --ink: #362d26;
+      --soft: #6c6056;
+      --muted: #988b7f;
+      --line: rgba(54, 45, 38, 0.13);
+      --gold: #a87b48;
+      --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Georgia", serif;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--rice);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.8;
+    }
+
+    .gallery-shell {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 2.2rem 1.25rem 4.5rem;
+    }
+
+    /* 展览卷首 */
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 1.2rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 1.6rem;
+    }
+
+    .kicker {
+      font-size: 0.78rem;
+      letter-spacing: 0.28em;
+      color: var(--gold);
+      margin-bottom: 0.35rem;
+      font-weight: 600;
+    }
+
+    h1 {
+      font-family: var(--serif);
+      font-size: clamp(1.8rem, 3.6vw, 2.55rem);
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      line-height: 1.25;
+    }
+
+    .lead {
+      margin-top: 0.4rem;
+      color: var(--soft);
+      font-size: 0.92rem;
+      max-width: 650px;
+    }
+
+    .view-switch {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .btn {
+      cursor: pointer;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--soft);
+      border-radius: 999px;
+      padding: 0.45rem 1rem;
+      font-size: 0.84rem;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover { border-color: var(--gold); color: var(--ink); }
+    .btn.active { background: var(--ink); color: var(--rice); border-color: var(--ink); }
+
+    /* 四卷大类 + 细分标签筛选 */
+    .filters {
+      display: grid;
+      gap: 0.9rem;
+      margin-bottom: 2.2rem;
+    }
+
+    .volume-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+    }
+
+    .vol-tab {
+      cursor: pointer;
+      border: 1px solid var(--line);
+      background: var(--warm);
+      color: var(--soft);
+      border-radius: 10px;
+      padding: 0.5rem 1.05rem;
+      font-family: var(--serif);
+      font-size: 0.92rem;
+      transition: all 0.2s ease;
+    }
+
+    .vol-tab:hover { border-color: var(--gold); color: var(--ink); }
+    .vol-tab.active {
+      background: var(--ink);
+      color: #faf6ef;
+      border-color: var(--ink);
+    }
+
+    .tag-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.42rem;
+      align-items: center;
+    }
+
+    .tag-label {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-right: 0.3rem;
+    }
+
+    .tag-btn {
+      cursor: pointer;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--soft);
+      border-radius: 999px;
+      padding: 0.24rem 0.78rem;
+      font-size: 0.78rem;
+      transition: all 0.18s ease;
+    }
+
+    .tag-btn:hover { border-color: var(--gold); color: var(--gold); }
+    .tag-btn.active {
+      background: rgba(168, 123, 72, 0.14);
+      border-color: var(--gold);
+      color: #7c5429;
+      font-weight: 600;
+    }
+
+    /* 画册分卷视图 */
+    .volumes-wrap {
+      display: grid;
+      gap: 3rem;
+    }
+
+    .volume-block {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: clamp(1.35rem, 2.8vw, 2.25rem);
+      box-shadow: 0 8px 28px rgba(54, 45, 38, 0.05);
+    }
+
+    .volume-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.8rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px dashed var(--line);
+      margin-bottom: 1.5rem;
+    }
+
+    .volume-head h2 {
+      font-family: var(--serif);
+      font-size: 1.45rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+    }
+
+    .volume-head p {
+      color: var(--soft);
+      font-size: 0.88rem;
+    }
+
+    .art-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 1.35rem;
+    }
+
+    /* 美术馆级画框卡片 */
+    .art-card {
+      cursor: zoom-in;
+      display: flex;
+      flex-direction: column;
+      background: var(--rice);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .art-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 14px 32px rgba(54, 45, 38, 0.11);
+    }
+
+    .mat-frame {
+      padding: 14px 14px 8px;
+      background: #fffdf9;
+    }
+
+    .mat-frame img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      display: block;
+      border-radius: 2px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+    }
+
+    .art-caption {
+      padding: 0.7rem 1rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      flex: 1;
+    }
+
+    .art-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.5rem;
+    }
+
+    .art-title-row h3 {
+      font-family: var(--serif);
+      font-size: 1rem;
+      color: var(--ink);
+    }
+
+    .art-place {
+      font-size: 0.74rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .art-inscription {
+      font-size: 0.84rem;
+      color: var(--soft);
+      line-height: 1.65;
+    }
+
+    .art-tags {
+      margin-top: auto;
+      padding-top: 0.45rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+    }
+
+    .mini-tag {
+      font-size: 0.71rem;
+      padding: 0.1rem 0.5rem;
+      border-radius: 999px;
+      background: var(--warm);
+      color: var(--soft);
+    }
+
+    /* 拾光画廊墙视图 */
+    .wall-grid {
+      column-count: 3;
+      column-gap: 1.2rem;
+    }
+
+    .wall-item {
+      break-inside: avoid;
+      margin-bottom: 1.2rem;
+    }
+
+    .wall-item .mat-frame img {
+      aspect-ratio: auto;
+      max-height: 360px;
+    }
+
+    .footer-sign {
+      margin-top: 3rem;
+      text-align: center;
+      font-family: var(--serif);
+      font-size: 0.86rem;
+      color: var(--muted);
+      letter-spacing: 0.14em;
+    }
+
+    /* 展馆灯箱 */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(24, 20, 17, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      z-index: 60;
+    }
+
+    .lightbox.open { display: flex; }
+
+    .lb-panel {
+      max-width: 980px;
+      width: 100%;
+      max-height: 92vh;
+      overflow-y: auto;
+      background: #fffdf9;
+      border-radius: 14px;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      position: relative;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.48);
+    }
+
+    .lb-media {
+      background: #181411;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+
+    .lb-media img {
+      width: 100%;
+      max-height: 82vh;
+      object-fit: contain;
+      display: block;
+    }
+
+    .lb-detail {
+      padding: 2rem 1.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+
+    .lb-detail h2 {
+      font-family: var(--serif);
+      font-size: 1.4rem;
+      line-height: 1.35;
+    }
+
+    .lb-quote {
+      font-family: var(--serif);
+      font-size: 0.98rem;
+      color: #7c5429;
+      padding: 0.75rem 0.95rem;
+      background: rgba(168, 123, 72, 0.09);
+      border-left: 3px solid var(--gold);
+    }
+
+    .lb-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.92);
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 900px) {
+      .wall-grid { column-count: 2; }
+      .lb-panel { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 580px) {
+      .wall-grid { column-count: 1; }
+    }
+
+    @media print {
+      .view-switch, .filters, .lightbox { display: none !important; }
+      .volume-block, .art-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="gallery-shell">
+    <header class="header">
+      <div>
+        <div class="kicker">风物分类 · 个人摄影选集</div>
+        <h1>人间风物志 · 分类珍藏画册</h1>
+        <p class="lead">相册里不仅有时间与地图，更藏着自然与人间万象的分类秩序——从群山雪线到江湖海岸，从古镇屋檐到烟火夜市，挑出心头所好编成四卷画册。</p>
+      </div>
+      <div class="view-switch">
+        <button class="btn active" id="viewVolBtn" type="button">画册分卷阅读</button>
+        <button class="btn" id="viewWallBtn" type="button">拾光画廊墙</button>
+        <button class="btn" id="printBtn" type="button">打印画册</button>
+      </div>
+    </header>
+
+    <section class="filters">
+      <div class="volume-tabs" id="volumeTabs">
+        <button class="vol-tab active" data-vol="all" type="button">全部四卷（23 帧）</button>
+        <button class="vol-tab" data-vol="mountains" type="button">卷一 · 群山与雪线</button>
+        <button class="vol-tab" data-vol="waters" type="button">卷二 · 江湖与海岸</button>
+        <button class="vol-tab" data-vol="towns" type="button">卷三 · 古镇与屋檐</button>
+        <button class="vol-tab" data-vol="nightfire" type="button">卷四 · 烟火与夜色</button>
+      </div>
+
+      <div class="tag-chips" id="tagChips">
+        <span class="tag-label">按场景标签筛选：</span>
+      </div>
+    </section>
+
+    <section id="volumesView" class="volumes-wrap"></section>
+    <section id="wallView" class="wall-grid hidden"></section>
+
+    <footer class="footer-sign">谨以行影集 TrailSnap 珍藏岁时与山海</footer>
+  </div>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="画册作品详情">
+    <div class="lb-panel">
+      <button class="lb-close" id="lbClose" type="button" aria-label="关闭">×</button>
+      <div class="lb-media">
+        <img id="lbImg" src="" alt="" />
+      </div>
+      <div class="lb-detail">
+        <div class="kicker" id="lbVol"></div>
+        <h2 id="lbTitle"></h2>
+        <div style="font-size:0.84rem;color:var(--muted);" id="lbMeta"></div>
+        <div class="lb-quote" id="lbNote"></div>
+        <div class="art-tags" id="lbTags"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const VOLUMES = [
+      { id: "mountains", title: "卷一 · 群山与雪线", sub: "冰川、丹霞与高海拔河谷的沉静骨骼" },
+      { id: "waters", title: "卷二 · 江湖与海岸", sub: "江水烟波、跨海大桥与温柔海浪" },
+      { id: "towns", title: "卷三 · 古镇与屋檐", sub: "白墙黛瓦、花窗石桥与古巷微风" },
+      { id: "nightfire", title: "卷四 · 烟火与夜色", sub: "人间灯火、手作陶杯与节日欢腾" }
+    ];
+
+    const WORKS = [
+      { id: 1, vol: "mountains", title: "纯白雪岭", place: "川西达古 · 冬", date: "2024.12", img: "assets/winter-snow-ridge.webp", note: "极寒晴空下连绵起伏的雪脊，洁白得连空气都像洗过一遍。", tags: ["雪山冰川", "冬季"] },
+      { id: 2, vol: "mountains", title: "赤金飞来峰", place: "梅里雪山 · 冬至", date: "2024.12", img: "assets/golden-alpenglow-peak.webp", note: "晨曦只照亮主峰几分钟，却是整个冬天最烫眼的亮光。", tags: ["雪山冰川", "日出日落"] },
+      { id: 3, vol: "mountains", title: "高原牧场谷", place: "藏地深谷 · 秋", date: "2024.09", img: "assets/western-sichuan-valley.webp", note: "灰岩与枯金草甸托着很低的白云，风里有松针的味道。", tags: ["雪山冰川", "旷野"] },
+      { id: 4, vol: "mountains", title: "七彩丹霞长影", place: "甘肃张掖 · 暮色", date: "2024.09", img: "assets/zhangye-danxia.webp", note: "夕阳把一行人的影子斜斜拓印在亿万年的赤色岩波上。", tags: ["日出日落", "旷野"] },
+
+      { id: 5, vol: "waters", title: "东海桥日出", place: "浙江舟山 · 清晨", date: "2025.10", img: "assets/zhoushan-sunrise.webp", note: "长桥沉默跨海，刚刚升起的太阳把海浪烧成了金水。", tags: ["海岛跨海桥", "日出日落"] },
+      { id: 6, vol: "waters", title: "桥塔与圆月", place: "浙江舟山 · 黄昏", date: "2025.10", img: "assets/zhoushan-bridge-moon.webp", note: "橙红索塔亮起的那一刻，一轮满月悄悄停在了桥顶。", tags: ["海岛跨海桥", "夜景"] },
+      { id: 7, vol: "waters", title: "堤畔并肩望海", place: "东海堤坝 · 暮", date: "2025.10", img: "assets/seaside-companions.webp", note: "相机架在一旁，两个人安静坐在堤上把整片大海看进心里。", tags: ["海岛跨海桥", "同行人"] },
+      { id: 8, vol: "waters", title: "漓江竹筏", place: "广西桂林 · 傍晚", date: "2024.06", img: "assets/guilin-lijiang.webp", note: "百里峰林倒映江水，竹筏轻轻划开一片银亮的微光。", tags: ["湖泊倒影", "江南水乡"] },
+      { id: 9, vol: "waters", title: "高原蓝湾", place: "云南泸沽 · 盛夏", date: "2024.08", img: "assets/plateau-azure-lake.webp", note: "整片蔚蓝接住了夏天的云，站在松坡下什么烦躁都消散了。", tags: ["湖泊倒影", "旷野"] },
+      { id: 10, vol: "waters", title: "雪峰木屋倒影", place: "青海湖谷 · 清晨", date: "2024.09", img: "assets/alpine-lake-cabin.webp", note: "薄雾缠在山腰，木屋安静地枕着墨绿湖水醒来。", tags: ["湖泊倒影", "雪山冰川"] },
+      { id: 11, vol: "waters", title: "天涯柔波", place: "海南三亚 · 暖冬", date: "2025.01", img: "assets/tropical-warm-beach.webp", note: "清晨白色的浅浪滚过软沙，像替寒冷的冬天盖上温热绒毯。", tags: ["日出日落", "海岛跨海桥"] },
+
+      { id: 12, vol: "towns", title: "古徽州全景", place: "安徽歙县 · 秋", date: "2025.10", img: "assets/huizhou-aerial.webp", note: "群山把千万座马头墙捧在掌心，像一块安静的端砚。", tags: ["江南水乡", "古镇建筑"] },
+      { id: 13, vol: "towns", title: "平江路长廊", place: "江苏苏州 · 春", date: "2025.05", img: "assets/suzhou-pingjianglu.webp", note: "岸边新绿遮不住白墙花窗，水中倒影比实体还要稳重。", tags: ["江南水乡", "湖泊倒影"] },
+      { id: 14, vol: "towns", title: "园林春雾桥", place: "江苏苏州 · 谷雨", date: "2025.04", img: "assets/suzhou-garden-mist.webp", note: "水雾在池心升起来，亭台石桥忽然成了古画里的笔墨。", tags: ["江南水乡", "古镇建筑"] },
+      { id: 15, vol: "towns", title: "檐下橘色宫灯", place: "古巷茶楼 · 秋", date: "2024.09", img: "assets/suzhou-lantern.webp", note: "黑瓦椽木下挂着一盏橘光宫灯，照亮了老木门框里的旧光阴。", tags: ["非遗灯火", "古镇建筑"] },
+      { id: 16, vol: "towns", title: "春雾一叶舟", place: "浙江桐庐 · 清明", date: "2025.04", img: "assets/spring-mist-boat.webp", note: "清晨四点半水汽升腾，只有一叶乌篷船悄悄穿过了江心的留白。", tags: ["江南水乡", "湖泊倒影"] },
+
+      { id: 17, vol: "nightfire", title: "呈坎鱼灯烟火", place: "黄山呈坎 · 国庆夜", date: "2025.10", img: "assets/chengkan-firework.webp", note: "满天银白烟火炸开在红鱼灯头顶，人们不约而同举起了手机。", tags: ["非遗灯火", "城市霓虹"] },
+      { id: 18, vol: "nightfire", title: "街巷举大鱼", place: "黄山呈坎 · 古巷", date: "2025.10", img: "assets/chengkan-fish-lamp.webp", note: "同行好友笑眯眯撑起竹竿，把七米长的非遗鱼灯舞进古村石板巷。", tags: ["非遗灯火", "同行人"] },
+      { id: 19, vol: "nightfire", title: "荷塘千灯映水", place: "黄山呈坎 · 夜晚", date: "2025.10", img: "assets/chengkan-lotus-lanterns.webp", note: "成排红灯笼沿着荷塘连成光带，连黑漆漆的池水都红润起来。", tags: ["非遗灯火", "古镇建筑"] },
+      { id: 20, vol: "nightfire", title: "万盏孔明灯", place: "跨年夜宴 · 岁暮", date: "2025.12", img: "assets/sky-lanterns-fireworks.webp", note: "暖橙色天灯与金色烟花瀑布交织升空，人间愿望都在这一刻发光。", tags: ["非遗灯火", "同行人"] },
+      { id: 21, vol: "nightfire", title: "陶溪川砖街夜色", place: "江西景德镇 · 夜市", date: "2025.10", img: "assets/jingdezhen-night-street.webp", note: "脚下的老红砖还在发亮，逛市集的背影被霓虹拉得暖洋洋的。", tags: ["城市霓虹", "同行人"] },
+      { id: 22, vol: "nightfire", title: "红唇笑脸陶杯", place: "江西景德镇 · 手作", date: "2025.10", img: "assets/jingdezhen-ceramics.webp", note: "在街角摊位一眼相中的夸张小杯子，回来以后每次泡茶看到都想笑。", tags: ["城市霓虹", "非遗灯火"] },
+      { id: 23, vol: "nightfire", title: "黄浦江夜景天际线", place: "上海陆家嘴 · 返程夜", date: "2025.10", img: "assets/shanghai-night.webp", note: "穿过千里山水回到现代都市，灯火辉煌的江岸宣告旅程圆满落幕。", tags: ["城市霓虹", "夜景"] }
+    ];
+
+    const ALL_TAGS = ["全部标签", "日出日落", "雪山冰川", "江南水乡", "非遗灯火", "海岛跨海桥", "湖泊倒影", "城市霓虹", "同行人"];
+
+    let state = {
+      vol: "all",
+      tag: "全部标签",
+      view: "volumes"
+    };
+
+    function getFiltered() {
+      return WORKS.filter(w => {
+        const vOk = state.vol === "all" || w.vol === state.vol;
+        const tOk = state.tag === "全部标签" || w.tags.includes(state.tag);
+        return vOk && tOk;
+      });
+    }
+
+    function openLightbox(work) {
+      const volObj = VOLUMES.find(v => v.id === work.vol);
+      document.getElementById("lbImg").src = work.img;
+      document.getElementById("lbVol").textContent = volObj ? volObj.title : "";
+      document.getElementById("lbTitle").textContent = work.title;
+      document.getElementById("lbMeta").textContent = `📍 ${work.place} · ${work.date}`;
+      document.getElementById("lbNote").textContent = `“${work.note}”`;
+      document.getElementById("lbTags").innerHTML = work.tags.map(t => `<span class="mini-tag">#${t}</span>`).join("");
+      document.getElementById("lightbox").classList.add("open");
+    }
+
+    function renderTags() {
+      const box = document.getElementById("tagChips");
+      box.innerHTML = `<span class="tag-label">按场景标签筛选：</span>` + ALL_TAGS.map(t => `
+        <button class="tag-btn ${state.tag === t ? "active" : ""}" data-tag="${t}" type="button">${t === "全部标签" ? t : "#" + t}</button>
+      `).join("");
+
+      box.querySelectorAll(".tag-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.tag = btn.dataset.tag;
+          render();
+        });
+      });
+    }
+
+    function renderCardHtml(w, isWall) {
+      return `
+        <article class="art-card ${isWall ? "wall-item" : ""}" data-id="${w.id}">
+          <div class="mat-frame">
+            <img src="${w.img}" alt="${w.title}" loading="lazy" />
+          </div>
+          <div class="art-caption">
+            <div class="art-title-row">
+              <h3>${w.title}</h3>
+              <span class="art-place">${w.place}</span>
+            </div>
+            <p class="art-inscription">${w.note}</p>
+            <div class="art-tags">
+              ${w.tags.map(t => `<span class="mini-tag">#${t}</span>`).join("")}
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    function render() {
+      renderTags();
+      document.querySelectorAll(".vol-tab").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.vol === state.vol);
+      });
+
+      const list = getFiltered();
+      const volWrap = document.getElementById("volumesView");
+      const wallWrap = document.getElementById("wallView");
+
+      const isVol = state.view === "volumes";
+      volWrap.classList.toggle("hidden", !isVol);
+      wallWrap.classList.toggle("hidden", isVol);
+      document.getElementById("viewVolBtn").classList.toggle("active", isVol);
+      document.getElementById("viewWallBtn").classList.toggle("active", !isVol);
+
+      if (!list.length) {
+        const empty = `<div style="padding:3rem;text-align:center;color:var(--muted);">当前分卷与标签组合下暂无作品，试试点击「全部标签」或「全部四卷」。</div>`;
+        volWrap.innerHTML = empty;
+        wallWrap.innerHTML = empty;
+        return;
+      }
+
+      const activeVolumes = state.vol === "all" ? VOLUMES : VOLUMES.filter(v => v.id === state.vol);
+      volWrap.innerHTML = activeVolumes.map(v => {
+        const items = list.filter(w => w.vol === v.id);
+        if (!items.length) return "";
+        return `
+          <section class="volume-block">
+            <div class="volume-head">
+              <h2>${v.title}</h2>
+              <p>${v.sub} · 共 ${items.length} 帧</p>
+            </div>
+            <div class="art-grid">
+              ${items.map(w => renderCardHtml(w, false)).join("")}
+            </div>
+          </section>
+        `;
+      }).join("");
+
+      wallWrap.innerHTML = list.map(w => renderCardHtml(w, true)).join("");
+
+      document.querySelectorAll(".art-card").forEach(card => {
+        card.addEventListener("click", () => {
+          const found = WORKS.find(x => x.id === Number(card.dataset.id));
+          if (found) openLightbox(found);
+        });
+      });
+    }
+
+    document.querySelectorAll(".vol-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.vol = btn.dataset.vol;
+        render();
+      });
+    });
+
+    document.getElementById("viewVolBtn").addEventListener("click", () => { state.view = "volumes"; render(); });
+    document.getElementById("viewWallBtn").addEventListener("click", () => { state.view = "wall"; render(); });
+    document.getElementById("printBtn").addEventListener("click", () => window.print());
+    document.getElementById("lbClose").addEventListener("click", () => document.getElementById("lightbox").classList.remove("open"));
+    document.getElementById("lightbox").addEventListener("click", (e) => {
+      if (e.target.id === "lightbox") e.target.classList.remove("open");
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") document.getElementById("lightbox").classList.remove("open");
+    });
+
+    render();
+  </script>
+</body>
+</html>
