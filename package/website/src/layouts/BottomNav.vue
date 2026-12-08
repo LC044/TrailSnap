@@ -1,4 +1,12 @@
 <template>
+  <!-- 底部渐进羽化遮罩：让滚动中的照片柔和隐入悬浮底栏后方，而非生硬碰撞 -->
+  <div
+    v-show="!uiStore.selectionActive"
+    class="journal-dock-veil md:hidden"
+    :class="{ 'is-receding': dockReceding }"
+    aria-hidden="true"
+  />
+
   <Transition name="bottom-nav-slide">
     <nav
       @focusin="revealDock"
@@ -8,13 +16,17 @@
       :class="{ 'is-receding': dockReceding }"
       aria-label="主导航"
     >
-      <div class="relative z-10 grid h-14 grid-cols-5 px-1">
+      <div class="relative z-10 grid h-[60px] grid-cols-5 px-1.5">
         <span
           class="journal-dock-indicator"
           :style="{ transform: `translate3d(${displayedTabIndex * 100}%, 0, 0)` }"
           aria-hidden="true"
         ></span>
-        <span class="journal-dock-glow" :style="{ transform: `translate3d(${displayedTabIndex * 100}%, 0, 0)` }" aria-hidden="true"></span>
+        <span
+          class="journal-dock-glow"
+          :style="{ transform: `translate3d(${displayedTabIndex * 100}%, 0, 0)` }"
+          aria-hidden="true"
+        ></span>
 
         <!-- 首页 -->
         <RouterLink
@@ -25,7 +37,7 @@
           @click="previewTab(0)"
         >
           <Home class="w-5 h-5 shrink-0" />
-          <span class="text-[10px] leading-none whitespace-nowrap">首页</span>
+          <span class="text-[10.5px] leading-none whitespace-nowrap">首页</span>
         </RouterLink>
 
         <!-- 照片 -->
@@ -37,10 +49,10 @@
           @click="previewTab(1)"
         >
           <ImageIcon class="w-5 h-5 shrink-0" />
-          <span class="text-[10px] leading-none whitespace-nowrap">照片</span>
+          <span class="text-[10.5px] leading-none whitespace-nowrap">照片</span>
         </RouterLink>
 
-        <!-- 搜索（居中强调，跳全屏搜索页） -->
+        <!-- 搜索 -->
         <RouterLink
           to="/mobile-search"
           :class="tabClass(displayedTabIndex === 2)"
@@ -49,7 +61,7 @@
           @click="previewTab(2)"
         >
           <Search class="w-5 h-5 shrink-0" />
-          <span class="text-[10px] leading-none whitespace-nowrap">搜索</span>
+          <span class="text-[10.5px] leading-none whitespace-nowrap">搜索</span>
         </RouterLink>
 
         <!-- 相册 -->
@@ -61,10 +73,10 @@
           @click="previewTab(3)"
         >
           <Images class="w-5 h-5 shrink-0" />
-          <span class="text-[10px] leading-none whitespace-nowrap">相册</span>
+          <span class="text-[10.5px] leading-none whitespace-nowrap">相册</span>
         </RouterLink>
 
-        <!-- 更多（打开底部 sheet） -->
+        <!-- 更多（打开底部控制中心） -->
         <button
           type="button"
           @click="openMoreSheet"
@@ -73,14 +85,14 @@
           aria-haspopup="dialog"
           :aria-expanded="moreSheetVisible"
         >
-          <Menu class="w-5 h-5 shrink-0" />
-          <span class="text-[10px] leading-none whitespace-nowrap">更多</span>
+          <LayoutGrid class="w-5 h-5 shrink-0" />
+          <span class="text-[10.5px] leading-none whitespace-nowrap">更多</span>
         </button>
       </div>
     </nav>
   </Transition>
 
-  <!-- 更多：底部 sheet（el-drawer btt，teleport 到 body，自带 overlay/ESC/滚动锁） -->
+  <!-- 更多：旗舰级 Bento 移动控制中心 -->
   <el-drawer
     v-model="moreSheetVisible"
     direction="btt"
@@ -90,94 +102,185 @@
     :close-on-press-escape="true"
     class="more-sheet"
   >
-    <div class="px-4 pt-3 pb-[calc(var(--ts-safe-area-bottom)_+_12px)]">
-      <div class="relative mb-4 flex items-center justify-between pt-3">
-        <div class="absolute left-1/2 top-0 h-1 w-10 -translate-x-1/2 rounded-full bg-slate-300 dark:bg-slate-600" />
+    <div class="more-bento-root px-4 pt-3 pb-[calc(var(--ts-safe-area-bottom)_+_18px)]">
+      <!-- 顶部抓手与标题 -->
+      <div class="relative mb-3.5 flex items-center justify-between pt-3">
+        <div class="absolute left-1/2 top-0.5 h-1 w-10 -translate-x-1/2 rounded-full bg-gray-300/80 dark:bg-gray-600/80" />
         <div>
-          <h1 class="text-lg font-bold text-[var(--ts-color-text)]">更多</h1>
-          <p class="ts-muted text-xs">探索、整理与应用设置</p>
+          <h1 class="lm-display text-[22px] text-[var(--ts-color-text)]">更多</h1>
+          <p class="ts-muted mt-0.5 text-xs">探索、外观调光与应用设置</p>
         </div>
         <button
           type="button"
-          class="ts-icon-button ts-button-ghost"
+          class="ts-icon-button ts-button-secondary !h-9 !w-9 !rounded-full"
           aria-label="关闭更多导航"
           @click="closeMoreSheet"
         >
-          <X class="h-5 w-5" />
+          <X class="h-4 w-4" />
         </button>
       </div>
 
-      <!-- 通知（复用 NotificationBell 的 row 变体，自带未读徽标 + 开抽屉） -->
-      <NotificationBell variant="row" />
-
-      <!-- 账号快捷入口：移动端无需先进设置页再查找退出。 -->
-      <div class="mt-3 flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-slate-800">
+      <!-- 身份胶囊 + 通知中心 -->
+      <div class="more-bento-profile mb-2.5 flex items-center gap-3 rounded-2xl p-3">
         <RouterLink
           to="/settings#profile"
-          class="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none"
+          class="flex min-w-0 flex-1 items-center gap-3 rounded-xl focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
           @click.prevent="navigateFromMore('/settings#profile')"
         >
           <img
             v-if="userStore.userInfo?.avatar"
             :src="toServerUrl(userStore.userInfo.avatar)"
             alt=""
-            class="h-9 w-9 shrink-0 rounded-full object-cover"
+            class="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-white/60 dark:ring-white/10"
           />
-          <span v-else class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-100 text-sm font-semibold text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">
+          <span v-else class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-100 text-sm font-bold text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">
             {{ accountInitial }}
           </span>
           <span class="min-w-0">
-            <span class="block truncate text-sm font-medium text-slate-800 dark:text-slate-100">{{ accountName }}</span>
-            <span class="ts-muted block truncate text-xs">{{ userStore.userInfo?.username || '个人资料' }}</span>
+            <span class="block truncate text-sm font-semibold text-[var(--ts-color-text)]">{{ accountName }}</span>
+            <span class="ts-muted block truncate text-xs">{{ userStore.userInfo?.username || '管理个人资料' }}</span>
           </span>
         </RouterLink>
+        <NotificationBell />
         <button
           v-if="!isTauriApp()"
           type="button"
-          class="rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+          class="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ts-color-text-secondary)] transition-colors hover:bg-[var(--ts-color-surface)] hover:text-[var(--ts-color-text)]"
           aria-label="退出登录"
           @click="handleLogout"
         >
-          <LogOut class="h-5 w-5" />
+          <LogOut class="h-4 w-4" />
         </button>
       </div>
 
-      <!-- 按使用场景分组，避免把所有二级功能铺成一张无层次的九宫格。 -->
-      <div class="mt-3 space-y-4">
+      <!-- AI 助手横幅卡 -->
+      <button
+        type="button"
+        class="more-bento-ai mb-3 flex w-full items-center gap-3 rounded-2xl p-3.5 text-left"
+        @click="openAgentFromMore"
+      >
+        <span class="more-bento-ai-orb">
+          <Bot class="h-5 w-5" />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="flex items-center gap-1.5 text-sm font-bold text-[var(--ts-color-text)]">
+            AI 助手
+            <Sparkles class="h-3.5 w-3.5 text-[var(--ts-journal-focus)]" />
+          </span>
+          <span class="ts-muted block truncate text-xs">对话式寻找记忆、整理旅行或体检图库</span>
+        </span>
+        <ArrowUpRight class="h-4 w-4 shrink-0 text-[var(--ts-color-text-tertiary)]" />
+      </button>
+
+      <!-- 实时显影氛围与主题色切换（无需深挖三级设置） -->
+      <section class="more-bento-atmo mb-3.5 rounded-2xl p-3" aria-label="显影氛围与色彩">
+        <div class="mb-2.5 grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--ts-color-page)] p-1">
+          <button
+            type="button"
+            class="more-atmo-pill"
+            :class="{ 'is-active': !isDarkMode && currentSkin === 'classic' }"
+            @click="setAtmosphere('light', 'classic')"
+          >
+            <Sun class="h-3.5 w-3.5" /><span>晨曦纸本</span>
+          </button>
+          <button
+            type="button"
+            class="more-atmo-pill"
+            :class="{ 'is-active': !isDarkMode && currentSkin === 'warm' }"
+            @click="setAtmosphere('light', 'warm')"
+          >
+            <BookOpen class="h-3.5 w-3.5" /><span>暖调银盐</span>
+          </button>
+          <button
+            type="button"
+            class="more-atmo-pill"
+            :class="{ 'is-active': isDarkMode }"
+            @click="setAtmosphere('dark', currentSkin)"
+          >
+            <Moon class="h-3.5 w-3.5" /><span>曜石暗房</span>
+          </button>
+        </div>
+        <div class="flex items-center justify-between px-1">
+          <span class="text-[11px] font-medium text-[var(--ts-color-text-secondary)]">显影主色 · {{ currentTheme.label }}</span>
+          <div class="flex items-center gap-2.5">
+            <button
+              v-for="color in themeColors"
+              :key="color.name"
+              type="button"
+              class="more-swatch"
+              :class="{ 'is-active': currentTheme.name === color.name }"
+              :style="{ '--swatch': color.primary }"
+              :aria-label="`主题色：${color.label}`"
+              @click="setTheme(color)"
+            />
+          </div>
+        </div>
+      </section>
+
+      <!-- 双列精选高光 Bento 卡（3D足迹地球 + 断舍离卡片闪筛） -->
+      <div class="mb-3.5 grid grid-cols-2 gap-2.5">
+        <RouterLink
+          to="/footprint"
+          @click.prevent="navigateFromMore('/footprint')"
+          class="more-hero-card more-hero-card--globe"
+        >
+          <Compass class="h-5 w-5 text-[var(--ts-journal-focus)]" />
+          <div>
+            <strong class="block text-sm font-bold text-[var(--ts-color-text)]">3D 足迹地球</strong>
+            <span class="text-[11px] text-[var(--ts-color-text-secondary)]">点亮走过的山海</span>
+          </div>
+        </RouterLink>
+        <RouterLink
+          to="/swipe-filter"
+          @click.prevent="navigateFromMore('/swipe-filter')"
+          class="more-hero-card more-hero-card--swipe"
+        >
+          <Layers class="h-5 w-5 text-[var(--ts-journal-focus)]" />
+          <div>
+            <strong class="block text-sm font-bold text-[var(--ts-color-text)]">断舍离闪筛</strong>
+            <span class="text-[11px] text-[var(--ts-color-text-secondary)]">轻滑整理冗余帧</span>
+          </div>
+        </RouterLink>
+      </div>
+
+      <!-- 按使用场景分组的功能矩阵（每组 5 项单行紧凑排布，一屏尽览无需滚屏） -->
+      <div class="space-y-3">
         <section v-for="section in mobileMoreSections" :key="section.label">
-          <h2 class="ts-muted mb-1.5 px-1 text-xs font-semibold">{{ section.label }}</h2>
-          <div class="grid grid-cols-3 gap-2">
+          <h2 class="ts-muted mb-1.5 px-1 text-[11px] font-semibold tracking-wider uppercase">{{ section.label }}</h2>
+          <div class="grid grid-cols-5 gap-1.5">
             <RouterLink
               v-for="item in section.items"
               :key="item.href"
               :to="item.href"
               @click.prevent="navigateFromMore(item.href)"
-              class="more-sheet-link flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl font-medium transition-colors hover:bg-slate-100 hover:text-primary-600 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none dark:hover:bg-slate-700/60 dark:hover:text-primary-400"
-              :class="isCurrentPath(item.href) ? 'bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400' : ''"
+              class="more-sheet-link flex min-h-[64px] flex-col items-center justify-center gap-1.5 rounded-2xl px-0.5 py-2 font-medium transition-all"
+              :class="isCurrentPath(item.href) ? 'is-current' : ''"
             >
-              <component :is="item.icon" class="w-5 h-5 shrink-0" />
-              <span class="text-xs whitespace-nowrap">{{ item.label }}</span>
+              <span class="more-sheet-icon">
+                <component :is="item.icon" class="w-[17px] h-[17px] shrink-0" />
+              </span>
+              <span class="text-[11px] whitespace-nowrap">{{ item.label }}</span>
             </RouterLink>
           </div>
         </section>
       </div>
 
       <!-- 快捷访问 -->
-      <div v-if="navItemsList.length" class="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700">
-        <h2 class="ts-muted mb-2 px-1 text-xs font-semibold">快捷访问</h2>
-        <div class="grid grid-cols-3 gap-2 max-h-[40vh] overflow-y-auto">
+      <div v-if="navItemsList.length" class="mt-4 pt-3 border-t border-[var(--ts-color-divider)]">
+        <h2 class="ts-muted mb-2 px-1 text-[11px] font-semibold tracking-wider uppercase">快捷访问</h2>
+        <div class="grid grid-cols-4 gap-2 max-h-[32vh] overflow-y-auto">
           <RouterLink
             v-for="item in navItemsList"
             :key="`${item.entity_type}-${item.entity_id}`"
             :to="item.route_path"
             @click.prevent="navigateFromMore(item.route_path)"
-            class="flex min-w-0 min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl px-1 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none"
+            class="more-sheet-link flex min-w-0 min-h-[66px] flex-col items-center justify-center gap-1.5 rounded-2xl px-1 py-2 transition-colors"
           >
-            <div class="w-9 h-9 rounded overflow-hidden shrink-0 bg-slate-200 dark:bg-slate-700 flex items-center justify-center">
+            <div class="w-9 h-9 rounded-xl overflow-hidden shrink-0 bg-[var(--ts-color-surface-muted)] flex items-center justify-center">
               <img v-if="item.cover_photo_id" :src="getThumbnailUrl(item)" alt="" class="w-full h-full object-cover" loading="lazy" />
-              <component v-else :is="getNavIcon(item.entity_type)" class="w-4 h-4 text-slate-400" />
+              <component v-else :is="getNavIcon(item.entity_type)" class="w-4 h-4 text-[var(--ts-color-text-tertiary)]" />
             </div>
-            <span class="w-full truncate text-center text-xs" :title="item.name">{{ item.name }}</span>
+            <span class="w-full truncate text-center text-[11.5px]" :title="item.name">{{ item.name }}</span>
           </RouterLink>
         </div>
       </div>
@@ -190,15 +293,24 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
+  ArrowUpRight,
+  BookOpen,
+  Bot,
+  Compass,
   Home,
   Image as ImageIcon,
-  Search,
   Images,
-  Menu,
+  Layers,
+  LayoutGrid,
   LogOut,
-  X
+  Moon,
+  Search,
+  Sparkles,
+  Sun,
+  X,
 } from 'lucide-vue-next'
 import { injectNavItems, getNavIcon, getThumbnailUrl } from '@/composables/useNavItems'
+import { injectTheme, type ThemeMode, type ThemeSkin } from '@/composables/useTheme'
 import NotificationBell from '@/components/NotificationBell.vue'
 import { useUiStore } from '@/stores/uiStore'
 import { useUserStore } from '@/stores/user'
@@ -210,8 +322,14 @@ const route = useRoute()
 const router = useRouter()
 const uiStore = useUiStore()
 const userStore = useUserStore()
+const { isDarkMode, currentSkin, currentTheme, themeColors, setMode, setSkin, setTheme } = injectTheme()
 
 const { items: navItemsList } = injectNavItems()
+
+const setAtmosphere = (mode: ThemeMode, skin: ThemeSkin) => {
+  setMode(mode)
+  setSkin(skin)
+}
 
 const moreSheetVisible = ref(false)
 const MORE_HISTORY_KEY = '__trailsnapMoreSheet'
@@ -270,24 +388,19 @@ const navigateFromMore = async (target: RouteLocationRaw) => {
   await router.push(target)
 }
 
+const openAgentFromMore = async () => {
+  await closeMoreSheet()
+  uiStore.openAgent()
+}
+
 useOverlayStack(moreSheetVisible, closeMoreSheet)
 
 watch(moreSheetVisible, visible => {
-  // Drawer modal-click and Escape closes arrive through v-model rather than
-  // closeMoreSheet; consume their same-page history entry here as well.
   if (!visible && historyEntryActive && !historyBackPending) void closeMoreSheet()
 }, { flush: 'sync' })
 
 let preloadTimer: ReturnType<typeof setTimeout> | undefined
 
-/*
- * 阅读时底栏给照片让位，但必须随时回得来：
- *   · 向上滑动立即回来；
- *   · **停止滑动约 0.4s 后自动回来**（和 Safari 一样，不需要点任何按钮）；
- *   · 滚到页面底部回来；
- *   · 换页时复位，否则新页面一进来就没有底栏。
- * 只响应主内容区向下滚动。
- */
 const dockReceding = ref(false)
 const scrollPositions = new WeakMap<EventTarget, number>()
 let idleRevealTimer: ReturnType<typeof setTimeout> | undefined
@@ -304,7 +417,6 @@ function revealDock() {
   dockReceding.value = false
 }
 
-/** 停止滑动后把底栏放回来。 */
 function scheduleIdleReveal() {
   cancelIdleReveal()
   idleRevealTimer = setTimeout(() => {
@@ -327,13 +439,11 @@ function onScrollCapture(event: Event) {
   const delta = top - previous
   if (Math.abs(delta) < 6) return
   const nearBottom = top + target.clientHeight >= target.scrollHeight - 32
-  // 大幅跳转（时间轴定位、回到顶部）看不出方向，保持可见。
   if (Math.abs(delta) > 500 || delta < 0 || nearBottom) {
     revealDock()
     return
   }
   dockReceding.value = top > 120
-  // 无论是否收起，停止滑动后都要回到可见状态。
   scheduleIdleReveal()
 }
 
@@ -341,7 +451,6 @@ watch(dockReceding, hidden => {
   if (!hidden) cancelIdleReveal()
 })
 
-// 换页后底栏必须是可见的，否则用户在新页面找不到导航。
 watch(() => route.path, () => {
   revealDock()
 })
@@ -349,9 +458,6 @@ watch(() => route.path, () => {
 onMounted(() => {
   window.addEventListener('popstate', handleMoreHistoryPopState)
   document.addEventListener('scroll', onScrollCapture, { capture: true, passive: true })
-  // Warm the four primary route chunks after the initial screen settles. This
-  // removes the one-time parse delay on the first visit without competing with
-  // initial rendering and API requests.
   preloadTimer = setTimeout(() => {
     void Promise.allSettled([0, 1, 2, 3].map(preloadTab))
   }, 500)
@@ -395,7 +501,6 @@ const previewTab = (index: number) => {
   pendingTabIndex.value = index
   void preloadTab(index)
   if (pendingTabTimer) clearTimeout(pendingTabTimer)
-  // Clear an optimistic state if a navigation guard rejects the route.
   pendingTabTimer = setTimeout(() => {
     pendingTabIndex.value = null
   }, 2000)
@@ -427,88 +532,214 @@ const handleLogout = async () => {
 
 const tabClass = (active: boolean) =>
   [
-    'journal-dock-tab relative my-0.5 flex flex-col items-center justify-center gap-1 rounded-full transition-colors duration-200',
+    'journal-dock-tab relative my-1 flex flex-col items-center justify-center gap-1 rounded-full transition-colors duration-200',
     active ? 'is-active' : '',
   ].join(' ')
 
-// 路由切换时复位选择模式标志，防止「选择中跳走 → Tab 栏卡在隐藏」残留
 watch(() => route.path, () => uiStore.setSelectionActive(false))
 </script>
 
 <style>
-/* el-drawer teleport 到 body，scoped 样式无法触达面板，用全局样式调整底部 sheet */
 .more-sheet {
-  border-top-left-radius: var(--ts-radius-dialog);
-  border-top-right-radius: var(--ts-radius-dialog);
+  border-top-left-radius: 30px !important;
+  border-top-right-radius: 30px !important;
   overflow: hidden;
-  max-height: min(85dvh, 720px);
+  max-height: min(88dvh, 760px);
 }
 .more-sheet .el-drawer__body {
   padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.more-sheet-link { color: var(--ts-color-text); }
-.more-sheet-link.router-link-exact-active { color: var(--ts-journal-accent-text); }
-/* Shortcuts cascade into the sheet instead of appearing all at once. */
-.more-sheet .more-sheet-link {
-  animation: ts-rise 420ms var(--ts-ease-enter) backwards;
+.more-bento-profile,
+.more-bento-atmo {
+  border: 1px solid var(--ts-color-border);
+  background: color-mix(in srgb, var(--ts-color-surface) 78%, var(--ts-color-surface-muted));
 }
-.more-sheet .more-sheet-link:nth-child(1) { animation-delay: 40ms; }
-.more-sheet .more-sheet-link:nth-child(2) { animation-delay: 80ms; }
-.more-sheet .more-sheet-link:nth-child(3) { animation-delay: 120ms; }
-.more-sheet .more-sheet-link:nth-child(4) { animation-delay: 160ms; }
-.more-sheet .more-sheet-link:nth-child(5) { animation-delay: 200ms; }
-.more-sheet .more-sheet-link:nth-child(6) { animation-delay: 240ms; }
+.more-bento-ai {
+  border: 1px solid rgba(var(--theme-rgb), .24);
+  background:
+    radial-gradient(140px 80px at 8% 20%, rgba(var(--theme-rgb), .18), transparent 72%),
+    color-mix(in srgb, var(--ts-color-surface) 84%, transparent);
+  transition: transform 180ms ease, border-color 180ms ease;
+}
+.more-bento-ai:active { transform: scale(.985); }
+.more-bento-ai-orb {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 13px;
+  background: rgba(var(--theme-rgb), .16);
+  color: var(--ts-journal-accent-text);
+  box-shadow: inset 0 0 0 1px rgba(var(--theme-rgb), .22);
+}
+
+.more-atmo-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  border-radius: 10px;
+  color: var(--ts-color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: all 180ms ease;
+}
+.more-atmo-pill.is-active {
+  background: var(--ts-color-surface);
+  color: var(--ts-journal-accent-text);
+  box-shadow: var(--ts-shadow-card);
+}
+
+.more-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 14%);
+  transition: transform 200ms var(--ts-ease-spring), box-shadow 160ms ease;
+}
+.more-swatch.is-active {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 2px var(--ts-color-surface), 0 0 0 4px var(--swatch);
+}
+
+.more-hero-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 86px;
+  padding: 13px;
+  border: 1px solid var(--ts-color-border);
+  border-radius: 20px;
+  background: var(--ts-color-surface);
+  transition: transform 180ms ease;
+}
+.more-hero-card:active { transform: scale(.98); }
+.more-hero-card--globe {
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(var(--theme-rgb), .15), transparent 65%),
+    var(--ts-color-surface);
+}
+.more-hero-card--swipe {
+  background:
+    radial-gradient(ellipse at 100% 100%, rgba(var(--theme-rgb), .13), transparent 65%),
+    var(--ts-color-surface);
+}
+
+.more-sheet-link {
+  border: 1px solid var(--ts-color-border);
+  background: color-mix(in srgb, var(--ts-color-surface) 82%, transparent);
+  color: var(--ts-color-text);
+}
+.more-sheet-link:active { transform: scale(.96); }
+.more-sheet-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--ts-color-surface-muted);
+  color: var(--ts-color-text-secondary);
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.more-sheet-link.is-current,
+.more-sheet-link.router-link-exact-active {
+  border-color: rgba(var(--theme-rgb), .32);
+  background: var(--ts-journal-active);
+  color: var(--ts-journal-accent-text);
+}
+.more-sheet-link.is-current .more-sheet-icon,
+.more-sheet-link.router-link-exact-active .more-sheet-icon {
+  background: rgba(var(--theme-rgb), .16);
+  color: var(--ts-journal-accent-text);
+}
+.more-sheet .more-sheet-link {
+  animation: ts-rise 380ms var(--ts-ease-enter) backwards;
+}
+.more-sheet .more-sheet-link:nth-child(1) { animation-delay: 30ms; }
+.more-sheet .more-sheet-link:nth-child(2) { animation-delay: 55ms; }
+.more-sheet .more-sheet-link:nth-child(3) { animation-delay: 80ms; }
+.more-sheet .more-sheet-link:nth-child(4) { animation-delay: 105ms; }
+.more-sheet .more-sheet-link:nth-child(5) { animation-delay: 130ms; }
 </style>
 
 <style scoped>
-.journal-dock {
-  --glass-tint: var(--ts-glass-control);
+.journal-dock-veil {
   position: fixed;
+  inset: auto 0 0 0;
+  z-index: 38;
+  height: calc(var(--ts-tabbar-h) + var(--ts-safe-area-bottom) + 18px);
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--ts-color-page) 86%, transparent) 0%,
+    color-mix(in srgb, var(--ts-color-page) 45%, transparent) 55%,
+    transparent 100%
+  );
+  transition: opacity 320ms ease;
+}
+.journal-dock-veil.is-receding {
+  opacity: 0;
+}
+
+.journal-dock {
+  --glass-tint: var(--ts-glass-bg);
+  position: fixed;
+  max-width: 440px;
+  margin-inline: auto;
   border-radius: var(--ts-radius-pill);
   color: var(--ts-color-text);
   box-shadow: var(--ts-shadow-floating);
-  /* `translate` composes with the enter/leave `transform`, so hiding the dock
-     never fights the route transition. */
   transition: translate 460ms var(--ts-ease-paper), opacity 320ms ease;
 }
 .journal-dock.is-receding { translate: 0 calc(100% + 44px); opacity: 0; }
 
-/* 选中项背后的胶囊：绝对定位，不参与 5 列网格的排布 */
 .journal-dock-indicator {
   position: absolute;
   z-index: -1;
-  inset: 5px auto 5px 4px;
-  width: calc((100% - 8px) / 5);
+  inset: 5px auto 5px 6px;
+  width: calc((100% - 12px) / 5);
   border-radius: var(--ts-radius-pill);
   background: var(--ts-journal-active);
+  box-shadow: inset 0 1px 0.5px var(--ts-glass-highlight);
   transition: transform 460ms var(--ts-ease-spring);
 }
 
-/* A soft halo under the active tab, as if the dock were lit from within. */
 .journal-dock-glow {
   position: absolute;
   z-index: -2;
-  inset: 0 auto 0 4px;
-  width: calc((100% - 8px) / 5);
+  inset: 0 auto 0 6px;
+  width: calc((100% - 12px) / 5);
   border-radius: 9999px;
-  background: radial-gradient(circle at 50% 70%, rgba(var(--theme-rgb), .3), transparent 66%);
-  filter: blur(7px);
+  background: radial-gradient(circle at 50% 72%, rgba(var(--theme-rgb), .34), transparent 68%);
+  filter: blur(8px);
   transition: transform 620ms var(--ts-ease-spring), opacity 240ms ease;
   pointer-events: none;
 }
+
 .journal-dock-tab {
+  color: var(--ts-color-text-secondary);
   font-weight: 600;
   text-shadow: var(--ts-glass-label-shadow);
 }
 .journal-dock-tab > svg { filter: drop-shadow(var(--ts-glass-label-shadow)); }
-.journal-dock-tab.is-active { color: var(--ts-journal-accent-text); font-weight: 700; }
-.journal-dock-tab.is-active > svg { animation: ts-tab-bloom 560ms var(--ts-ease-spring) both; }
-.journal-dock-tab.is-active > span { animation: ts-fade-in 320ms ease both; }
+
+.journal-dock-tab.is-active {
+  color: var(--ts-journal-accent-text);
+  font-weight: 700;
+}
+.journal-dock-tab.is-active > svg {
+  animation: ts-tab-bloom 540ms var(--ts-ease-spring) both;
+}
 .journal-dock-tab:focus-visible { outline: 2px solid var(--ts-journal-focus); outline-offset: -2px; }
 .journal-dock-tab svg { transition: transform 240ms var(--ts-ease-spring); }
-.journal-dock-tab:active svg { transform: scale(.88); }
+.journal-dock-tab:active svg { transform: scale(.86); }
+
 .bottom-nav-slide-enter-active, .bottom-nav-slide-leave-active {
   transition: transform var(--ts-motion-page) var(--ts-ease), opacity var(--ts-motion-normal) ease;
 }
@@ -517,6 +748,8 @@ watch(() => route.path, () => uiStore.setSelectionActive(false))
   opacity: 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  .journal-dock, .journal-dock-indicator, .journal-dock-tab, .journal-dock-tab svg { transition-duration: 0s !important; }
+  .journal-dock, .journal-dock-indicator, .journal-dock-tab, .journal-dock-tab svg, .journal-dock-dot {
+    transition-duration: 0s !important;
+  }
 }
 </style>

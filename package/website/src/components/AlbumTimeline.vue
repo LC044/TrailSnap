@@ -2,10 +2,10 @@
   <div
     ref="containerRef"
     data-testid="album-timeline"
-    class="fixed right-0 z-40 select-none touch-none transition-opacity duration-200"
+    class="lm-scrubber fixed right-0 z-40 select-none touch-none transition-opacity duration-200"
     :class="isMobile
       ? ['top-0 h-[100dvh] max-h-none w-14 cursor-ns-resize', mobileVisible || mobileDragging ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none']
-      : 'right-2 top-1/2 h-[min(80vh,720px)] w-28 -translate-y-1/2 cursor-pointer opacity-100'"
+      : 'right-2.5 top-1/2 h-[min(78vh,680px)] w-28 -translate-y-1/2 cursor-pointer opacity-100'"
     @mousemove="handleMouseMove"
     @mouseleave="handleMouseLeave"
     @touchstart="handleTouchStart"
@@ -13,83 +13,86 @@
     @touchend="handleTouchEnd"
     @click="handleItemClick"
   >
-    <!-- A fixed proportional track keeps long timelines readable. Pointer selection
-         still covers every month, including visually omitted ticks. -->
+    <!-- 桌面端：GPU 合成器驱动的 Leica 磁吸时间尺（零 VDOM 重绘、零布局重排） -->
     <template v-if="!isMobile">
-      <div class="absolute bottom-4 right-2 top-4 w-px rounded-full bg-gray-200 dark:bg-gray-700" />
+      <div class="absolute bottom-4 right-2 top-4 w-px rounded-full bg-[var(--ts-color-border)] opacity-70" />
       <div
-        v-for="tick in desktopTicks"
+        v-for="(tick, idx) in desktopTicks"
         :key="tick.item.key"
         class="group absolute right-2 flex h-5 -translate-y-1/2 items-center justify-end"
         :style="{ top: tick.top }"
       >
         <span
           v-if="tick.showYear"
-          class="absolute right-7 whitespace-nowrap font-mono text-xs font-bold transition-colors"
-          :class="tick.item.isActiveYear ? 'text-primary-500' : 'text-gray-400 dark:text-gray-500'"
+          :ref="(el) => setYearEl(idx, el as HTMLElement | null)"
+          class="lm-tick-year absolute right-8 whitespace-nowrap font-mono text-[11px] font-bold tracking-tight"
+          :class="tick.isActiveYear ? 'text-primary-500' : 'text-[var(--ts-color-text-tertiary)]'"
         >{{ tick.item.year || '未知' }}</span>
         <span
-          v-else
-          class="absolute right-7 whitespace-nowrap font-mono text-[9px] text-gray-400 opacity-0 transition-opacity group-hover:opacity-100 dark:text-gray-500"
-        >{{ tick.item.month }}月</span>
-        <span
-          class="block h-1 rounded-full transition-all duration-200"
+          :ref="(el) => setTickEl(idx, el as HTMLElement | null)"
+          class="lm-tick-bar block h-[2px] w-6 origin-right rounded-full"
           :class="[
-            tick.item.isYearStart ? 'w-4 bg-gray-400 dark:bg-gray-500' : 'w-2 bg-gray-300 dark:bg-gray-600',
-            tick.item.isActive ? '!w-6 !bg-primary-500 shadow-primary-500/40 shadow-md' : '',
+            tick.isActive
+              ? 'is-active !bg-primary-500 shadow-primary-500/50 shadow-sm'
+              : tick.item.isYearStart
+                ? 'is-year bg-[var(--ts-color-text-tertiary)]'
+                : 'bg-[var(--ts-color-border)]',
           ]"
         />
       </div>
     </template>
 
-    <!-- The mobile scrubber travels across the entire viewport. -->
+    <!-- 移动端：磨砂时间滑块 -->
     <div
       v-if="isMobile"
       data-testid="mobile-timeline-thumb"
-      class="absolute right-[-4px] flex h-16 w-12 flex-col items-center justify-center gap-1 rounded-l-2xl rounded-r-md border border-r-0 border-gray-200/80 bg-white/95 text-gray-600 shadow-[-4px_2px_14px_rgba(0,0,0,0.14)] backdrop-blur-md transition-[top,transform] duration-100 dark:border-gray-700/80 dark:bg-gray-800/95 dark:text-gray-200"
-      :class="mobileDragging ? '!duration-0 scale-105 shadow-[-6px_3px_18px_rgba(0,0,0,0.2)]' : ''"
-      :style="{ top: `${mobileThumbTop}px` }"
+      class="ts-liquid-glass absolute right-[-2px] top-0 flex h-14 w-11 flex-col items-center justify-center gap-0.5 rounded-l-2xl rounded-r-md border-r-0 text-[var(--ts-color-text)] will-change-transform"
+      :class="mobileDragging ? 'scale-105 shadow-xl' : 'transition-transform duration-150'"
+      :style="{ transform: `translate3d(0, ${mobileThumbTop}px, 0)` }"
       aria-label="拖动浏览照片日期"
     >
-      <ChevronUp class="h-5 w-5 stroke-[3]" aria-hidden="true" />
-      <ChevronDown class="h-5 w-5 stroke-[3]" aria-hidden="true" />
+      <ChevronUp class="h-4 w-4 stroke-[2.6]" aria-hidden="true" />
+      <span class="h-1 w-1 rounded-full bg-primary-500" aria-hidden="true" />
+      <ChevronDown class="h-4 w-4 stroke-[2.6]" aria-hidden="true" />
     </div>
 
+    <!-- 桌面端磁吸游标针（纯 translate3d 移动，不触发 layout） -->
     <div
       v-show="!isMobile && isHovering"
-      class="pointer-events-none absolute right-2 z-50 h-px w-12 bg-primary-500 shadow-primary-500/40 shadow-md"
-      :style="{ top: `${pointerTop}px` }"
+      class="pointer-events-none absolute right-2 top-0 z-50 h-[1.5px] w-9 bg-primary-500 shadow-primary-500/50 shadow-sm will-change-transform"
+      :style="{ transform: `translate3d(0, ${pointerTop}px, 0)` }"
     >
-      <div class="absolute right-0 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-primary-500 shadow-sm" />
+      <div class="absolute right-0 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-primary-500 ring-2 ring-white dark:ring-gray-900" />
     </div>
   </div>
 
   <teleport to="body">
     <div
       v-show="(isHovering || mobileDragging) && hoveredDate"
-      class="pointer-events-none fixed z-[9999] whitespace-nowrap rounded bg-gray-900/90 px-2 py-1 text-[10px] text-white shadow-lg backdrop-blur-sm"
+      class="lm-scrubber-loupe pointer-events-none fixed top-0 z-[9999] whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold shadow-xl will-change-transform"
       :style="tooltipStyle"
-    >{{ hoveredDate }}</div>
+    >
+      <span class="lm-scrubber-dot" aria-hidden="true" />
+      <span class="lm-num">{{ hoveredDate }}</span>
+    </div>
   </teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onBeforeUpdate, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import type { TimelineItem as ApiTimelineItem } from '@/types/album'
 
 const props = defineProps<{ items: ApiTimelineItem[]; activeDate: string }>()
 const emit = defineEmits<{ (event: 'select', date: string, behavior?: ScrollBehavior): void }>()
 
-interface DisplayItem {
+interface PeriodItem {
   key: string
   year: number
   month: number
   day?: number
   dateStr: string
   isYearStart: boolean
-  isActive: boolean
-  isActiveYear: boolean
 }
 
 const containerRef = ref<HTMLElement | null>(null)
@@ -107,6 +110,24 @@ let resizeObserver: ResizeObserver | null = null
 let rafId: number | null = null
 let lastMobileIndex = -1
 
+// 直接持有刻度 DOM 引用，用 rAF + scaleX 更新磁吸波浪，完全绕过 Vue 响应式与布局重排
+const tickEls = new Map<number, HTMLElement>()
+const yearEls = new Map<number, HTMLElement>()
+const touchedIndices = new Set<number>()
+
+const setTickEl = (idx: number, el: HTMLElement | null) => {
+  if (el) tickEls.set(idx, el)
+  else tickEls.delete(idx)
+}
+const setYearEl = (idx: number, el: HTMLElement | null) => {
+  if (el) yearEls.set(idx, el)
+  else yearEls.delete(idx)
+}
+onBeforeUpdate(() => {
+  tickEls.clear()
+  yearEls.clear()
+})
+
 const activeParts = computed(() => {
   if (props.activeDate === '时间未知') return { year: 0, month: 0, day: 0 }
   const match = props.activeDate?.match(/(\d{4})(?:年|-)(\d{1,2})(?:月|-)?(\d{1,2})?/)
@@ -117,7 +138,8 @@ const activeParts = computed(() => {
   }
 })
 
-const displayItems = computed<DisplayItem[]>(() => {
+// 仅在原始时间轴数据或端类型变化时计算一次，滚动切换 activeDate 时绝不重新遍历与排序
+const sortedPeriods = computed<PeriodItem[]>(() => {
   if (!props.items?.length) return []
   if (isMobile.value) {
     const days = new Map<string, { year: number; month: number; day: number }>()
@@ -132,9 +154,6 @@ const displayItems = computed<DisplayItem[]>(() => {
         ...item,
         dateStr: item.year ? `${item.year}-${String(item.month).padStart(2, '0')}-${String(item.day).padStart(2, '0')}` : '时间未知',
         isYearStart: index === 0 || list[index - 1].year !== item.year,
-        isActive: activeParts.value.year === item.year && activeParts.value.month === item.month
-          && (activeParts.value.day == null || activeParts.value.day === item.day),
-        isActiveYear: activeParts.value.year === item.year,
       }))
   }
 
@@ -150,13 +169,17 @@ const displayItems = computed<DisplayItem[]>(() => {
       ...item,
       dateStr: item.year ? `${item.year}年${String(item.month).padStart(2, '0')}月` : '时间未知',
       isYearStart: index === 0 || list[index - 1].year !== item.year,
-      isActive: activeParts.value.year === item.year && activeParts.value.month === item.month,
-      isActiveYear: activeParts.value.year === item.year,
     }))
 })
 
+const isPeriodActive = (item: PeriodItem) => {
+  const ap = activeParts.value
+  if (ap.year !== item.year || ap.month !== item.month) return false
+  return !isMobile.value || ap.day == null || ap.day === item.day
+}
+
 const activeItemIndex = computed(() => {
-  const index = displayItems.value.findIndex(item => item.isActive)
+  const index = sortedPeriods.value.findIndex(isPeriodActive)
   return index < 0 ? 0 : index
 })
 
@@ -166,16 +189,21 @@ const itemTop = (index: number, count: number) => {
   return `calc(16px + ${ratio * 100}% - ${ratio * 32}px)`
 }
 
+// 与 pointerTop 解耦：鼠标移动绝不触发 computed 重算
 const desktopTicks = computed(() => {
-  const items = displayItems.value
-  if (!items.length) return []
-  const capacity = Math.max(12, Math.floor(Math.max(containerHeight.value - 32, 320) / 8))
+  const items = sortedPeriods.value
+  if (!items.length || isMobile.value) return []
+  const height = Math.max(containerHeight.value - 32, 320)
+  const capacity = Math.max(12, Math.floor(height / 8))
   const selected = new Set<number>()
   const step = Math.max(1, Math.ceil(items.length / capacity))
   for (let index = 0; index < items.length; index += step) selected.add(index)
   selected.add(items.length - 1)
+  const apYear = activeParts.value.year
   items.forEach((item, index) => {
-    if (item.isYearStart || item.isActive) selected.add(index)
+    if (item.isYearStart || (apYear === item.year && activeParts.value.month === item.month)) {
+      selected.add(index)
+    }
   })
 
   let lastLabelPosition = -Infinity
@@ -183,26 +211,76 @@ const desktopTicks = computed(() => {
     const item = items[index]
     const ratio = items.length <= 1 ? 0.5 : index / (items.length - 1)
     const pixelPosition = 16 + ratio * Math.max(1, containerHeight.value - 32)
-    const showYear = item.isYearStart && (item.isActiveYear || pixelPosition - lastLabelPosition >= 28)
+    const isActiveYear = apYear === item.year
+    const isActive = isActiveYear && activeParts.value.month === item.month
+    const showYear = item.isYearStart && (isActiveYear || pixelPosition - lastLabelPosition >= 28)
     if (showYear) lastLabelPosition = pixelPosition
-    return { item, top: itemTop(index, items.length), showYear }
+    return { item, top: itemTop(index, items.length), pixelPosition, showYear, isActive, isActiveYear }
   })
 })
 
+function clearWaveTransforms() {
+  for (const idx of touchedIndices) {
+    const bar = tickEls.get(idx)
+    if (bar) bar.style.transform = ''
+    const yr = yearEls.get(idx)
+    if (yr) yr.style.transform = ''
+  }
+  touchedIndices.clear()
+}
+
+function paintWaveAt(y: number) {
+  const ticks = desktopTicks.value
+  const nextTouched = new Set<number>()
+  const radius = 52
+  for (let i = 0; i < ticks.length; i++) {
+    const tick = ticks[i]
+    const dist = Math.abs(tick.pixelPosition - y)
+    if (dist < radius) {
+      const wave = Math.cos((dist / radius) * (Math.PI / 2)) ** 2
+      const bar = tickEls.get(i)
+      if (bar && !tick.isActive) {
+        const base = tick.item.isYearStart ? 0.58 : 0.3
+        const scale = Math.min(1.15, base + wave * 0.62)
+        bar.style.transform = `scaleX(${scale.toFixed(3)})`
+      }
+      const yr = yearEls.get(i)
+      if (yr) {
+        yr.style.transform = `translate3d(${(-wave * 7).toFixed(1)}px, 0, 0)`
+      }
+      nextTouched.add(i)
+    }
+  }
+  for (const oldIdx of touchedIndices) {
+    if (!nextTouched.has(oldIdx)) {
+      const bar = tickEls.get(oldIdx)
+      if (bar) bar.style.transform = ''
+      const yr = yearEls.get(oldIdx)
+      if (yr) yr.style.transform = ''
+    }
+  }
+  touchedIndices.clear()
+  for (const idx of nextTouched) touchedIndices.add(idx)
+}
+
+watch(desktopTicks, () => {
+  if (isHovering.value) paintWaveAt(pointerTop.value)
+}, { flush: 'post' })
+
 const mobileThumbTop = computed(() => {
-  const count = displayItems.value.length
+  const count = sortedPeriods.value.length
   const ratio = count <= 1 ? 0 : activeItemIndex.value / (count - 1)
   return 8 + ratio * Math.max(1, containerHeight.value - 80)
 })
 
 const tooltipStyle = computed(() => ({
-  top: `${tooltipTop.value}px`,
-  right: isMobile.value ? '60px' : '120px',
+  transform: `translate3d(0, ${tooltipTop.value}px, 0)`,
+  right: isMobile.value ? '56px' : '116px',
 }))
 
 const itemAtClientY = (clientY: number) => {
   const rect = containerRef.value?.getBoundingClientRect()
-  const items = displayItems.value
+  const items = sortedPeriods.value
   if (!rect || !items.length) return null
   const padding = isMobile.value ? 8 : 16
   const ratio = Math.max(0, Math.min(1, (clientY - rect.top - padding) / Math.max(1, rect.height - padding * 2)))
@@ -213,17 +291,21 @@ const itemAtClientY = (clientY: number) => {
 const updateDesktopPosition = (clientY: number) => {
   const result = itemAtClientY(clientY)
   if (!result) return
+  const y = Math.max(16, Math.min(result.rect.height - 16, clientY - result.rect.top))
   isHovering.value = true
-  pointerTop.value = Math.max(16, Math.min(result.rect.height - 16, clientY - result.rect.top))
-  tooltipTop.value = Math.max(12, Math.min(window.innerHeight - 36, clientY - 12))
-  hoveredDate.value = result.item.dateStr
+  pointerTop.value = y
+  tooltipTop.value = Math.max(12, Math.min(window.innerHeight - 36, clientY - 14))
+  if (hoveredDate.value !== result.item.dateStr) {
+    hoveredDate.value = result.item.dateStr
+  }
+  paintWaveAt(y)
 }
 
 const updateMobilePosition = (clientY: number, select: boolean) => {
   const result = itemAtClientY(clientY)
   if (!result) return
   hoveredDate.value = result.item.dateStr
-  tooltipTop.value = Math.max(12, Math.min(window.innerHeight - 36, clientY - 12))
+  tooltipTop.value = Math.max(12, Math.min(window.innerHeight - 36, clientY - 14))
   if (select && result.index !== lastMobileIndex) {
     lastMobileIndex = result.index
     emit('select', result.item.dateStr, 'auto')
@@ -237,14 +319,22 @@ const handleItemClick = (event: MouseEvent) => {
 }
 
 const handleMouseMove = (event: MouseEvent) => {
-  if (rafId) cancelAnimationFrame(rafId)
-  rafId = requestAnimationFrame(() => updateDesktopPosition(event.clientY))
+  const y = event.clientY
+  if (rafId) return
+  rafId = requestAnimationFrame(() => {
+    rafId = null
+    updateDesktopPosition(y)
+  })
 }
 
 const handleMouseLeave = () => {
   isHovering.value = false
   hoveredDate.value = null
-  if (rafId) cancelAnimationFrame(rafId)
+  if (rafId) {
+    cancelAnimationFrame(rafId)
+    rafId = null
+  }
+  clearWaveTransforms()
 }
 
 const handleTouchStart = (event: TouchEvent) => {
@@ -260,9 +350,9 @@ const handleTouchStart = (event: TouchEvent) => {
 const handleTouchMove = (event: TouchEvent) => {
   event.preventDefault()
   const clientY = event.touches[0]?.clientY
-  if (clientY == null) return
-  if (rafId) cancelAnimationFrame(rafId)
+  if (clientY == null || rafId) return
   rafId = requestAnimationFrame(() => {
+    rafId = null
     if (isMobile.value) updateMobilePosition(clientY, true)
     else updateDesktopPosition(clientY)
   })
@@ -276,6 +366,7 @@ const handleTouchEnd = (event: TouchEvent) => {
   window.setTimeout(() => {
     isHovering.value = false
     hoveredDate.value = null
+    clearWaveTransforms()
   }, 200)
 }
 
@@ -285,7 +376,7 @@ const showMobileTimeline = () => {
   if (mobileHideTimer) clearTimeout(mobileHideTimer)
   mobileHideTimer = setTimeout(() => {
     if (!mobileDragging.value) mobileVisible.value = false
-  }, 1100)
+  }, 1200)
 }
 
 const handleResize = () => {
@@ -311,3 +402,37 @@ onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
 })
 </script>
+
+<style scoped>
+.lm-tick-bar {
+  transform: scaleX(0.3);
+  transition: transform 90ms ease-out, background-color 150ms ease;
+  will-change: transform;
+}
+.lm-tick-bar.is-year {
+  transform: scaleX(0.58);
+}
+.lm-tick-bar.is-active {
+  transform: scaleX(0.95);
+  height: 3px;
+}
+.lm-tick-year {
+  transition: transform 90ms ease-out, color 150ms ease;
+}
+
+.lm-scrubber-loupe {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--ts-color-border);
+  background: var(--ts-color-surface-raised);
+  color: var(--ts-color-text);
+  box-shadow: var(--ts-shadow-floating);
+}
+.lm-scrubber-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--theme-primary);
+}
+</style>

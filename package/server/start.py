@@ -64,6 +64,8 @@ def main():
     parser = argparse.ArgumentParser(description="Start the TrailSnap server")
     parser.add_argument("--port", type=int, default=8000, help="Port to run the server on")
     parser.add_argument("--reload", action="store_true", help="Reload the development server after code changes")
+    parser.add_argument("--reload-dir", action="append", dest="reload_dirs", default=[], help="Directories to watch when reload is enabled")
+    parser.add_argument("--reload-exclude", action="append", dest="reload_excludes", default=[], help="Patterns to exclude when reload is enabled")
     args = parser.parse_args()
 
     print("Starting application initialization...")
@@ -111,6 +113,10 @@ def main():
         command = [sys.executable, "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", str(args.port), "--timeout-graceful-shutdown", "15"]
         if args.reload:
             command.append("--reload")
+            for reload_dir in args.reload_dirs:
+                command.extend(["--reload-dir", reload_dir])
+            for reload_exclude in args.reload_excludes:
+                command.extend(["--reload-exclude", reload_exclude])
         os.execvp(sys.executable, command)
     except OSError as e:
         print(f"Error starting application: {e}")

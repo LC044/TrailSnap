@@ -1,91 +1,130 @@
 <template>
-  <div class="dashboard-filters">
-    <el-select v-model="period" aria-label="时间范围" class="period-select"
-      ><el-option label="全部时间" value="all" /><el-option
-        v-for="year in years"
-        :key="year"
-        :label="`${year}年`"
-        :value="String(year)" /><el-option label="自定义范围" value="custom"
-    /></el-select>
-    <el-select
-      v-model="passenger"
-      aria-label="乘车人"
-      placeholder="全部乘车人"
-      filterable
-      class="passenger-select"
-      ><el-option label="全部乘车人" value="" /><el-option
-        v-for="name in passengers"
-        :key="name"
-        :label="name"
-        :value="name"
-    /></el-select>
-    <el-select
-      v-model="transport"
-      aria-label="交通方式"
-      class="transport-select"
-      ><el-option label="全部交通方式" value="all" /><el-option
-        v-for="mode in transportKinds"
-        :key="mode.key"
-        :label="mode.label"
-        :value="mode.key"
-    /></el-select>
-    <button
-      class="ts-icon-button ts-button-secondary"
-      aria-label="刷新统计"
-      :disabled="loading"
-      @click="emit('refresh')"
-    >
-      <RefreshCw :class="{ 'animate-spin': loading }" class="h-4 w-4" />
-    </button>
+  <div class="stats-filter-deck flex flex-wrap items-center gap-2 sm:gap-2.5">
+    <!-- Period, Passenger & Transport Selectors + Refresh -->
+    <div class="flex flex-1 sm:flex-initial flex-wrap items-center gap-2 min-w-0">
+      <el-select
+        v-model="transport"
+        aria-label="交通方式"
+        size="default"
+        class="stats-pill-select flex-1 sm:w-[132px] sm:flex-none"
+      >
+        <el-option label="全部交通" value="all" />
+        <el-option label="高铁动车" value="highspeed" />
+        <el-option label="普速列车" value="normal" />
+        <el-option label="航空机票" value="flight" />
+      </el-select>
+
+      <el-select
+        v-model="period"
+        aria-label="时间范围"
+        filterable
+        size="default"
+        class="stats-pill-select flex-1 sm:w-[136px] sm:flex-none"
+      >
+        <el-option label="全部时间" value="all" />
+        <el-option
+          v-for="year in years"
+          :key="year"
+          :label="`${year} 年`"
+          :value="String(year)"
+        />
+        <el-option label="自定义范围" value="custom" />
+      </el-select>
+
+      <el-select
+        v-model="passenger"
+        aria-label="乘车人"
+        placeholder="全部出行人"
+        filterable
+        size="default"
+        class="stats-pill-select flex-1 sm:w-[138px] sm:flex-none"
+      >
+        <el-option label="全部出行人" value="" />
+        <el-option
+          v-for="name in passengers"
+          :key="name"
+          :label="name"
+          :value="name"
+        />
+      </el-select>
+
+      <button
+        v-if="hasActiveFilter"
+        type="button"
+        class="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-primary-500/30 bg-primary-50 px-2.5 text-xs font-medium text-primary-600 transition-colors hover:bg-primary-200/50 dark:bg-primary-900/20 dark:text-primary-400"
+        title="重置筛选条件"
+        @click="resetAll"
+      >
+        <RotateCcw class="h-3.5 w-3.5" />
+        <span class="hidden md:inline">重置</span>
+      </button>
+
+      <button
+        type="button"
+        class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gray-200/85 bg-white/85 text-gray-600 shadow-sm transition-all hover:border-primary-500/40 hover:text-primary-600 active:scale-95 disabled:opacity-50 dark:border-white/10 dark:bg-[#181e28]/90 dark:text-gray-300 dark:hover:text-primary-400"
+        aria-label="刷新统计"
+        title="同步最新票据数据"
+        :disabled="loading"
+        @click="emit('refresh')"
+      >
+        <RefreshCw :class="{ 'animate-spin': loading }" class="h-4 w-4" />
+      </button>
+    </div>
   </div>
 </template>
+
 <script setup lang="ts">
-import { RefreshCw } from "lucide-vue-next";
-import { transportKinds } from "@/utils/ticketStatistics";
-defineProps<{ years: number[]; passengers: string[]; loading?: boolean }>();
+import { computed } from "vue";
+import { RefreshCw, RotateCcw } from "lucide-vue-next";
+
+defineProps<{
+  years: number[];
+  passengers: string[];
+  loading?: boolean;
+}>();
+
 const period = defineModel<string>("period", { required: true });
 const passenger = defineModel<string>("passenger", { required: true });
 const transport = defineModel<string>("transport", { required: true });
 const emit = defineEmits<{ refresh: [] }>();
+
+const hasActiveFilter = computed(
+  () =>
+    period.value !== "all" ||
+    Boolean(passenger.value) ||
+    transport.value !== "all",
+);
+
+function resetAll() {
+  period.value = "all";
+  passenger.value = "";
+  transport.value = "all";
+}
 </script>
+
 <style scoped>
-.dashboard-filters {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  min-width: 0;
+.stats-pill-select :deep(.el-select__wrapper) {
+  min-height: 36px;
+  border-radius: 9999px;
+  padding-inline: 12px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--ts-color-surface) 88%, transparent);
+  box-shadow: 0 0 0 1px var(--ts-color-border) inset !important;
 }
-.period-select {
-  width: 130px;
-}
-.passenger-select {
-  width: 150px;
-}
-.transport-select {
-  width: 160px;
+.stats-pill-select :deep(.el-select__wrapper:hover),
+.stats-pill-select :deep(.el-select__wrapper.is-focused) {
+  box-shadow: 0 0 0 1px var(--theme-primary) inset !important;
 }
 @media (max-width: 639px) {
-  .dashboard-filters {
-    display: grid;
+  .stats-filter-deck {
     width: 100%;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
-    gap: 8px;
   }
-  .period-select,
-  .passenger-select,
-  .transport-select {
+  .stats-filter-deck > div:first-child {
     width: 100%;
-    min-width: 0;
+    justify-content: space-between;
   }
-  .transport-select {
-    grid-column: 1/3;
-    grid-row: 2;
-  }
-  .dashboard-filters > button {
-    grid-column: 3;
-    grid-row: 1;
-    width: 40px;
+  .stats-filter-deck > div:last-child {
+    width: 100%;
   }
 }
 </style>

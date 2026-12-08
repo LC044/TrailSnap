@@ -83,7 +83,10 @@ const cancelMorph = () => {
   finishMorph = null
   animations.forEach(animation => animation.cancel())
   animations = []
-  if (animatedPanel) animatedPanel.style.willChange = panelWillChange
+  if (animatedPanel) {
+    animatedPanel.style.willChange = panelWillChange
+    animatedPanel.style.pointerEvents = ''
+  }
   animatedPanel = null
   finish?.()
 }
@@ -101,6 +104,7 @@ const morph = (element: Element, opening: boolean, done: () => void) => {
   const start = frozenShape
   frozenShape = null
   cancelMorph()
+  panel.style.pointerEvents = opening ? '' : 'none'
   if (suppressMotion || !control?.isConnected || reducedMotion()) { done(); return }
   animatedPanel = panel
   panelWillChange = panel.style.willChange

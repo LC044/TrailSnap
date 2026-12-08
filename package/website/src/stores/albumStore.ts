@@ -46,8 +46,9 @@ export const useAlbumStore = defineStore('album', () => {
     sectionErrors.value[kind] = false
     try {
       const data = await albumService.getSmartAlbumOverview(section.representatives.length, 12)
+      const nextItems = Array.isArray(data?.[kind]?.representatives) ? data[kind].representatives : []
       const seen = new Set(section.representatives.map(item => item.entity_id))
-      section.representatives.push(...data[kind].representatives.filter(item => !seen.has(item.entity_id)))
+      section.representatives.push(...nextItems.filter(item => !seen.has(item.entity_id)))
     } catch { sectionErrors.value[kind] = true }
     finally { sectionLoading.value[kind] = false }
   }
@@ -65,7 +66,8 @@ export const useAlbumStore = defineStore('album', () => {
           const albums: ApiAlbum[] = []
           let page: ApiAlbum[]
           do {
-              page = await albumService.getAlbums(albums.length, 100)
+              const res = await albumService.getAlbums(albums.length, 100)
+              page = Array.isArray(res) ? res : []
               albums.push(...page)
           } while (page.length === 100)
           apiAlbums.value = albums;
@@ -90,7 +92,8 @@ export const useAlbumStore = defineStore('album', () => {
       }
 
       const request = (async () => {
-          const data = await albumService.getSmartAlbumOverview()
+          const raw = await albumService.getSmartAlbumOverview()
+          const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null
           smartAlbumOverview.value = data
           smartAlbumOverviewFetchedAt.value = Date.now()
           return data

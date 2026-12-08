@@ -124,7 +124,12 @@ async function fetchPlaces() {
   placesError.value = false
   try {
     const value = await locationService.getPlaces(props.level, props.startDate, props.endDate, props.parentRegion)
-    if (id === placesRequest) places.value = value
+    if (id === placesRequest) {
+      places.value = {
+        top_places: Array.isArray(value?.top_places) ? value.top_places : [],
+        revisits: Array.isArray(value?.revisits) ? value.revisits : [],
+      }
+    }
   } catch {
     if (id === placesRequest) placesError.value = true
   } finally {
@@ -138,7 +143,13 @@ async function fetchHeatmap() {
   heatmapError.value = false
   try {
     const value = await locationService.getHeatmapRange(props.startDate, props.endDate)
-    if (id === heatmapRequest) heatmap.value = value
+    if (id === heatmapRequest) {
+      heatmap.value = {
+        total_photos: Number(value?.total_photos ?? 0),
+        total_days: Number(value?.total_days ?? 0),
+        data: Array.isArray(value?.data) ? value.data : [],
+      }
+    }
   } catch {
     if (id === heatmapRequest) heatmapError.value = true
   } finally {

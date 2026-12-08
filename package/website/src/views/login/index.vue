@@ -11,11 +11,14 @@
       <div class="auth-content">
         <div class="auth-brand">
           <img src="@/assets/logo.svg" alt="" class="auth-brand-icon" />
-          <span>行影集 <span class="auth-brand-en">TrailSnap</span></span>
+          <div class="flex flex-col">
+            <span class="leading-tight">行影集 <span class="auth-brand-en">TrailSnap</span></span>
+            <span class="lm-mono text-[9.5px] tracking-[0.18em] text-[var(--ts-color-text-tertiary)] uppercase">Lumen Atelier Edition</span>
+          </div>
         </div>
         <header class="auth-heading">
           <h1 id="login-title">欢迎回来</h1>
-          <p>登录账号，继续记录每一段旅程</p>
+          <p>步入你的私人光影博物志，重温每一段旅途与日常</p>
         </header>
         <el-form ref="loginFormRef" :model="loginForm" :rules="rules" label-position="top" size="large" class="auth-form" @submit.prevent="handleLogin">
           <div v-if="demoMode" class="auth-notice" role="status" aria-live="polite">{{ loading ? '正在进入演示相册…' : '自动进入暂未成功，请点击「登录」重试。' }}</div>

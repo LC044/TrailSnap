@@ -97,6 +97,24 @@ $serverDir = Join-Path $RepoRoot 'package/server'
 $aiDir     = Join-Path $RepoRoot 'package/ai'
 $webDir    = Join-Path $RepoRoot 'package/website'
 
+# Uvicorn 未安装 watchfiles 时使用 StatReload，会完全忽略 --reload-exclude 并递归扫描整个工作目录
+# （包括 .venv / .venv-desktop-* / venv / dist 等数万个第三方文件，导致持续扫盘和高 CPU）。
+# 这里自动筛除环境、构建产物、运行时数据、测试与临时目录，仅将源码子目录通过 --reload-dir 传给 Uvicorn。
+$ExcludedReloadDirPattern = '^(\..*|venv.*|__pycache__|build|dist.*|data|uploads|output|extension-.*|doc|resources|scripts|tests|test-.*|pytest-.*|tmp.*)$'
+function Get-UvicornReloadFlags {
+    param([Parameter(Mandatory)][string]$ServiceDir)
+    $codeDirs = @(
+        Get-ChildItem -Path $ServiceDir -Directory -Force |
+            Where-Object { $_.Name -notmatch $ExcludedReloadDirPattern } |
+            Select-Object -ExpandProperty Name
+    )
+    $flags = @('--reload')
+    foreach ($dir in $codeDirs) {
+        $flags += "--reload-dir $dir"
+    }
+    return ($flags -join ' ')
+}
+
 Write-Host ""
 Write-Host "==> 启动开发服务（每个服务一个独立终端窗口）" -ForegroundColor Cyan
 Write-Host "    后端  http://localhost:$BackendPort" -ForegroundColor DarkGray
@@ -108,8 +126,9 @@ $startedPids = @()
 # 4. 启动后端
 # -----------------------------------------------------------------------------
 if (-not $SkipBackend) {
+    $serverReloadFlags = Get-UvicornReloadFlags -ServiceDir $serverDir
     $serverCmd = if ($Reload) {
-        "title TrailSnap - Backend ($BackendPort) && uv run python start.py --port $BackendPort --reload"
+        "title TrailSnap - Backend ($BackendPort) && uv run python start.py --port $BackendPort $serverReloadFlags"
     } else {
         "title TrailSnap - Backend ($BackendPort) && uv run python start.py --port $BackendPort"
     }
@@ -125,7 +144,12 @@ if (-not $SkipBackend) {
 # 5. 启动 AI
 # -----------------------------------------------------------------------------
 if (-not $SkipAi) {
-    $aiCmd = "title TrailSnap - AI ($AiPort) && uv run uvicorn main:app --host 0.0.0.0 --port $AiPort --reload"
+    $aiReloadFlags = Get-UvicornReloadFlags -ServiceDir $aiDir
+    $aiCmd = if ($Reload) {
+        "title TrailSnap - AI ($AiPort) && uv run uvicorn main:app --host 0.0.0.0 --port $AiPort $aiReloadFlags"
+    } else {
+        "title TrailSnap - AI ($AiPort) && uv run uvicorn main:app --host 0.0.0.0 --port $AiPort"
+    }
     Write-Host "  [2/3] AI    ($AiPort)..." -ForegroundColor Green
     $proc = Start-Process -FilePath cmd.exe `
         -ArgumentList '/k', $aiCmd `
