@@ -97,6 +97,21 @@ test.describe('P1 - 照片快速选择', () => {
     await expect.poll(() => selectedCount(page)).toBe(3)
   })
 
+  // 右键菜单是 teleport 到 body 的浮层。图库缩略图加载、虚拟列表重排会触发滚动事件，
+  // 组件会在滚动时收起菜单（AdaptiveMenu.handleScroll），CI 机器负载高时更容易发生。
+  // 这里只对“打开菜单”这一步做有限重试，菜单内容的断言一条不减。
+  async function openContextMenu(photo: Locator, menu: Locator, expected: string) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await photo.click({ button: 'right' })
+      try {
+        await expect(menu).toContainText(expected, { timeout: 2_000 })
+        return
+      } catch (error) {
+        if (attempt === 2) throw error
+      }
+    }
+  }
+
   test('右键已选照片操作整组，右键未选照片保留选区', async ({ page, request }, testInfo) => {
     const probe = await requirePhotos(request, testInfo, 4, 50)
     if (!probe.ok) return
@@ -110,21 +125,20 @@ test.describe('P1 - 照片快速选择', () => {
     await expect.poll(() => selectedCount(page)).toBe(2)
 
     const menu = page.getByRole('menu', { name: '照片操作' })
-    await photos.nth(0).click({ button: 'right' })
-    await expect(menu).toContainText('已选 2 项')
+    await openContextMenu(photos.nth(0), menu, '已选 2 项')
     await expect(menu.getByRole('menuitem', { name: '下载所选' })).toBeVisible()
     await menu.getByRole('menuitem', { name: '移到回收站' }).click()
     await expect(page.getByText(/确定要删除选中的 2 张照片/)).toBeVisible()
     await page.getByRole('button', { name: '取消', exact: true }).click()
     await expect(page.locator('.responsive-dialog-leave-active')).toHaveCount(0)
 
-    await photos.nth(2).click({ button: 'right' })
+    await openContextMenu(photos.nth(2), menu, '移到回收站')
     await menu.getByRole('menuitem', { name: '移到回收站' }).click()
     await expect(page.getByText(/确定要删除选中的 1 张照片/)).toBeVisible()
     await page.getByRole('button', { name: '取消', exact: true }).click()
     await expect(page.locator('.responsive-dialog-leave-active')).toHaveCount(0)
 
-    await photos.nth(2).click({ button: 'right' })
+    await openContextMenu(photos.nth(2), menu, '查看详情')
     await menu.getByRole('menuitem', { name: '查看详情' }).click()
     await expect(page.getByRole('button', { name: '查看元数据' })).toHaveAttribute('aria-expanded', 'true')
     await expect.poll(() => selectedCount(page)).toBe(2)
