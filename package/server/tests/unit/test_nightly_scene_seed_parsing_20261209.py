@@ -77,7 +77,7 @@ def test_seed_default_scenes_skips_blank_names_and_degrades_invalid_columns(scen
             {"id": "not-a-uuid", "name": "无合法 id 的景区", "description": "d", "level": "abc",
              "address": "a", "latitude": "not-a-number", "longitude": "also-bad", "radius": "oops",
              "polygon": ""},
-            {"id": str(uuid4()), "name": "正常景区", "description": "", "level": "5A",
+            {"id": str(uuid4()), "name": "正常景区", "description": "", "level": "5",
              "address": "北京", "latitude": "39.9", "longitude": "116.4", "radius": "120",
              "polygon": "[[39.8, 116.3], [39.8, 116.5], [40.0, 116.5]]"},
         ],
