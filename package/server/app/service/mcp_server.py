@@ -24,6 +24,7 @@ from sqlalchemy import String, cast, func, or_
 
 from app.crud import album as crud_album
 from app.crud.agent_token import get_token_by_string
+from app.db.models.album import Album
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.image_description import ImageDescription
 from app.db.models.ocr import OCR
@@ -31,11 +32,13 @@ from app.db.models.photo import Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.session import SessionLocal
 from app.service.agent.album_p0 import build_person_timeline, investigate_memory_clues, photo_contexts
+from app.schemas.agent_token import AGENT_TOKEN_READ_SCOPES, AGENT_TOKEN_SUPPORTED_SCOPES
+from app.schemas.album import AlbumCreate
 from app.service.agent.actions import propose_album_plan
 
 
-SUPPORTED_SCOPES = frozenset({"photos:read", "albums:read", "people:read", "albums:propose"})
-READ_SCOPES = frozenset({"photos:read", "albums:read", "people:read"})
+SUPPORTED_SCOPES = frozenset(AGENT_TOKEN_SUPPORTED_SCOPES)
+READ_SCOPES = frozenset(AGENT_TOKEN_READ_SCOPES)
 READ_ONLY_ANNOTATIONS = ToolAnnotations(
     read_only_hint=True,
     destructive_hint=False,
@@ -43,6 +46,12 @@ READ_ONLY_ANNOTATIONS = ToolAnnotations(
     open_world_hint=False,
 )
 PROPOSAL_ANNOTATIONS = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=False,
+    idempotent_hint=False,
+    open_world_hint=False,
+)
+WRITE_ANNOTATIONS = ToolAnnotations(
     read_only_hint=False,
     destructive_hint=False,
     idempotent_hint=False,
@@ -137,8 +146,8 @@ issuer_url, resource_url = _endpoint_urls()
 mcp = MCPServer(
     "TrailSnap",
     title="TrailSnap 相册",
-    description="安全查询照片与回忆，并创建必须由用户在 TrailSnap 中确认的相册提案。",
-    instructions="所有结果均属于 Agent Token 的所有者。候选回忆是可解释线索；相册提案不会直接执行，必须把 approval_url 交给用户确认。",
+    description="安全查询照片与回忆，创建待用户确认的相册提案，并在授予相应写权限时执行直接相册整理。",
+    instructions="所有结果均属于 Agent Token 的所有者。候选回忆是可解释线索；propose_album_organization 不会直接执行，必须把 approval_url 交给用户确认；create_album 与 add_photos_to_album 需要 albums:write 权限。",
     version="0.2.0",
     token_verifier=AgentTokenVerifier(),
     auth=AuthSettings(
@@ -356,6 +365,107 @@ def propose_album_organization(
             "approval_url": _approval_url(plan.id),
             "preview": plan.preview,
             "notice": "计划尚未执行。请让用户打开 approval_url，在 TrailSnap 中查看并明确确认。",
+        }
+
+
+def _parse_uuid(value: str, label: str) -> UUID:
+    try:
+        return UUID(str(value))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ToolError(f"{label}格式无效") from exc
+
+
+def _parse_photo_uuids(photo_ids: list[str], *, allow_empty: bool = False) -> list[UUID]:
+    parsed = list(dict.fromkeys(_parse_uuid(item, "photo_id") for item in (photo_ids or [])))
+    if not parsed and not allow_empty:
+        raise ToolError("至少需要提供 1 张照片 ID")
+    if len(parsed) > 500:
+        raise ToolError("单次最多操作 500 张照片")
+    return parsed
+
+
+@mcp.tool(structured_output=True, annotations=WRITE_ANNOTATIONS)
+def create_album(
+    name: str,
+    description: Optional[str] = None,
+    photo_ids: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """直接创建普通相册并可选加入照片（需要 albums:write 权限）。"""
+    user_id = _principal("albums:write")
+    clean_name = str(name or "").strip()
+    if not clean_name or len(clean_name) > 100:
+        raise ToolError("相册名称不能为空且不能超过 100 个字符")
+    parsed_photo_ids = _parse_photo_uuids(photo_ids or [], allow_empty=True)
+
+    with SessionLocal() as db:
+        try:
+            album = crud_album.create_album(
+                db=db,
+                album=AlbumCreate(
+                    name=clean_name,
+                    description=description,
+                    type="user",
+                    photo_ids=parsed_photo_ids,
+                ),
+                user_id=user_id,
+            )
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        return {
+            "album_id": str(album.id),
+            "name": album.name,
+            "description": album.description,
+            "photo_count": int(album.num_photos or 0),
+            "cover_photo_id": str(album.cover_id) if album.cover_id else None,
+            "created_at": album.create_time.isoformat() if album.create_time else None,
+        }
+
+
+@mcp.tool(structured_output=True, annotations=WRITE_ANNOTATIONS)
+def add_photos_to_album(
+    album_id: str,
+    photo_ids: list[str],
+) -> dict[str, Any]:
+    """向当前用户拥有的普通相册添加照片（需要 albums:write 权限）。"""
+    user_id = _principal("albums:write")
+    parsed_album_id = _parse_uuid(album_id, "album_id")
+    parsed_photo_ids = _parse_photo_uuids(photo_ids, allow_empty=False)
+
+    with SessionLocal() as db:
+        album = (
+            db.query(Album)
+            .filter(
+                Album.id == parsed_album_id,
+                Album.owner_id == user_id,
+                Album.vault_id.is_(None),
+            )
+            .first()
+        )
+        if not album:
+            raise ToolError("目标相册不存在或无权修改")
+        if album.type != "user":
+            raise ToolError("仅支持向普通相册添加照片")
+
+        owned_count = (
+            db.query(Photo.id)
+            .filter(
+                Photo.id.in_(parsed_photo_ids),
+                Photo.owner_id == user_id,
+                Photo.is_deleted.is_(False),
+            )
+            .count()
+        )
+        if owned_count != len(parsed_photo_ids):
+            raise ToolError("部分照片不存在或不属于当前用户")
+
+        added_count = crud_album.batch_update_album_association(
+            db, parsed_photo_ids, parsed_album_id, "add_to_album", user_id=user_id
+        )
+        db.refresh(album)
+        return {
+            "album_id": str(album.id),
+            "added_count": added_count,
+            "photo_count": int(album.num_photos or 0),
         }
 
 

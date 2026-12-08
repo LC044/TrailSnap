@@ -16,6 +16,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api import agent_token as tokens_api
+from app.schemas.agent_token import AGENT_TOKEN_SUPPORTED_SCOPES
 
 
 pytestmark = [pytest.mark.smoke, pytest.mark.module_agent]
@@ -97,7 +98,7 @@ def test_create_token_persists_when_password_matches():
     assert result is fake_row
 
 
-@pytest.mark.parametrize("scopes", [[], ["photos:read", "photos:delete"]])
+@pytest.mark.parametrize("scopes", [[], ["photos:read", "photos:purge"], ["privacy:read"]])
 def test_create_token_rejects_empty_or_unknown_scopes(scopes):
     user = _user()
     payload = SimpleNamespace(
@@ -107,6 +108,34 @@ def test_create_token_rejects_empty_or_unknown_scopes(scopes):
         with pytest.raises(HTTPException) as exc_info:
             tokens_api.create_token(token_in=payload, db=object(), current_user=user)
     assert exc_info.value.status_code == 400
+
+
+def test_create_token_accepts_all_supported_write_and_high_risk_scopes():
+    user = _user()
+    db = object()
+    all_scopes = list(AGENT_TOKEN_SUPPORTED_SCOPES)
+    payload = SimpleNamespace(
+        name="full-agent",
+        password="correct",
+        expires_at=datetime(2030, 1, 1, tzinfo=timezone.utc),
+        scopes=all_scopes,
+    )
+    fake_row = _token_row(name="full-agent", scopes=all_scopes)
+
+    with patch.object(tokens_api.crud_user, "authenticate", return_value=user):
+        with patch.object(
+            tokens_api.crud_agent_token, "create_agent_token", return_value=fake_row
+        ) as create_call:
+            result = tokens_api.create_token(token_in=payload, db=db, current_user=user)
+
+    create_call.assert_called_once_with(
+        db=db,
+        user_id=user.id,
+        name="full-agent",
+        expires_at=payload.expires_at,
+        scopes=all_scopes,
+    )
+    assert result is fake_row
 
 
 def test_delete_token_returns_404_when_crud_reports_missing():

@@ -4,7 +4,7 @@
 
 核心说明：所有命令需在终端执行，格式统一为 `trailsnap <command> <subcommand> [options]`。涉及 API 交互的命令（如 photos、locations 等）需先通过 `config set` 配置 API 地址和 Token，否则会直接报错并退出。
 
-> 使用 `ts_` Agent Token 时，服务端仅允许 Token scopes 覆盖的只读接口。删除、toolbox、上传和任务变更等写命令会返回 403；人工管理请使用正常用户登录获得的 JWT。
+> 使用 `ts_` Agent Token 时，服务端会按创建令牌时勾选的只读、写入与高危权限（`photos:read`、`photos:upload`、`photos:write`、`albums:write`、`people:write`、`stories:write`、`tasks:read`、`tasks:write`、`photos:delete`、`toolbox:execute` 等）放行对应接口。永久清空回收站、隐私保险箱与系统设置等高敏操作仍仅限用户登录获得的 JWT。
 
 ## 输出格式参数
 

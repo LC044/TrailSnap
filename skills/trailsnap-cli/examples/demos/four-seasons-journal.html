@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>四时手账 · 岁时风物日记本</title>
+  <style>
+    :root {
+      --paper: #faf6ef;
+      --paper-warm: #f2ebe0;
+      --paper-card: #fffdf8;
+      --ink: #3f3228;
+      --ink-soft: #6e5c4e;
+      --muted: #8a7968;
+      --line: rgba(110, 92, 78, 0.16);
+      --theme: #4c7a6b;
+      --theme-soft: rgba(76, 122, 107, 0.11);
+      --stamp: #b84434;
+      --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Georgia", serif;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    body[data-season="spring"] { --theme: #4c7a6b; --theme-soft: rgba(76, 122, 107, 0.12); }
+    body[data-season="summer"] { --theme: #2e6b7e; --theme-soft: rgba(46, 107, 126, 0.12); }
+    body[data-season="autumn"] { --theme: #b55338; --theme-soft: rgba(181, 83, 56, 0.12); }
+    body[data-season="winter"] { --theme: #3d536b; --theme-soft: rgba(61, 83, 107, 0.12); }
+    body[data-season="all"]    { --theme: #6b5344; --theme-soft: rgba(107, 83, 68, 0.11); }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background:
+        radial-gradient(circle at 12% 10%, var(--theme-soft), transparent 40%),
+        radial-gradient(circle at 88% 90%, rgba(181, 130, 82, 0.08), transparent 42%),
+        var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.85;
+      min-height: 100vh;
+      transition: background 0.45s ease;
+    }
+
+    .shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+    }
+
+    /* 顶部卷首 */
+    .masthead {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 1.25rem;
+      padding-bottom: 1.4rem;
+      border-bottom: 1px dashed var(--line);
+      margin-bottom: 1.5rem;
+    }
+
+    .masthead-kicker {
+      font-size: 0.78rem;
+      letter-spacing: 0.28em;
+      color: var(--theme);
+      margin-bottom: 0.4rem;
+      font-weight: 600;
+    }
+
+    .masthead h1 {
+      font-family: var(--serif);
+      font-size: clamp(1.85rem, 3.6vw, 2.65rem);
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+
+    .masthead-sub {
+      margin-top: 0.4rem;
+      color: var(--ink-soft);
+      font-size: 0.94rem;
+    }
+
+    .masthead-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      align-items: center;
+    }
+
+    .btn {
+      cursor: pointer;
+      font-family: var(--sans);
+      font-size: 0.84rem;
+      padding: 0.48rem 1rem;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper-card);
+      color: var(--ink-soft);
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover { border-color: var(--theme); color: var(--theme); }
+    .btn.active { background: var(--theme); color: #fffdf8; border-color: var(--theme); }
+
+    /* 四时筛选与风物印章条 */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.9rem;
+      margin-bottom: 1.75rem;
+    }
+
+    .season-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+
+    .season-pill {
+      cursor: pointer;
+      border: 1px solid var(--line);
+      background: var(--paper-warm);
+      color: var(--ink-soft);
+      border-radius: 999px;
+      padding: 0.4rem 0.95rem;
+      font-size: 0.84rem;
+      transition: all 0.2s ease;
+    }
+
+    .season-pill:hover { border-color: var(--theme); color: var(--ink); }
+    .season-pill.active {
+      background: var(--theme);
+      border-color: var(--theme);
+      color: #fffdf8;
+      box-shadow: 0 4px 14px rgba(63, 50, 40, 0.12);
+    }
+
+    .category-stamps {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+
+    .stamp-chip {
+      cursor: pointer;
+      border: 1px dashed rgba(184, 68, 52, 0.35);
+      background: transparent;
+      color: var(--ink-soft);
+      border-radius: 6px;
+      padding: 0.26rem 0.72rem;
+      font-size: 0.8rem;
+      font-family: var(--serif);
+      transition: all 0.2s ease;
+    }
+
+    .stamp-chip:hover { border-color: var(--stamp); color: var(--stamp); }
+    .stamp-chip.active {
+      background: rgba(184, 68, 52, 0.09);
+      border-style: solid;
+      border-color: var(--stamp);
+      color: var(--stamp);
+      font-weight: 600;
+    }
+
+    /* 桌面端摊开式双页手账 + 丝带书签 */
+    .book-stage {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+    }
+
+    .book-spread {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--paper-card);
+      border-radius: 14px;
+      border: 1px solid rgba(110, 92, 78, 0.18);
+      box-shadow:
+        0 20px 50px rgba(63, 50, 40, 0.11),
+        0 4px 12px rgba(63, 50, 40, 0.05);
+      overflow: hidden;
+      min-height: 600px;
+      position: relative;
+    }
+
+    /* 书脊中缝阴影 */
+    .book-spread::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 44px;
+      transform: translateX(-50%);
+      pointer-events: none;
+      background: linear-gradient(
+        to right,
+        transparent,
+        rgba(82, 62, 44, 0.06) 44%,
+        rgba(60, 42, 26, 0.13) 50%,
+        rgba(82, 62, 44, 0.06) 56%,
+        transparent
+      );
+      z-index: 2;
+    }
+
+    .book-page {
+      padding: clamp(1.6rem, 3vw, 2.8rem);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      background:
+        repeating-linear-gradient(
+          to bottom,
+          transparent 0,
+          transparent 33px,
+          rgba(110, 92, 78, 0.045) 34px
+        ),
+        var(--paper-card);
+    }
+
+    .book-page.left { border-right: 1px solid rgba(110, 92, 78, 0.08); }
+
+    /* 右侧实体丝带书签 */
+    .ribbons {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      padding: 1.8rem 0;
+      margin-left: -4px;
+      z-index: 3;
+    }
+
+    .ribbon {
+      cursor: pointer;
+      writing-mode: vertical-rl;
+      padding: 0.9rem 0.45rem;
+      border: none;
+      border-radius: 0 8px 8px 0;
+      font-family: var(--serif);
+      font-size: 0.82rem;
+      letter-spacing: 0.18em;
+      color: rgba(255, 253, 248, 0.92);
+      box-shadow: 3px 4px 10px rgba(40, 30, 20, 0.16);
+      transition: transform 0.2s ease, filter 0.2s ease;
+    }
+
+    .ribbon:hover { transform: translateX(4px); filter: brightness(1.08); }
+    .ribbon.active { transform: translateX(7px); font-weight: 700; }
+    .ribbon[data-s="spring"] { background: #4c7a6b; }
+    .ribbon[data-s="summer"] { background: #2e6b7e; }
+    .ribbon[data-s="autumn"] { background: #b55338; }
+    .ribbon[data-s="winter"] { background: #3d536b; }
+
+    /* 照片与和纸胶带质感 */
+    .photo-pin {
+      position: relative;
+      background: #fff;
+      padding: 10px 10px 16px;
+      border-radius: 4px;
+      box-shadow: 0 8px 24px rgba(63, 50, 40, 0.13);
+      transform: rotate(-0.8deg);
+      margin-bottom: 1.25rem;
+      cursor: zoom-in;
+      transition: transform 0.28s ease;
+    }
+
+    .photo-pin:hover { transform: rotate(0deg) scale(1.012); }
+
+    .photo-pin::before {
+      content: "";
+      position: absolute;
+      top: -10px;
+      left: 50%;
+      width: 88px;
+      height: 22px;
+      transform: translateX(-50%) rotate(2.5deg);
+      background: rgba(214, 188, 146, 0.62);
+      border-left: 1px dashed rgba(140, 110, 75, 0.25);
+      border-right: 1px dashed rgba(140, 110, 75, 0.25);
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+    }
+
+    .photo-pin img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      display: block;
+      border-radius: 2px;
+    }
+
+    .photo-caption-line {
+      margin-top: 0.65rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .photo-coord {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.72rem;
+      opacity: 0.85;
+    }
+
+    /* 手账正文元素 */
+    .entry-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+
+    .date-block .date-day {
+      font-family: var(--serif);
+      font-size: 2rem;
+      font-weight: 600;
+      color: var(--theme);
+      line-height: 1.1;
+    }
+
+    .date-block .date-meta {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 0.2rem;
+    }
+
+    .postmark {
+      border: 2px solid var(--stamp);
+      color: var(--stamp);
+      border-radius: 999px;
+      padding: 0.35rem 0.75rem;
+      font-family: var(--serif);
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      transform: rotate(6deg);
+      background: rgba(184, 68, 52, 0.04);
+      white-space: nowrap;
+    }
+
+    .entry-title {
+      font-family: var(--serif);
+      font-size: clamp(1.35rem, 2.2vw, 1.7rem);
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 0.75rem;
+      line-height: 1.4;
+    }
+
+    .entry-quote {
+      font-family: var(--serif);
+      font-size: 1.02rem;
+      color: var(--theme);
+      padding: 0.75rem 1rem;
+      border-left: 3px solid var(--theme);
+      background: var(--theme-soft);
+      border-radius: 0 8px 8px 0;
+      margin-bottom: 1.15rem;
+    }
+
+    .entry-body {
+      font-size: 0.96rem;
+      color: var(--ink-soft);
+      line-height: 1.95;
+      margin-bottom: 1.4rem;
+      text-align: justify;
+    }
+
+    .entry-footer-notes {
+      margin-top: auto;
+      padding-top: 1rem;
+      border-top: 1px dashed var(--line);
+      display: grid;
+      gap: 0.5rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .note-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      align-items: center;
+    }
+
+    .tag-pill {
+      display: inline-block;
+      padding: 0.12rem 0.55rem;
+      border-radius: 999px;
+      background: var(--paper-warm);
+      color: var(--ink-soft);
+      font-size: 0.75rem;
+    }
+
+    /* 书页右下角随手小札 */
+    .handnote-box {
+      margin-top: 0.9rem;
+      padding: 0.85rem 1rem;
+      border-radius: 10px;
+      background: var(--paper-warm);
+      border: 1px solid var(--line);
+      font-size: 0.85rem;
+      color: var(--ink-soft);
+    }
+
+    .handnote-label {
+      font-family: var(--serif);
+      font-size: 0.76rem;
+      letter-spacing: 0.12em;
+      color: var(--theme);
+      margin-bottom: 0.25rem;
+      font-weight: 600;
+    }
+
+    /* 翻页控制器 */
+    .pager {
+      margin-top: 1.4rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .pager-info {
+      font-family: var(--serif);
+      font-size: 0.92rem;
+      color: var(--ink-soft);
+    }
+
+    .pager-dots {
+      display: flex;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .pager-dot {
+      cursor: pointer;
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(110, 92, 78, 0.22);
+      transition: all 0.2s ease;
+    }
+
+    .pager-dot.active {
+      width: 24px;
+      background: var(--theme);
+    }
+
+    /* 岁时长卷总览视图 */
+    .scroll-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 1.4rem;
+    }
+
+    .scroll-card {
+      background: var(--paper-card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(63, 50, 40, 0.06);
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .scroll-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 14px 32px rgba(63, 50, 40, 0.12);
+    }
+
+    .scroll-img-wrap {
+      position: relative;
+      cursor: zoom-in;
+      overflow: hidden;
+      aspect-ratio: 16 / 10;
+    }
+
+    .scroll-img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.5s ease;
+    }
+
+    .scroll-card:hover .scroll-img-wrap img { transform: scale(1.04); }
+
+    .scroll-term {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 0.2rem 0.65rem;
+      border-radius: 999px;
+      background: rgba(250, 246, 239, 0.92);
+      color: var(--ink);
+      font-family: var(--serif);
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+
+    .scroll-body {
+      padding: 1.2rem 1.25rem 1.35rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      flex: 1;
+    }
+
+    .scroll-meta {
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .scroll-body h3 {
+      font-family: var(--serif);
+      font-size: 1.15rem;
+      color: var(--ink);
+      line-height: 1.4;
+    }
+
+    .scroll-body p {
+      font-size: 0.88rem;
+      color: var(--ink-soft);
+      line-height: 1.75;
+    }
+
+    .scroll-foot {
+      margin-top: auto;
+      padding-top: 0.7rem;
+      border-top: 1px dashed var(--line);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    /* 灯箱弹窗 */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(34, 26, 20, 0.84);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      z-index: 50;
+    }
+
+    .lightbox.open { display: flex; }
+
+    .lightbox-card {
+      max-width: 960px;
+      width: 100%;
+      max-height: 92vh;
+      overflow-y: auto;
+      background: var(--paper-card);
+      border-radius: 16px;
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+      position: relative;
+    }
+
+    .lightbox-media {
+      background: #1f1914;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 360px;
+    }
+
+    .lightbox-media img {
+      width: 100%;
+      max-height: 84vh;
+      object-fit: contain;
+      display: block;
+    }
+
+    .lightbox-info {
+      padding: 1.8rem 1.6rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+
+    .lightbox-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: rgba(255, 253, 248, 0.92);
+      color: var(--ink);
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+
+    .footer-sign {
+      margin-top: 3rem;
+      text-align: center;
+      font-family: var(--serif);
+      font-size: 0.86rem;
+      color: var(--muted);
+      letter-spacing: 0.14em;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 900px) {
+      .book-spread { grid-template-columns: 1fr; min-height: auto; }
+      .book-spread::after { display: none; }
+      .book-page.left { border-right: none; border-bottom: 1px dashed var(--line); }
+      .ribbons { display: none; }
+      .lightbox-card { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      body { background: #fff; }
+      .toolbar, .masthead-actions, .pager, .ribbons, .lightbox { display: none !important; }
+      .book-stage { display: none !important; }
+      .scroll-grid { display: grid !important; grid-template-columns: 1fr 1fr; }
+      .scroll-card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body data-season="spring">
+  <div class="shell">
+    <header class="masthead">
+      <div>
+        <div class="masthead-kicker">四时流转 · 一年十二帖</div>
+        <h1>四时手账 · 岁时风物日记本</h1>
+        <p class="masthead-sub">春雾园林、盛夏旷野、秋夜灯火、冬日雪岭——把散落四季的晴雨与心绪，按节气一页一页贴进本子里。</p>
+      </div>
+      <div class="masthead-actions">
+        <button class="btn active" id="modeBookBtn" type="button">手账双页翻阅</button>
+        <button class="btn" id="modeScrollBtn" type="button">岁时长卷总览</button>
+        <button class="btn" id="printBtn" type="button">打印 / 导出 PDF</button>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="season-tabs" role="tablist" aria-label="按季节浏览">
+        <button class="season-pill active" data-season="spring" type="button">🌱 春 · 烟雨新绿</button>
+        <button class="season-pill" data-season="summer" type="button">🌊 夏 · 旷野海风</button>
+        <button class="season-pill" data-season="autumn" type="button">🏮 秋 · 丹霞灯火</button>
+        <button class="season-pill" data-season="winter" type="button">❄️ 冬 · 晴雪归途</button>
+        <button class="season-pill" data-season="all" type="button">📖 全年十二帖</button>
+      </div>
+
+      <div class="category-stamps" aria-label="按风物分类筛选">
+        <button class="stamp-chip active" data-cat="all" type="button">全部风物</button>
+        <button class="stamp-chip" data-cat="古镇水巷" type="button">古镇水巷</button>
+        <button class="stamp-chip" data-cat="山川湖海" type="button">山川湖海</button>
+        <button class="stamp-chip" data-cat="旷野雪山" type="button">旷野雪山</button>
+        <button class="stamp-chip" data-cat="人间烟火" type="button">人间烟火</button>
+      </div>
+    </div>
+
+    <!-- 手账双页模式 -->
+    <section id="bookView">
+      <div class="book-stage">
+        <article class="book-spread" id="bookSpread">
+          <div class="book-page left" id="leftPage"></div>
+          <div class="book-page right" id="rightPage"></div>
+        </article>
+        <aside class="ribbons" aria-label="季节丝带书签">
+          <button class="ribbon active" data-s="spring" type="button">春信</button>
+          <button class="ribbon" data-s="summer" type="button">夏风</button>
+          <button class="ribbon" data-s="autumn" type="button">秋实</button>
+          <button class="ribbon" data-s="winter" type="button">冬藏</button>
+        </aside>
+      </div>
+
+      <nav class="pager" aria-label="手账翻页">
+        <button class="btn" id="prevBtn" type="button">← 上一页</button>
+        <div class="pager-dots" id="pagerDots"></div>
+        <div class="pager-info" id="pagerInfo">第 1 / 12 帖</div>
+        <button class="btn" id="nextBtn" type="button">下一页 →</button>
+      </nav>
+    </section>
+
+    <!-- 长卷总览模式 -->
+    <section id="scrollView" class="scroll-grid hidden"></section>
+
+    <footer class="footer-sign">谨以行影集 TrailSnap 珍藏岁时与山海</footer>
+  </div>
+
+  <!-- 灯箱大图 -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="手账照片详情">
+    <div class="lightbox-card">
+      <button class="lightbox-close" id="lightboxClose" type="button" aria-label="关闭">×</button>
+      <div class="lightbox-media">
+        <img id="lbImg" src="" alt="" />
+      </div>
+      <div class="lightbox-info">
+        <div class="masthead-kicker" id="lbTerm"></div>
+        <h2 class="entry-title" id="lbTitle"></h2>
+        <div class="entry-quote" id="lbQuote"></div>
+        <p class="entry-body" id="lbBody"></p>
+        <div class="entry-footer-notes" id="lbMeta"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const ENTRIES = [
+      {
+        id: 1,
+        season: "spring",
+        seasonLabel: "春 · 烟雨新绿",
+        solarTerm: "清明 · 四月芳菲",
+        date: "2025.04.05",
+        city: "浙江 · 桐庐",
+        coord: "29°47′N · 119°41′E",
+        weather: "微雨转晴 · 17℃",
+        category: "山川湖海",
+        companions: ["林夏"],
+        tags: ["春水", "薄雾", "一叶舟", "江南清晨"],
+        img: "assets/spring-mist-boat.webp",
+        title: "春水初生时，一叶轻舟划破江雾",
+        quote: "“雾还没散尽，整条江面像摊开了一张刚刚洇湿的宣纸。”",
+        body: "清晨六点醒来推开木窗，远山还浸在乳白色的晨雾里。两岸新绿刚刚冒出嫩尖，一叶小舟慢悠悠穿过水面的留白。什么话都不用多说，站在岸边听浆声和风吹过芦苇的声音，就知道春天真的来了。",
+        handnote: "今天没赶景点，在江边长椅坐到十点，喝了两杯热桂花茶。"
+      },
+      {
+        id: 2,
+        season: "spring",
+        seasonLabel: "春 · 烟雨新绿",
+        solarTerm: "谷雨 · 园林细雨",
+        date: "2025.04.20",
+        city: "江苏 · 苏州园林",
+        coord: "31°19′N · 120°37′E",
+        weather: "薄雾湿润 · 21℃",
+        category: "古镇水巷",
+        companions: ["林夏"],
+        tags: ["5A景区", "白墙黛瓦", "石桥", "倒影"],
+        img: "assets/suzhou-garden-mist.webp",
+        title: "石桥与水雾，把喧嚣隔在了院墙外",
+        quote: "“水面把人潮与亭台收进薄雾的边界，连倒影都变得温柔。”",
+        body: "谷雨这天进园子，池面上刚升起一阵淡淡的水雾，八角亭的飞檐探出绿树，游人在小石桥上来来往往。蹲在池边拍下这张倒影时，突然觉得江南的好，不在宏大叙事里，就在这半池新绿和潮湿的青苔气味里。",
+        handnote: "园子门外买了两支白玉兰，别在帆布包带子上香了整条街。"
+      },
+      {
+        id: 3,
+        season: "spring",
+        seasonLabel: "春 · 烟雨新绿",
+        solarTerm: "立夏前夕 · 小巷绿荫",
+        date: "2025.05.02",
+        city: "江苏 · 苏州平江路",
+        coord: "31°18′N · 120°38′E",
+        weather: "多云清和 · 23℃",
+        category: "古镇水巷",
+        companions: ["林夏", "阿哲"],
+        tags: ["平江路", "水巷长廊", "倒影", "古街"],
+        img: "assets/suzhou-pingjianglu.webp",
+        title: "倒影里的长廊，比岸边更安稳",
+        quote: "“水波微微晃着白墙花窗，好像把旧时光轻轻揉了一遍。”",
+        body: "沿河漫步的时候抬头看满树合欢与老榆树垂下来的新叶，一转身，整排粉墙黛瓦全跌进了墨绿色的河心里。和朋友约好以后每年春末都要挑个南方小城走一走，趁着夏天还没变得滚烫。",
+        handnote: "在河边茶馆坐到日头偏西，阿哲在临窗的本子上画了三笔飞檐。"
+      },
+      {
+        id: 4,
+        season: "summer",
+        seasonLabel: "夏 · 旷野海风",
+        solarTerm: "芒种 · 山水入画",
+        date: "2024.06.14",
+        city: "广西 · 桂林漓江",
+        coord: "24°59′N · 110°28′E",
+        weather: "晴间云 · 28℃",
+        category: "山川湖海",
+        companions: ["林夏"],
+        tags: ["5A景区", "喀斯特峰林", "竹筏", "暮色云影"],
+        img: "assets/guilin-lijiang.webp",
+        title: "竹筏撑过百里画廊时，晚云刚染上金边",
+        quote: "“山峰立在江水两旁，像一本被摊开太久、却永远读不完的山水卷。”",
+        body: "六月的风从江面上吹过来，带着草木和湿润岩石的味道。傍晚光线最软，喀斯特山峦一层层退向天边，竹筏上的船夫轻轻点篙，水波荡开的银亮纹路把夏天的烦躁一下子熨平了。",
+        handnote: "下了竹筏去吃了刚出锅的米粉，加了两勺酸笋和油炸花生。"
+      },
+      {
+        id: 5,
+        season: "summer",
+        seasonLabel: "夏 · 旷野海风",
+        solarTerm: "小暑 · 万顷风吹草",
+        date: "2024.07.18",
+        city: "内蒙古 · 呼伦贝尔",
+        coord: "49°12′N · 119°46′E",
+        weather: "天高气爽 · 22℃",
+        category: "旷野雪山",
+        companions: ["阿哲", "老周"],
+        tags: ["草原绿野", "公路自驾", "远山", "盛夏"],
+        img: "assets/hulunbuir-grassland.webp",
+        title: "风把整片丘陵吹成绿浪，路直直通向云底",
+        quote: "“只有在望不到边际的绿色里，才会真正体会到什么叫‘风很大，日子很长’。”",
+        body: "逃离三十七度的城市火炉，一路往北开进呼伦贝尔。车窗全部摇下来，草原的风呼呼地灌进车厢，把草坡揉出一道道会流动的纹路。老周把车停在土路边，三个人坐在草地上一直聊到日落。",
+        handnote: "公路两旁开了好多野黄花，晚上在牧民家喝了咸奶茶，睡得特别沉。"
+      },
+      {
+        id: 6,
+        season: "summer",
+        seasonLabel: "夏 · 旷野海风",
+        solarTerm: "大暑 · 高原蓝湾",
+        date: "2024.08.03",
+        city: "云南 · 泸沽湖畔",
+        coord: "27°42′N · 100°47′E",
+        weather: "澄明透亮 · 20℃",
+        category: "山川湖海",
+        companions: ["独行"],
+        tags: ["高原湖泊", "晴空白云", "蓝调", "夏日避暑"],
+        img: "assets/plateau-azure-lake.webp",
+        title: "湖水把夏天的天空整片接住了",
+        quote: "“站在高处的松林间往下一望，心里的褶皱像被湖风一寸寸吹平。”",
+        body: "环湖走了一小半，在半山腰突然看到这个无人打扰的小湾。没有喧嚣的游船，只有远山静静躺着，几朵很低的白云慢慢从山脊飘过去。那刻记在相册里的话只有四个字：风很安静。",
+        handnote: "在湖边捡了一块被水磨圆的白石头，一直放在旅行包夹层里。"
+      },
+      {
+        id: 7,
+        season: "autumn",
+        seasonLabel: "秋 · 丹霞灯火",
+        solarTerm: "秋分 · 夕照长影",
+        date: "2024.09.22",
+        city: "甘肃 · 张掖七彩丹霞",
+        coord: "38°50′N · 100°08′E",
+        weather: "秋阳斜照 · 18℃",
+        category: "旷野雪山",
+        companions: ["阿哲", "老周"],
+        tags: ["5A景区", "七彩丹霞", "剪影", "大西北"],
+        img: "assets/zhangye-danxia.webp",
+        title: "千万年的赤色山脊，被我们踩成了一排长长的影子",
+        quote: "“人站在亿万年前沉积出的赭红大地前，影子拉得比岁月还长。”",
+        body: "赶在太阳沉下去前的最后二十分钟跑上观景台。金红的侧光照在丹霞波浪上，颜色像刚出窑的釉。我们几个人并肩站成一排，地面上的剪影连绵着落进山谷，回来翻相册时这张总让人笑出声。",
+        handnote: "西北的晚风很凉，老周把冲锋衣让给了刚喊冷的人。"
+      },
+      {
+        id: 8,
+        season: "autumn",
+        seasonLabel: "秋 · 丹霞灯火",
+        solarTerm: "寒露 · 徽州夜色",
+        date: "2025.10.02",
+        city: "安徽 · 黄山呈坎",
+        coord: "29°55′N · 118°16′E",
+        weather: "微凉星夜 · 19℃",
+        category: "人间烟火",
+        companions: ["父母家人", "林夏"],
+        tags: ["5A景区", "非遗鱼灯", "古镇夜游", "国庆"],
+        img: "assets/chengkan-fish-lamp.webp",
+        title: "扛起七米大鱼灯穿街走巷，整条古镇都热腾起来",
+        quote: "“这尾红鱼比我的行囊还大，可人一举起它，快乐就重得像满城星光。”",
+        body: "古巷里锣鼓一响，鱼灯摇摇晃晃地游过马头墙下。大家笑着簇拥过去搭一把手，暖红的宣纸光映在每个人脸上——原来长辈们在灯光下笑起来的样子，和二十年前一模一样。",
+        handnote: "当晚还放了满河荷花灯和烟火，回到民宿已经是十一点半。"
+      },
+      {
+        id: 9,
+        season: "autumn",
+        seasonLabel: "秋 · 丹霞灯火",
+        solarTerm: "霜降 · 海上明月",
+        date: "2025.10.05",
+        city: "浙江 · 舟山跨海大桥",
+        coord: "30°01′N · 121°56′E",
+        weather: "海风微咸 · 21℃",
+        category: "山川湖海",
+        companions: ["林夏"],
+        tags: ["跨海大桥", "海上明月", "暮色", "海边"],
+        img: "assets/zhoushan-bridge-moon.webp",
+        title: "大海上的圆月升起来时，长桥成了温柔的剪影",
+        quote: "“月亮那么亮，长桥这么长，坐在海堤上突然什么烦心事都想不起来了。”",
+        body: "沿着海堤一直等到傍晚，天色从淡蓝退成藕粉，跨海大桥的橘红索塔悄悄点亮，一轮满月正好挂在桥塔上方。货轮慢吞吞驶过海峡，身边有人靠着吹海风，这一幕值得记住很久很久。",
+        handnote: "隔天清晨五点半又来同一处堤坝，等了整片橘子海日出。"
+      },
+      {
+        id: 10,
+        season: "winter",
+        seasonLabel: "冬 · 晴雪归途",
+        solarTerm: "大雪 · 冰川蓝空",
+        date: "2024.12.08",
+        city: "四川 · 川西达古冰川",
+        coord: "32°13′N · 102°45′E",
+        weather: "高海拔晴雪 · -6℃",
+        category: "旷野雪山",
+        companions: ["独行"],
+        tags: ["雪山冰川", "冬季限定", "纯净白雪", "蓝天"],
+        img: "assets/winter-snow-ridge.webp",
+        title: "站在四千多米的纯白雪线前，风声都变成了清澈的回响",
+        quote: "“世界被大雪删繁就简，只剩下深蓝的天空与沉默的山脊。”",
+        body: "冬天进山最怕大雾，那天运气极好，推开缆车门就是万里无云。踩在嘎吱作响的积雪上缓缓喘气，每呼吸一口都是冷冽干净的高原空气，突然觉得一年的忙碌在这里被轻轻清零了。",
+        handnote: "在山顶邮局给父母和自己各寄了一张雪山明信片。"
+      },
+      {
+        id: 11,
+        season: "winter",
+        seasonLabel: "冬 · 晴雪归途",
+        solarTerm: "冬至 · 日照金山",
+        date: "2024.12.21",
+        city: "云南 · 梅里雪山飞来寺",
+        coord: "28°26′N · 98°53′E",
+        weather: "晴冷晨光 · -3℃",
+        category: "旷野雪山",
+        companions: ["独行"],
+        tags: ["日照金山", "雪山日出", "冬至", "许愿"],
+        img: "assets/golden-alpenglow-peak.webp",
+        title: "冬至的第一缕霞光，刚好吻亮了主峰尖顶",
+        quote: "“天还没全亮，满天红云先替人间把群峰点成了金色灯塔。”",
+        body: "裹着羽绒服在观景台站了一个小时，手都快冻僵了，就在想是不是要错过的时候，东边云隙突然裂开一道火红的光——整座雪峰瞬间烧成赤金，旁边所有举着相机的人轻声发出了一阵叹息。",
+        handnote: "看完日照金山下楼吃了一大碗滚烫的牦牛肉面。"
+      },
+      {
+        id: 12,
+        season: "winter",
+        seasonLabel: "冬 · 晴雪归途",
+        solarTerm: "岁暮 · 满城祈愿",
+        date: "2025.12.31",
+        city: "江西 · 上饶望仙夜宴",
+        coord: "28°33′N · 117°56′E",
+        weather: "微寒烟火 · 6℃",
+        category: "人间烟火",
+        companions: ["父母家人", "林夏"],
+        tags: ["跨年", "孔明灯", "烟花", "新年祈愿"],
+        img: "assets/sky-lanterns-fireworks.webp",
+        title: "漫天灯火往上飞的时候，新的一年就在心里悄悄落笔了",
+        quote: "“成千上万盏暖橙天灯飘进黑夜，像把人间的愿望一一写寄给春天。”",
+        body: "把一年的最后一晚留给了家人和灯火。抬起头时，烟花正从飞檐之上落下来，无数盏孔明灯像星星一样慢慢飘远。站在温暖的人群里回看过去这一整年走过的山海与城市，只觉得心满意足。",
+        handnote: "天灯上写的是：愿家人平安，明年还要一起看更多风景。"
+      }
+    ];
+
+    let state = {
+      season: "spring",
+      cat: "all",
+      mode: "book",
+      pageIndex: 0
+    };
+
+    function getFiltered() {
+      return ENTRIES.filter(item => {
+        const sOk = state.season === "all" || item.season === state.season;
+        const cOk = state.cat === "all" || item.category === state.cat;
+        return sOk && cOk;
+      });
+    }
+
+    function openLightbox(entry) {
+      document.getElementById("lbImg").src = entry.img;
+      document.getElementById("lbImg").alt = entry.title;
+      document.getElementById("lbTerm").textContent = `${entry.solarTerm} · ${entry.date}`;
+      document.getElementById("lbTitle").textContent = entry.title;
+      document.getElementById("lbQuote").textContent = entry.quote;
+      document.getElementById("lbBody").textContent = entry.body;
+      document.getElementById("lbMeta").innerHTML = `
+        <div class="note-row">📍 ${entry.city} <span class="photo-coord">${entry.coord}</span></div>
+        <div class="note-row">🌤️ ${entry.weather} · 同行：${entry.companions.join("、")}</div>
+        <div class="note-row">${entry.tags.map(t => `<span class="tag-pill">#${t}</span>`).join("")}</div>
+      `;
+      document.getElementById("lightbox").classList.add("open");
+    }
+
+    function renderBook(list) {
+      const left = document.getElementById("leftPage");
+      const right = document.getElementById("rightPage");
+      const dots = document.getElementById("pagerDots");
+      const info = document.getElementById("pagerInfo");
+
+      if (!list.length) {
+        left.innerHTML = `<div style="margin:auto;text-align:center;color:var(--muted);">当前季节与分类下暂无对应手账页</div>`;
+        right.innerHTML = `<div style="margin:auto;text-align:center;color:var(--muted);">试试切换到「全部风物」或「全年十二帖」</div>`;
+        dots.innerHTML = "";
+        info.textContent = "0 / 0 帖";
+        return;
+      }
+
+      if (state.pageIndex >= list.length) state.pageIndex = 0;
+      const item = list[state.pageIndex];
+
+      document.body.setAttribute("data-season", item.season);
+      document.querySelectorAll(".ribbon").forEach(r => {
+        r.classList.toggle("active", r.dataset.s === item.season);
+      });
+
+      left.innerHTML = `
+        <div class="photo-pin" id="bookPhotoBtn" title="点击放大查看照片详情">
+          <img src="${item.img}" alt="${item.title}" />
+          <div class="photo-caption-line">
+            <span>📍 ${item.city}</span>
+            <span class="photo-coord">${item.coord}</span>
+          </div>
+        </div>
+        <div class="handnote-box">
+          <div class="handnote-label">✎ 随手边栏小札</div>
+          <div>${item.handnote}</div>
+        </div>
+        <div class="entry-footer-notes">
+          <div class="note-row">同行人：<strong>${item.companions.join("、")}</strong> · 天气：${item.weather}</div>
+          <div class="note-row">${item.tags.map(t => `<span class="tag-pill">#${t}</span>`).join("")}</div>
+        </div>
+      `;
+
+      right.innerHTML = `
+        <div class="entry-top">
+          <div class="date-block">
+            <div class="date-day">${item.date}</div>
+            <div class="date-meta">${item.seasonLabel} · ${item.category}</div>
+          </div>
+          <div class="postmark">${item.solarTerm}</div>
+        </div>
+        <h2 class="entry-title">${item.title}</h2>
+        <div class="entry-quote">${item.quote}</div>
+        <p class="entry-body">${item.body}</p>
+        <div class="entry-footer-notes">
+          <div class="note-row" style="justify-content:space-between;">
+            <span>收录于《四时手账》第 ${String(item.id).padStart(2, "0")} 帖</span>
+            <span>点击左侧相纸可放大细读</span>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("bookPhotoBtn").addEventListener("click", () => openLightbox(item));
+
+      info.textContent = `第 ${state.pageIndex + 1} / ${list.length} 帖`;
+      dots.innerHTML = list.map((e, i) =>
+        `<button class="pager-dot ${i === state.pageIndex ? "active" : ""}" data-idx="${i}" type="button" aria-label="第${i + 1}帖"></button>`
+      ).join("");
+      dots.querySelectorAll(".pager-dot").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.pageIndex = Number(btn.dataset.idx);
+          render();
+        });
+      });
+    }
+
+    function renderScroll(list) {
+      const wrap = document.getElementById("scrollView");
+      if (!list.length) {
+        wrap.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:3rem;color:var(--muted);">当前筛选下暂无手账，试试切换「全部风物」或「全年十二帖」。</div>`;
+        return;
+      }
+      wrap.innerHTML = list.map(item => `
+        <article class="scroll-card">
+          <div class="scroll-img-wrap" data-id="${item.id}">
+            <img src="${item.img}" alt="${item.title}" loading="lazy" />
+            <span class="scroll-term">${item.solarTerm}</span>
+          </div>
+          <div class="scroll-body">
+            <div class="scroll-meta">
+              <span>${item.date} · ${item.city}</span>
+              <span>${item.category}</span>
+            </div>
+            <h3>${item.title}</h3>
+            <p>${item.body}</p>
+            <div class="scroll-foot">
+              <span>同行：${item.companions.join("、")}</span>
+              <span>点击图片细看 ↗</span>
+            </div>
+          </div>
+        </article>
+      `).join("");
+
+      wrap.querySelectorAll(".scroll-img-wrap").forEach(el => {
+        el.addEventListener("click", () => {
+          const found = ENTRIES.find(x => x.id === Number(el.dataset.id));
+          if (found) openLightbox(found);
+        });
+      });
+    }
+
+    function render() {
+      const list = getFiltered();
+      document.body.setAttribute("data-season", state.season);
+
+      document.querySelectorAll(".season-pill").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.season === state.season);
+      });
+      document.querySelectorAll(".stamp-chip").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.cat === state.cat);
+      });
+
+      const isBook = state.mode === "book";
+      document.getElementById("bookView").classList.toggle("hidden", !isBook);
+      document.getElementById("scrollView").classList.toggle("hidden", isBook);
+      document.getElementById("modeBookBtn").classList.toggle("active", isBook);
+      document.getElementById("modeScrollBtn").classList.toggle("active", !isBook);
+
+      renderBook(list);
+      renderScroll(list);
+    }
+
+    document.querySelectorAll(".season-pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.season = btn.dataset.season;
+        state.pageIndex = 0;
+        render();
+      });
+    });
+
+    document.querySelectorAll(".ribbon").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.season = btn.dataset.s;
+        state.pageIndex = 0;
+        state.mode = "book";
+        render();
+      });
+    });
+
+    document.querySelectorAll(".stamp-chip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.cat = btn.dataset.cat;
+        state.pageIndex = 0;
+        render();
+      });
+    });
+
+    document.getElementById("modeBookBtn").addEventListener("click", () => { state.mode = "book"; render(); });
+    document.getElementById("modeScrollBtn").addEventListener("click", () => { state.mode = "scroll"; render(); });
+    document.getElementById("printBtn").addEventListener("click", () => window.print());
+
+    document.getElementById("prevBtn").addEventListener("click", () => {
+      const list = getFiltered();
+      if (!list.length) return;
+      state.pageIndex = (state.pageIndex - 1 + list.length) % list.length;
+      renderBook(list);
+    });
+
+    document.getElementById("nextBtn").addEventListener("click", () => {
+      const list = getFiltered();
+      if (!list.length) return;
+      state.pageIndex = (state.pageIndex + 1) % list.length;
+      renderBook(list);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (document.getElementById("lightbox").classList.contains("open")) {
+        if (e.key === "Escape") document.getElementById("lightbox").classList.remove("open");
+        return;
+      }
+      if (state.mode === "book") {
+        const list = getFiltered();
+        if (!list.length) return;
+        if (e.key === "ArrowLeft") {
+          state.pageIndex = (state.pageIndex - 1 + list.length) % list.length;
+          renderBook(list);
+        } else if (e.key === "ArrowRight") {
+          state.pageIndex = (state.pageIndex + 1) % list.length;
+          renderBook(list);
+        }
+      }
+    });
+
+    document.getElementById("lightboxClose").addEventListener("click", () => {
+      document.getElementById("lightbox").classList.remove("open");
+    });
+    document.getElementById("lightbox").addEventListener("click", (e) => {
+      if (e.target.id === "lightbox") e.target.classList.remove("open");
+    });
+
+    render();
+  </script>
+</body>
+</html>

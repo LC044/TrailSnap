@@ -133,7 +133,7 @@ test.describe("Tokens 令牌管理 @views-coverage", () => {
     const createBtn = page.getByRole("button", { name: "创建第一个令牌" })
     await expect(createBtn).toBeVisible()
     await createBtn.click({ timeout: 60_000 })
-    await expect(page.locator(".el-dialog__title", { hasText: "新增令牌" })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole("dialog", { name: "新增令牌" })).toBeVisible({ timeout: 5_000 })
   })
 
   test("创建弹窗 -> POST /api/tokens -> 成功 toast + 重新拉取", async ({ page }) => {
@@ -177,7 +177,8 @@ test.describe("Tokens 令牌管理 @views-coverage", () => {
     await expect.poll(() => getCalls.length, { timeout: 5_000 }).toBeGreaterThan(0)
 
     await page.getByRole("button", { name: "新增令牌" }).first().click()
-    await expect(page.locator(".el-dialog__title", { hasText: "新增令牌" })).toBeVisible({ timeout: 5_000 })
+    const dialog = page.getByRole("dialog", { name: "新增令牌" })
+    await expect(dialog).toBeVisible({ timeout: 5_000 })
 
     // Element Plus form-item 的 label 渲染为 div；用 getByLabel 命中 input
     await page.getByLabel("令牌名称").fill("OpenClaw")
@@ -185,20 +186,21 @@ test.describe("Tokens 令牌管理 @views-coverage", () => {
 
     // el-date-picker 直接写 ISO 字符串不生效，这里通过 el-date-picker 的 input
     // 写入一个可被 Date 解析的本地时间并触发 change
-    const dateInput = page.locator('.el-dialog input[placeholder="选择过期时间"]').first()
+    const dateInput = dialog.locator('input[placeholder="选择过期时间"]').first()
     await dateInput.fill("2099-12-31 23:59:59")
     await dateInput.press("Enter")
 
-    await page.locator(".el-dialog").getByRole("button", { name: "确定" }).click()
+    await dialog.getByRole("button", { name: "确定" }).click()
 
     await expect.poll(() => postBodies.length, { timeout: 5_000 }).toBeGreaterThan(0)
     const body = postBodies[0] as Record<string, unknown>
     expect(body).toMatchObject({ name: "OpenClaw", password: "hunter2" })
+    expect(body.scopes).toEqual(["photos:read", "albums:read", "people:read"])
     expect(typeof body.expires_at).toBe("string")
     // 成功 toast
     await expect(page.locator(".el-message", { hasText: "令牌创建成功" })).toBeVisible({ timeout: 5_000 })
     // 弹窗关闭
-    await expect(page.locator(".el-dialog__title", { hasText: "新增令牌" })).not.toBeVisible({ timeout: 5_000 })
+    await expect(dialog).not.toBeVisible({ timeout: 5_000 })
     // 创建成功后应再次拉取列表（getCalls 增长）
     await expect.poll(() => getCalls.length, { timeout: 5_000 }).toBeGreaterThan(1)
   })

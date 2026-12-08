@@ -77,8 +77,12 @@ async def test_mcp_protocol_lists_tools_and_owner_scopes_results(mcp_db):
             assert {tool.name for tool in tools.tools} == {
                 "search_photos", "list_albums", "list_people",
                 "investigate_memory", "get_person_timeline", "propose_album_organization",
+                "create_album", "add_photos_to_album",
             }
-            query_tools = [tool for tool in tools.tools if tool.name != "propose_album_organization"]
+            query_tools = [
+                tool for tool in tools.tools
+                if tool.name not in {"propose_album_organization", "create_album", "add_photos_to_album"}
+            ]
             assert all(tool.annotations and tool.annotations.read_only_hint for tool in query_tools)
             assert all(tool.annotations and tool.annotations.destructive_hint is False for tool in tools.tools)
 
@@ -161,12 +165,68 @@ def test_approval_url_uses_public_app_origin(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_mcp_direct_album_write_tools_require_scope_and_enforce_ownership(mcp_db):
+    owner, stranger = uuid4(), uuid4()
+    p1, p2, foreign_photo = uuid4(), uuid4(), uuid4()
+    foreign_album = uuid4()
+    with mcp_db() as db:
+        db.add_all([
+            User(id=owner, username="owner", hashed_password="x"),
+            User(id=stranger, username="stranger", hashed_password="x"),
+            Photo(id=p1, owner_id=owner, filename="a.jpg", file_path="a.jpg", file_type=FileType.image, photo_time=datetime(2025, 5, 2, 10), is_deleted=False),
+            Photo(id=p2, owner_id=owner, filename="b.jpg", file_path="b.jpg", file_type=FileType.image, photo_time=datetime(2025, 5, 2, 11), is_deleted=False),
+            Photo(id=foreign_photo, owner_id=stranger, filename="c.jpg", file_path="c.jpg", file_type=FileType.image, photo_time=datetime(2025, 5, 2, 12), is_deleted=False),
+            Album(id=foreign_album, owner_id=stranger, name="他人相册", type="user", num_photos=0),
+        ])
+        db.commit()
+
+    denied_context = _auth(owner, ["albums:read", "albums:propose"])
+    try:
+        async with Client(mcp_server.mcp) as client:
+            denied = await client.call_tool("create_album", {"name": "直接相册", "photo_ids": [str(p1)]})
+            assert denied.is_error is True
+            assert "albums:write" in denied.content[0].text
+    finally:
+        auth_context_var.reset(denied_context)
+
+    write_context = _auth(owner, ["albums:write"])
+    try:
+        async with Client(mcp_server.mcp) as client:
+            created = await client.call_tool("create_album", {
+                "name": "苏州周末", "description": "园林漫步", "photo_ids": [str(p1)],
+            })
+            assert created.is_error is False
+            album_id = created.structured_content["album_id"]
+            assert created.structured_content["photo_count"] == 1
+            assert created.structured_content["cover_photo_id"] == str(p1)
+
+            added = await client.call_tool("add_photos_to_album", {
+                "album_id": album_id, "photo_ids": [str(p2)],
+            })
+            assert added.is_error is False
+            assert added.structured_content["added_count"] == 1
+            assert added.structured_content["photo_count"] == 2
+
+            foreign_album_err = await client.call_tool("add_photos_to_album", {
+                "album_id": str(foreign_album), "photo_ids": [str(p1)],
+            })
+            assert foreign_album_err.is_error is True
+
+            foreign_photo_err = await client.call_tool("add_photos_to_album", {
+                "album_id": album_id, "photo_ids": [str(foreign_photo)],
+            })
+            assert foreign_photo_err.is_error is True
+    finally:
+        auth_context_var.reset(write_context)
+
+
+@pytest.mark.asyncio
 async def test_agent_token_verifier_rejects_expired_and_preserves_scopes(mcp_db):
     owner = uuid4()
     with mcp_db() as db:
         db.add(User(id=owner, username="owner", hashed_password="x"))
         db.add_all([
-            AgentToken(id=uuid4(), user_id=owner, name="mcp", token="ts_valid", expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1), scopes=["photos:read", "albums:propose"], is_deleted=False),
+            AgentToken(id=uuid4(), user_id=owner, name="mcp", token="ts_valid", expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1), scopes=["photos:read", "albums:propose", "albums:write", "photos:upload", "photos:delete"], is_deleted=False),
             AgentToken(id=uuid4(), user_id=owner, name="expired", token="ts_expired", expires_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1), scopes=list(mcp_server.READ_SCOPES), is_deleted=False),
         ])
         db.commit()
@@ -175,6 +235,6 @@ async def test_agent_token_verifier_rejects_expired_and_preserves_scopes(mcp_db)
     access = await verifier.verify_token("ts_valid")
     assert access is not None
     assert access.subject == str(owner)
-    assert access.scopes == ["photos:read", "albums:propose"]
+    assert access.scopes == ["photos:read", "albums:propose", "albums:write", "photos:upload", "photos:delete"]
     assert await verifier.verify_token("ts_expired") is None
     assert await verifier.verify_token("jwt_not_allowed") is None
