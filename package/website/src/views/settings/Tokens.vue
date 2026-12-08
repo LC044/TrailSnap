@@ -120,7 +120,7 @@
           <template #default="{ row }">
             <div class="flex flex-wrap gap-1">
               <el-tag
-                v-for="scope in row.scopes.slice(0, 4)"
+                v-for="scope in (row.scopes || []).slice(0, 4)"
                 :key="scope"
                 :type="scopeTagType(scope)"
                 size="small"
@@ -129,12 +129,12 @@
                 {{ scopeLabel(scope) }}
               </el-tag>
               <el-tooltip
-                v-if="row.scopes.length > 4"
-                :content="row.scopes.slice(4).map(scopeLabel).join('、')"
+                v-if="(row.scopes || []).length > 4"
+                :content="(row.scopes || []).slice(4).map(scopeLabel).join('、')"
                 placement="top"
               >
                 <el-tag size="small" type="info" effect="plain" class="cursor-default">
-                  +{{ row.scopes.length - 4 }}
+                  +{{ (row.scopes || []).length - 4 }}
                 </el-tag>
               </el-tooltip>
             </div>
@@ -200,7 +200,7 @@
 
         <div class="flex flex-wrap gap-1">
           <el-tag
-            v-for="scope in token.scopes"
+            v-for="scope in (token.scopes || [])"
             :key="scope"
             :type="scopeTagType(scope)"
             size="small"
