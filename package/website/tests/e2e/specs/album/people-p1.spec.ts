@@ -677,4 +677,74 @@ test.describe.serial('P1 - 人物相册', () => {
       await restoreMinPhotos(request, authToken, restoreMin)
     }
   })
+
+  test('2.5.18 详情页返回 - 列表保持滚动位置并刷新改名 @p1', async ({ page, request }, testInfo) => {
+    // 矮视口 + 临时身份，保证人物列表一定需要滚动
+    await page.setViewportSize({ width: 390, height: 560 })
+    const restoreMin = await lowerMinPhotos(request, authToken)
+    if (restoreMin === null) {
+      testInfo.skip(true, 'Failed to lower min_photos for scroll restore test.')
+      return
+    }
+    const stamp = Date.now().toString(36)
+    const ids: string[] = []
+    let renamed: { id: string; name: string } | null = null
+    try {
+      for (let i = 0; i < 12; i++) {
+        const c = await createIdentity(request, authToken, { identity_name: `P1-Scroll-${i}-${stamp}` })
+        if (!c) throw new Error('create identity failed')
+        ids.push(c.id)
+      }
+      await lowerMinPhotos(request, authToken)
+      await gotoRetry(page, '/album/people')
+      await page.reload()
+      const cards = page.locator('[data-testid="people-album-grid"] > div')
+      await expect.poll(async () => cards.filter({ hasText: `-${stamp}` }).count(), { timeout: 15_000 }).toBe(12)
+
+      // 滚到底，记下位置，进入最后一张卡片的详情
+      const main = page.locator('main')
+      const savedTop = await main.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+        return el.scrollTop
+      })
+      expect(savedTop, 'people list should be scrollable in a short viewport').toBeGreaterThan(100)
+      await cards.last().click()
+      await page.waitForURL(/\/album\/people\/[0-9a-f-]{36}/i, { timeout: 10_000 })
+      const id = page.url().match(/\/album\/people\/([0-9a-f-]{36})/i)![1]
+      // 记下真实存储的名字（未命名身份显示"未命名"但存的是空），用于还原
+      const listRes = await request.get(
+        `${e2eEnv.apiBaseUrl}/faces/identities?skip=0&limit=100&min_photos=0&types=named&types=unnamed`,
+        { headers: authHeaders(authToken) },
+      )
+      const listBody = (await listRes.json()) as FaceIdentitySummary[] | BaseResponse<FaceIdentitySummary[]>
+      const oldName = (Array.isArray(listBody) ? listBody : listBody.data ?? []).find((i) => i.id === id)?.identity_name ?? ''
+
+      // 在详情页期间改名（模拟用户在详情里编辑），返回后列表应显示新名字
+      const newName = `P1-Renamed-${stamp}`
+      const put = await request.put(`${e2eEnv.apiBaseUrl}/faces/identities/${id}`, {
+        data: { identity_name: newName },
+        headers: authHeaders(authToken),
+      })
+      expect(put.ok()).toBeTruthy()
+      renamed = { id, name: oldName }
+
+      await page.getByRole('button', { name: '返回人物相册', exact: true }).click()
+      await page.waitForURL(/\/album\/people$/, { timeout: 10_000 })
+      await expect(page.getByText(newName).first()).toBeVisible({ timeout: 10_000 })
+      await expect
+        .poll(async () => main.evaluate((el) => el.scrollTop), { timeout: 5_000, message: 'scroll position should be restored' })
+        .toBeGreaterThan(savedTop - 20)
+    } finally {
+      if (renamed && !ids.includes(renamed.id)) {
+        await request.put(`${e2eEnv.apiBaseUrl}/faces/identities/${renamed.id}`, {
+          data: { identity_name: renamed.name },
+          headers: authHeaders(authToken),
+        })
+      }
+      for (const id of ids) {
+        await deleteIdentity(request, authToken, id)
+      }
+      await restoreMinPhotos(request, authToken, restoreMin)
+    }
+  })
 })
