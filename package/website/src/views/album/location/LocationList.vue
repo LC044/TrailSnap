@@ -235,14 +235,8 @@
           </button>
         </div>
 
-        <span
-          v-if="!isChoroplethMap && (showLevelFilter || level === 'scene' || showTopYearFilter)"
-          class="location-dock-sep"
-          aria-hidden="true"
-        ></span>
-
         <!-- Primary Labeled View Mode Switcher (Zero cryptic icon-only guessing!) -->
-        <div class="location-mode-switcher flex items-center gap-0.5" role="tablist" aria-label="足迹浏览视图">
+        <div class="flex max-w-full flex-wrap items-center gap-0.5" role="tablist" aria-label="足迹浏览视图">
           <button
             v-for="tab in modeTabs"
             :key="tab.id"
@@ -257,8 +251,6 @@
             <span>{{ tab.label }}</span>
           </button>
         </div>
-
-        <span class="location-dock-sep" aria-hidden="true"></span>
 
         <!-- Dedicated 3D Globe Entry -->
         <RouterLink
@@ -379,6 +371,7 @@
       :locations="locations"
       :loading="loading"
       :level="level"
+      :scene-filter="filterStatus"
       :statistics="statistics"
       :available-years="availableYears"
       :selected-year="selectedYear"
@@ -390,6 +383,7 @@
       @edit="handleEdit"
       @delete="handleDelete"
       @retry="fetchLocations"
+      @show-cities="changeLevel('city')"
     />
 
     <!-- Trajectory View -->
@@ -542,7 +536,6 @@ const showLevelFilter = computed(() => (
   || viewMode.value === 'timeline'
 ))
 
-const showTopYearFilter = computed(() => !isChoroplethMap.value)
 
 type MobileSheet = 'view' | 'time' | 'level'
 const activeMobileSheet = ref<MobileSheet>('time')
@@ -983,20 +976,15 @@ onMounted(() => {
 }
 
 .location-toolbar-actions.ts-glass-toolbar {
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 6px;
   padding: 5px 6px;
-  border-radius: 999px;
+  border-radius: 22px;
   --glass-tint: var(--location-control);
   border: 1px solid rgba(var(--theme-rgb), 0.18);
   box-shadow: 0 12px 32px var(--location-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
-
-.location-dock-sep {
-  width: 1px;
-  height: 18px;
-  margin-inline: 2px;
-  background: rgba(148, 163, 184, 0.26);
-  flex-shrink: 0;
 }
 
 .location-seg-group {

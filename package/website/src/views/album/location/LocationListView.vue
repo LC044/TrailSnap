@@ -33,11 +33,17 @@
         <span class="atlas-state-rings"></span>
         <MapPin />
       </div>
-      <h2 class="atlas-state-title">{{ hasRangeFilter ? '这段时间还没有位置记录' : '暂无位置信息' }}</h2>
-      <p class="atlas-state-copy">
-        {{ hasRangeFilter ? '换一个年份，或放宽时间范围再看看。' : '照片带上拍摄地点后，这里会自动生长成一本地方图鉴。' }}
-      </p>
-      <RouterLink v-if="level === 'scene' && !hasRangeFilter" to="/settings" class="atlas-state-action">去检查地图与定位设置</RouterLink>
+      <template v-if="level === 'scene'">
+        <h2 class="atlas-state-title">{{ sceneFilter === 'checked' ? '当前范围暂无已打卡景区' : '当前范围暂无景区记录' }}</h2>
+        <p class="atlas-state-copy">景区需要关联照片才会显示为已打卡。只有城市或区县位置的照片，可以在城市视图查看。</p>
+        <button type="button" class="atlas-state-action" @click="$emit('show-cities')">查看城市位置</button>
+      </template>
+      <template v-else>
+        <h2 class="atlas-state-title">{{ hasRangeFilter ? '这段时间还没有位置记录' : '暂无位置信息' }}</h2>
+        <p class="atlas-state-copy">
+          {{ hasRangeFilter ? '换一个年份，或放宽时间范围再看看。' : '照片带上拍摄地点后，这里会自动生长成一本地方图鉴。' }}
+        </p>
+      </template>
     </div>
 
     <!-- Atlas -->
@@ -168,6 +174,7 @@ const props = defineProps<{
   locations: Location[]
   loading: boolean
   level: string
+  sceneFilter: 'all' | 'checked' | 'unchecked'
   statistics?: LocationStatistics | null
   availableYears?: number[]
   selectedYear?: number | null
@@ -182,6 +189,7 @@ defineEmits<{
   (e: 'edit', loc: Location): void
   (e: 'delete', loc: Location): void
   (e: 'retry'): void
+  (e: 'show-cities'): void
 }>()
 
 const scrollRoot = ref<HTMLElement | null>(null)
