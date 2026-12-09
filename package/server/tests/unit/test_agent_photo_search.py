@@ -227,6 +227,30 @@ def test_plan_retries_invalid_json_once_without_format_requirement():
         search_planner.extract_search_plan(model, "上海日落")
 
 
+def test_history_is_merged_into_the_only_system_message():
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+    model = MagicMock()
+    model.bind.return_value.invoke.return_value = SimpleNamespace(content='{"location":"拉萨","description":"布达拉宫"}')
+    history = [HumanMessage(content="去年在拉萨的照片"), AIMessage(content="找到 12 张照片")]
+    plan = search_planner.extract_search_plan(model, "只要有布达拉宫的", history=history)
+    assert plan.location == "拉萨" and plan.description == "布达拉宫"
+    messages = model.bind.return_value.invoke.call_args.args[0]
+    # Chat templates such as the built-in MiniCPM reject a second system message.
+    assert [type(message) for message in messages] == [SystemMessage, HumanMessage]
+    assert "去年在拉萨的照片" in messages[0].content and "找到 12 张照片" in messages[0].content
+    assert messages[1].content == "只要有布达拉宫的"
+
+
+def test_without_history_only_the_rules_are_sent():
+    from langchain_core.messages import HumanMessage, SystemMessage
+    model = MagicMock()
+    model.bind.return_value.invoke.return_value = SimpleNamespace(content='{"description":"海边日落"}')
+    search_planner.extract_search_plan(model, "海边日落")
+    messages = model.bind.return_value.invoke.call_args.args[0]
+    assert [type(message) for message in messages] == [SystemMessage, HumanMessage]
+    assert "历史搜索上下文" not in messages[0].content
+
+
 def test_model_stream_wrapper_accepts_empty_provider_frames():
     from app.service.agent.service import FixedChatOpenAI
     instance = FixedChatOpenAI.__new__(FixedChatOpenAI)

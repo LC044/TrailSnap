@@ -190,8 +190,9 @@ def test_search_planner_keeps_only_unsupported_constraints_quoted_by_user():
     plan = search_planner.extract_search_plan(model, "上海照片", history=history)
     assert plan.location == "上海"
     assert plan.unsupported == ["排除最近删除"]
-    history_prompt = model.bind.return_value.invoke.call_args.args[0][1].content
-    assert "排除最近删除" in history_prompt
+    messages = model.bind.return_value.invoke.call_args.args[0]
+    assert [type(m).__name__ for m in messages] == ["SystemMessage", "HumanMessage"]
+    assert "排除最近删除" in messages[0].content
 
 
 def test_search_planner_resolve_plan_rejects_unsupported_constraints():
