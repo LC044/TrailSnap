@@ -529,7 +529,7 @@ def private_file(photo_id: UUID, db: Session = Depends(_private_db), vault: Priv
     if not path.is_file():
         raise HTTPException(404, "文件不存在")
     media_type = {
-        ".webp": "image/webp", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+        ".webp": "image/webp", ".bmp": "image/bmp", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
     }.get(path.suffix.lower())
     return FileResponse(path, media_type=media_type, filename=photo.filename or path.name,
                         headers={"Cache-Control": "private, no-store"})

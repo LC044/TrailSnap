@@ -60,7 +60,7 @@
           点击或拖拽上传图片/视频
         </div>
         <div class="text-xs text-gray-400 dark:text-gray-500">
-          支持 RAF、NEF、DNG、CR2 / CR3、ARW 等 RAW 照片，以及 HEIC / HEIF、JPG、PNG、GIF、WebP、TIFF 和 MP4、MOV 等视频
+          支持 RAF、NEF、DNG、CR2 / CR3、ARW 等 RAW 照片，以及 HEIC / HEIF、JPG、PNG、GIF、WebP、TIFF、BMP 和 MP4、MOV 等视频
         </div>
       </div>
       <div v-else class="flex flex-wrap justify-center gap-x-3 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
@@ -236,7 +236,7 @@ watch(visibleFiles, async visible => {
   previewRunning = true
   try {
     while (!destroyed) {
-      const file = visibleFiles.value.find(item => !item.preview && !item.previewFailed && item.raw.size <= 12 * 1024 * 1024 && /\.(jpe?g|png|webp|gif)$/i.test(item.raw.name))
+      const file = visibleFiles.value.find(item => !item.preview && !item.previewFailed && item.raw.size <= 12 * 1024 * 1024 && /\.(jpe?g|png|webp|gif|bmp)$/i.test(item.raw.name))
       if (!file) break
       file.previewFailed = true
       // Decode at most one preview at a time and retain only a 96px bitmap.

@@ -508,7 +508,7 @@ async def get_media_file(
     file_size = await run_in_threadpool(os.path.getsize, file_path)
 
     media_type = "application/octet-stream"
-    if ext in ('.png', '.jpg', '.jpeg', '.webp', '.tiff', '.gif'):
+    if ext in ('.png', '.jpg', '.jpeg', '.webp', '.tiff', '.gif', '.bmp'):
         media_type = f"image/{ext.lstrip('.')}"
         if ext == '.jpg': media_type = "image/jpeg"
     elif ext in ('.mp4', '.mov', '.avi', '.mkv', '.webm'):

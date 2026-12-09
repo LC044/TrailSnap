@@ -51,6 +51,7 @@ const MEDIA_EXTENSIONS = new Set([
   '.heic',
   '.heif',
   '.gif',
+  '.bmp',
   '.mp4',
   '.mov',
   '.avi',

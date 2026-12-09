@@ -53,7 +53,7 @@ def test_large_image_warning_retained(tmp_path):
         pass
 
 
-@pytest.mark.parametrize('extension,format', [('heic', 'HEIF'), ('heif', 'HEIF'), ('tif', 'TIFF'), ('gif', 'GIF')])
+@pytest.mark.parametrize('extension,format', [('heic', 'HEIF'), ('heif', 'HEIF'), ('tif', 'TIFF'), ('gif', 'GIF'), ('bmp', 'BMP')])
 def test_supported_image_formats_keep_original_bytes(tmp_path, monkeypatch, extension, format):
     path = tmp_path / f'photo.{extension}'
     Image.new('RGB', (64, 48), 'blue').save(path, format=format)
@@ -65,6 +65,19 @@ def test_supported_image_formats_keep_original_bytes(tmp_path, monkeypatch, exte
     metadata = extract_metadata(str(path), path.name, extract_location_details=False)
     assert (metadata['width'], metadata['height']) == (64, 48)
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize('mode', ['1', 'L', 'P', 'RGB'])
+def test_bmp_color_modes_generate_webp_thumbnails(tmp_path, monkeypatch, mode):
+    path = tmp_path / f'mode_{mode}.bmp'
+    image = Image.new('RGB', (64, 48), 'teal').convert(mode)
+    image.save(path, format='BMP')
+    monkeypatch.setattr(storage, '_get_storage_root', lambda *args: str(tmp_path / 'output'))
+    preview = storage.generate_thumbnail(uuid4(), str(path), uuid4(), config=ImageSettings())
+    assert preview is not None
+    with Image.open(preview) as thumb:
+        assert thumb.format == 'WEBP'
+        assert thumb.size == (64, 48)
 
 
 @pytest.mark.parametrize('shared', [False, True])

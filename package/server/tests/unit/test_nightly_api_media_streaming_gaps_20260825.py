@@ -87,6 +87,7 @@ async def test_get_media_file_404_when_file_missing(tmp_path):
         ("snap.webp", "image/webp"),
         ("snap.tiff", "image/tiff"),
         ("snap.gif", "image/gif"),
+        ("snap.bmp", "image/bmp"),
         ("clip.mp4", "video/mp4"),
         ("clip.mov", "video/quicktime"),
         ("clip.mkv", "video/x-matroska"),

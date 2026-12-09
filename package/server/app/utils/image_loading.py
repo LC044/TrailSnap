@@ -13,7 +13,7 @@ LARGE_IMAGE_PIXELS = 89_478_485
 
 RAW_EXTENSIONS = ('.raf', '.nef', '.nrw', '.dng', '.cr2', '.cr3', '.crw', '.arw', '.sr2', '.srf', '.orf', '.rw2', '.raw', '.pef', '.rwl', '.srw', '.3fr', '.fff', '.iiq', '.kdc', '.dcr', '.mrw', '.x3f')
 
-IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.tif', '.tiff', '.heic', '.heif') + RAW_EXTENSIONS
+IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.tif', '.tiff', '.heic', '.heif', '.bmp') + RAW_EXTENSIONS
 VIDEO_EXTENSIONS = ('.mp4', '.mov', '.avi', '.mkv', '.webm')
 
 

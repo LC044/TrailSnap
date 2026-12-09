@@ -109,9 +109,12 @@ test('streaming worker overlaps hashing and transfer with bounded credits and ex
   } finally { global.Worker = originalWorker }
 })
 
-test('HEIC/HEIF with empty or generic MIME and large videos are accepted', () => {
+test('HEIC/HEIF/BMP with empty or generic MIME and large videos are accepted', () => {
   assert.equal(manual.isSupportedMedia({ name: 'IMG.HEIC', type: '' }), true)
   assert.equal(manual.isSupportedMedia({ name: 'IMG.heif', type: 'application/octet-stream' }), true)
+  assert.equal(manual.isSupportedMedia({ name: 'IMG.BMP', type: '' }), true)
+  assert.equal(manual.isSupportedMedia({ name: 'photo.bmp', type: 'image/bmp' }), true)
+  assert.ok(manual.MEDIA_ACCEPT.split(',').includes('.bmp'))
   assert.equal(manual.isSupportedMedia({ name: 'large.MOV', type: '', size: 8 * 1024 ** 3 }), true)
   assert.equal(manual.isSupportedMedia({ name: 'fake.exe', type: 'image/jpeg' }), false)
 })
