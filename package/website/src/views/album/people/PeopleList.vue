@@ -440,6 +440,7 @@ const fetchIdentities = async () => {
   loading.value = true
   try {
     identities.value = await faceApi.listIdentities(1, 100, filterOptions.value)
+    soloLoaded.value = true
   } catch (e) {
     console.error(e)
     ElMessage.error('获取人物列表失败')
@@ -682,7 +683,6 @@ onMounted(() => {
     fetchGroupAlbums()
   } else {
     fetchIdentities()
-    soloLoaded.value = true
   }
 })
 
