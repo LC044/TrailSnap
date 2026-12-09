@@ -56,7 +56,7 @@ const routes: RouteRecordRaw[] = [
       { path: '', name: 'Home', component: HomePage, meta: { title: '首页', keepAlive: true, navGroup: 'home' } },
       { path: '/album', name: 'AlbumList', component: AlbumList, meta: { title: '智能相册', navGroup: 'albums' } },
       { path: '/album/:id', name: 'AlbumDetail', component: AlbumDetail, meta: { title: '相册详情', navGroup: 'albums' } },
-      { path: '/album/people', name: 'PeopleList', component: PeopleList, meta: { title: '人物相册', navGroup: 'albums', desktopAICapability: 'face' } },
+      { path: '/album/people', name: 'PeopleList', component: PeopleList, meta: { title: '人物相册', keepAlive: true, navGroup: 'albums', desktopAICapability: 'face' } },
       { path: '/album/people/group/:ids', name: 'GroupAlbumDetail', component: GroupAlbumDetail, meta: { title: '合影相册', navGroup: 'albums', desktopAICapability: 'face' } },
       { path: '/album/people/:id/timeline', name: 'PersonTimeline', component: PersonTimeline, meta: { title: '人物时光线', navGroup: 'albums', desktopAICapability: 'face' } },
       { path: '/album/people/:id', name: 'PeopleDetail', component: PeopleDetail, meta: { title: '人物详情', navGroup: 'albums', desktopAICapability: 'face' } },

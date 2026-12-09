@@ -305,8 +305,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, onMounted, onActivated, nextTick } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { faceApi } from '@/api/face'
 import { privacyApi } from '@/api/privacy'
 import { usePrivacyStore } from '@/stores/privacy'
@@ -328,6 +328,8 @@ import IdentityEditDialog from '@/components/IdentityEditDialog.vue'
 import FaceRescanDialog from '@/components/FaceRescanDialog.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
 import { thumbnailUrl } from '@/utils/mediaUrl'
+
+defineOptions({ name: 'PeopleList' })
 
 
 const router = useRouter()
@@ -682,6 +684,51 @@ onMounted(() => {
     fetchIdentities()
     soloLoaded.value = true
   }
+})
+
+// 人物列表由 RouteOutlet 的 KeepAlive 缓存：从人物详情返回时保留列表与滚动位置，
+// 而不是重建页面并回到顶部。主滚动容器 <main> 由各页面共用，因此在离开前记下位置，
+// 重新激活时恢复（与 PhotosPage 相同）。
+const getScrollContainer = () => document.querySelector('main') as HTMLElement | null
+let savedScrollTop = 0
+let activatedBefore = false
+
+onBeforeRouteLeave(() => {
+  savedScrollTop = getScrollContainer()?.scrollTop ?? 0
+})
+
+// 详情页里的改名、隐藏、合并、换封面要反映到缓存的列表上：后台静默刷新，
+// 不切换到骨架屏，避免列表高度塌缩后丢失滚动位置。
+const refreshQuietly = async () => {
+  try {
+    if (viewMode.value === 'group') {
+      if (groupLoaded.value) groupAlbums.value = await faceApi.listGroupAlbums()
+    } else if (soloLoaded.value) {
+      identities.value = await faceApi.listIdentities(1, 100, filterOptions.value)
+    }
+  } catch (e) {
+    console.error(e)
+  }
+}
+
+onActivated(() => {
+  // 首次挂载也会触发 onActivated，此时 onMounted 已负责加载。
+  if (!activatedBefore) {
+    activatedBefore = true
+    return
+  }
+  const queryView = route.query.view as string | undefined
+  if ((queryView === 'solo' || queryView === 'group') && queryView !== viewMode.value) {
+    // 入口显式指定了另一个视图（如首页"快速标注"），按新进入处理
+    switchView(queryView, false)
+    savedScrollTop = 0
+  } else {
+    void refreshQuietly()
+  }
+  void nextTick(() => {
+    const container = getScrollContainer()
+    if (container) container.scrollTop = savedScrollTop
+  })
 })
 </script>
 
