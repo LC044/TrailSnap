@@ -4,7 +4,7 @@
     data-testid="album-timeline"
     class="lm-scrubber fixed right-0 z-40 select-none touch-none transition-opacity duration-200"
     :class="isMobile
-      ? ['top-0 h-[100dvh] max-h-none w-14 cursor-ns-resize', mobileVisible || mobileDragging ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none']
+      ? ['top-0 h-[100dvh] max-h-none w-5 cursor-ns-resize', mobileVisible || mobileDragging ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none']
       : 'right-2.5 top-1/2 h-[min(78vh,680px)] w-28 -translate-y-1/2 cursor-pointer opacity-100'"
     @mousemove="handleMouseMove"
     @mouseleave="handleMouseLeave"
@@ -42,11 +42,17 @@
       </div>
     </template>
 
-    <!-- 移动端：磨砂时间滑块 -->
+    <!--
+      移动端：磨砂时间滑块。时间轨只占屏幕最右侧 20px（w-5），滚动后显示期间
+      不再拦截靠近右边缘的滚动和点按；滑块本身保持完整触控尺寸，向左伸出时间轨。
+      .ts-liquid-glass 自带 position: relative 并覆盖了 absolute，导致 right-[-2px] 失效：
+      滑块按文档流排在 56px 时间轨内、离右边缘约 10px（无右边框的一侧悬空），时间轨收窄后
+      更会被推出屏幕。用 !absolute 恢复设计意图：滑块贴住屏幕右边缘（伸出 2px）。
+    -->
     <div
       v-if="isMobile"
       data-testid="mobile-timeline-thumb"
-      class="ts-liquid-glass absolute right-[-2px] top-0 flex h-14 w-11 flex-col items-center justify-center gap-0.5 rounded-l-2xl rounded-r-md border-r-0 text-[var(--ts-color-text)] will-change-transform"
+      class="ts-liquid-glass !absolute right-[-2px] top-0 flex h-14 w-11 flex-col items-center justify-center gap-0.5 rounded-l-2xl rounded-r-md border-r-0 text-[var(--ts-color-text)] will-change-transform"
       :class="mobileDragging ? 'scale-105 shadow-xl' : 'transition-transform duration-150'"
       :style="{ transform: `translate3d(0, ${mobileThumbTop}px, 0)` }"
       aria-label="拖动浏览照片日期"
