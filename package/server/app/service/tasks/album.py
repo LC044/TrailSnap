@@ -4,6 +4,7 @@ from typing import Dict, Any
 from sqlalchemy.orm import Session
 from app.db.session import SessionLocal
 from app.crud import album as crud_album
+from app.db.sql import in_uuid_values
 from app.db.models.album import Album, AlbumPhoto
 from app.db.models.photo import Photo
 from app.db.models.task import Task, TaskType
@@ -63,7 +64,7 @@ class ScanAlbumStrategy(BaseTaskStrategy):
             if to_remove:
                 db.query(AlbumPhoto).filter(
                     AlbumPhoto.album_id == album_id,
-                    AlbumPhoto.photo_id.in_(to_remove)
+                    in_uuid_values(db, AlbumPhoto.photo_id, to_remove),
                 ).delete(synchronize_session=False)
 
             # Commit changes to album_photos

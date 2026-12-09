@@ -24,7 +24,11 @@ from sqlalchemy import func
 import app.crud.photo
 from app.core.config_manager import config_manager
 from app.crud.photo import save_and_create_photo
-from app.crud.photo_paths import under_directory
+from app.crud.photo_paths import (
+    bucket_folder_children_indexed,
+    count_root_photos_indexed,
+    under_directory,
+)
 from app.dependencies import get_db, BaseResponse
 from app.crud import album as crud_album
 from app.crud import face as crud_face
@@ -386,12 +390,14 @@ def read_photo_folders(
             name = get_root_label(r)
             norm_r = _normalize(r)
 
-            # 计算该根目录下所有照片的总数
-            count = db.query(func.count(Photo.id)).filter(
-                Photo.owner_id == current_user.id,
-                Photo.is_deleted == False,
-                under_directory(norm_r)
-            ).scalar()
+            # 计算该根目录下所有照片的总数（便携库优先走 ix_photos_storage_reference 覆盖索引）
+            count = count_root_photos_indexed(db, current_user.id, norm_r)
+            if count is None:
+                count = db.query(func.count(Photo.id)).filter(
+                    Photo.owner_id == current_user.id,
+                    Photo.is_deleted == False,
+                    under_directory(norm_r)
+                ).scalar()
             
             has_children = False
             if os.path.exists(norm_r) and os.path.isdir(norm_r):
@@ -426,33 +432,37 @@ def read_photo_folders(
             abs_dir = _normalize(os.path.join(norm_r, remainder)) if remainder else norm_r
 
             if os.path.exists(abs_dir) and os.path.isdir(abs_dir):
-                # 一次性取出 abs_dir 子树下所有照片的 file_path，在 Python 里按
-                # 「直属 / 各一级子目录」分桶统计，避免每个子目录各跑一次 count 查询。
-                abs_dir_norm = _normalize(abs_dir)
-                subtree_rows = db.query(Photo.file_path).filter(
-                    Photo.owner_id == current_user.id,
-                    Photo.is_deleted == False,
-                    under_directory(abs_dir)
-                ).all()
+                indexed_buckets = bucket_folder_children_indexed(db, current_user.id, norm_r, remainder)
+                if indexed_buckets is not None:
+                    own_count, child_counts = indexed_buckets
+                else:
+                    # 一次性取出 abs_dir 子树下所有照片的 file_path，在 Python 里按
+                    # 「直属 / 各一级子目录」分桶统计，避免每个子目录各跑一次 count 查询。
+                    abs_dir_norm = _normalize(abs_dir)
+                    subtree_rows = db.query(Photo.file_path).filter(
+                        Photo.owner_id == current_user.id,
+                        Photo.is_deleted == False,
+                        under_directory(abs_dir)
+                    ).all()
 
-                own_count = 0
-                child_counts = {}  # 一级子目录名 -> 该子树照片总数
-                for fp, in subtree_rows:
-                    if not fp:
-                        continue
-                    norm_fp = _normalize(fp)
-                    if norm_fp == abs_dir_norm:
-                        own_count += 1
-                        continue
-                    if not norm_fp.startswith(abs_dir_norm + "/"):
-                        continue
-                    remainder = norm_fp[len(abs_dir_norm) + 1:]
-                    first_sep = remainder.find("/")
-                    if first_sep == -1:
-                        own_count += 1
-                    else:
-                        child_name = remainder[:first_sep]
-                        child_counts[child_name] = child_counts.get(child_name, 0) + 1
+                    own_count = 0
+                    child_counts = {}  # 一级子目录名 -> 该子树照片总数
+                    for fp, in subtree_rows:
+                        if not fp:
+                            continue
+                        norm_fp = _normalize(fp)
+                        if norm_fp == abs_dir_norm:
+                            own_count += 1
+                            continue
+                        if not norm_fp.startswith(abs_dir_norm + "/"):
+                            continue
+                        rem_fp = norm_fp[len(abs_dir_norm) + 1:]
+                        first_sep = rem_fp.find("/")
+                        if first_sep == -1:
+                            own_count += 1
+                        else:
+                            child_name = rem_fp[:first_sep]
+                            child_counts[child_name] = child_counts.get(child_name, 0) + 1
 
                 try:
                     for item in os.listdir(abs_dir):

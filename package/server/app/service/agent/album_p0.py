@@ -161,7 +161,7 @@ def search_ocr_rows(db: Session, user_id: str, query: str, limit: int = 30) -> l
     rows = (
         db.query(OCR, Photo)
         .join(Photo, Photo.id == OCR.photo_id)
-        .filter(Photo.owner_id == user_id, Photo.is_deleted.is_(False), OCR.text.ilike(f"%{query}%"))
+        .filter(Photo.owner_id == user_id, Photo.is_deleted.is_(False), __import__("app.crud.ocr_search", fromlist=["ocr_row_filter_clause"]).ocr_row_filter_clause(db, query))
         .order_by(OCR.text_score.desc(), Photo.photo_time.desc())
         .limit(min(max(limit, 1), 50)).all()
     )
@@ -582,7 +582,7 @@ def investigate_memory_clues(
         pattern = f"%{term}%"
         recall_conditions.append(or_(
             ImageDescription.description.ilike(pattern), ImageDescription.narrative.ilike(pattern),
-            db.query(OCR.id).filter(OCR.photo_id == Photo.id, OCR.text.ilike(pattern)).exists(),
+            __import__("app.crud.ocr_search", fromlist=["ocr_matching_photo_ids_clause"]).ocr_matching_photo_ids_clause(db, term),
         ))
     if semantic_ids:
         recall_conditions.append(Photo.id.in_(semantic_ids))

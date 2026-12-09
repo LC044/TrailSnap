@@ -73,12 +73,22 @@ def clean_database(database: Path, backup_dir: Path, *, apply: bool = False,
             counts_before[table] = connection.execute(
                 "SELECT count(*) FROM " + quoted
             ).fetchone()[0]
+        meta_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(photo_metadata)").fetchall()
+        }
+        if "exif_info" in meta_columns:
+            exif_table = "photo_metadata"
+        elif "photo_exif" in counts_before:
+            exif_table = "photo_exif"
+        else:
+            exif_table = None
+
         keys = Counter()
         # keyset batches avoid accumulating huge legacy JSON strings in memory.
         last_rowid = 0
-        while True:
+        while exif_table is not None:
             rows = connection.execute(
-                "SELECT m.rowid, m.photo_id, m.exif_info FROM photo_metadata m "
+                f"SELECT m.rowid, m.photo_id, m.exif_info FROM {exif_table} m "
                 "JOIN photos p ON p.id=m.photo_id "
                 "WHERE m.rowid>? AND p.file_type='video' AND m.exif_info IS NOT NULL "
                 "ORDER BY m.rowid LIMIT 16", (last_rowid,)
@@ -93,11 +103,11 @@ def clean_database(database: Path, backup_dir: Path, *, apply: bool = False,
                     continue
                 if apply:
                     connection.execute(
-                        "UPDATE photo_metadata SET exif_info=? WHERE photo_id=?",
+                        f"UPDATE {exif_table} SET exif_info=? WHERE photo_id=?",
                         (cleaned, photo_id),
                     )
                     saved = connection.execute(
-                        "SELECT exif_info FROM photo_metadata WHERE photo_id=?",
+                        f"SELECT exif_info FROM {exif_table} WHERE photo_id=?",
                         (photo_id,),
                     ).fetchone()[0]
                     if saved != cleaned:

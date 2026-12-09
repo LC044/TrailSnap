@@ -64,29 +64,44 @@ def search_photo_ids(db: Session, user_id: str, *, start_date=None, end_date=Non
         if max_people is not None:
             query = query.filter(face_count <= max_people)
     if ocr_text:
-        query = query.filter(db.query(OCR.id).filter(
-            OCR.photo_id == Photo.id, OCR.text.ilike(f"%{ocr_text}%")).exists())
+        from app.crud.ocr_search import ocr_matching_photo_ids_clause
+
+        query = query.filter(ocr_matching_photo_ids_clause(db, ocr_text))
     if tags:
         from app.db.models.tag import PhotoTag
         for name in tags:
             query = query.filter(Photo.tags.any(PhotoTag.tag_name == name))
     if description:
+        from app.db.sql import is_sqlite_session
+
         embedding = get_embedding(description, str(owner), db)
+        if is_sqlite_session(db):
+            from app.service.sqlite_vector_cache import sqlite_vector_cache
+
+            has_narrow_filters = any(
+                val is not None and val != [] and val != ""
+                for val in (start, end, location, person_ids, min_people, max_people, ocr_text, tags)
+            )
+            candidate_ids = (
+                {str(row[0]) for row in query.with_entities(Photo.id).all()}
+                if has_narrow_filters
+                else None
+            )
+            if candidate_ids is not None and not candidate_ids:
+                return []
+            ranked = sqlite_vector_cache.rank_ids(
+                db,
+                embedding,
+                user_id=owner,
+                public_only=True,
+                candidate_ids=candidate_ids,
+                max_distance=1.0 - float(threshold),
+                strict_less=False,
+                zero_distance=2.0,
+                tie_break_photo_id_asc=True,
+            )
+            return [str(uid) for uid, _ in ranked]
         query = query.join(ImageVector, ImageVector.photo_id == Photo.id)
-        if db.bind.dialect.name == "sqlite":
-            import numpy as np
-            target = np.asarray(embedding, dtype=float)
-            target_norm = np.linalg.norm(target)
-            rows = query.add_columns(ImageVector.embedding).all()
-            ranked = []
-            for photo_id, _, vector in rows:
-                candidate = np.asarray(vector, dtype=float)
-                norm = np.linalg.norm(candidate) * target_norm
-                score = float(np.dot(candidate, target) / norm) if norm else -1.0
-                if score >= threshold:
-                    ranked.append((str(photo_id), score))
-            ranked.sort(key=lambda row: (-row[1], row[0]))
-            return [row[0] for row in ranked]
         distance = ImageVector.embedding.cosine_distance(embedding)
         query = query.filter(distance <= 1 - threshold).order_by(distance, Photo.id)
     else:

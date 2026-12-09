@@ -32,9 +32,28 @@ class Photo(Base):
             name="fk_photos_privacy_vault", ondelete="RESTRICT",
         ),
         Index("ix_photos_owner_deleted_md5", "owner_id", "is_deleted", "md5", "id"),
-        Index("ix_photos_owner_deleted_id", "owner_id", "is_deleted", "id"),
         Index("ix_photos_file_path", "file_path", postgresql_using="hash"),
-        Index("ix_photos_storage_reference", "owner_id", "storage_root_id"),
+        Index(
+            "ix_photos_storage_reference",
+            "owner_id",
+            "storage_root_id",
+            "is_deleted",
+            "storage_relative_path",
+            postgresql_where=text("storage_root_id IS NOT NULL AND length(storage_relative_path) <= 2048"),
+            sqlite_where=text("storage_root_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_photos_panorama_projection",
+            "panorama_projection",
+            postgresql_where=text("panorama_projection IS NOT NULL"),
+            sqlite_where=text("panorama_projection IS NOT NULL"),
+        ),
+        Index(
+            "ix_photos_deleted_at",
+            "deleted_at",
+            postgresql_where=text("deleted_at IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NOT NULL"),
+        ),
         Index("ix_photos_owner_deleted_time_id", "owner_id", "is_deleted", "photo_time", "id"),
         Index(
             "ix_photos_visible_owner_time",
@@ -66,7 +85,7 @@ class Photo(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     filename = Column(String(255), index=True)
-    photo_time = Column(DateTime, index=True)
+    photo_time = Column(DateTime)
     _file_path = Column("file_path", Text, nullable=False)
     storage_root_id = Column(UUID(as_uuid=True), ForeignKey("storage_roots.id"), nullable=True)
     storage_relative_path = Column(Text, nullable=True)
@@ -77,7 +96,7 @@ class Photo(Base):
     height = Column(Integer)
     duration = Column(Float, default=0)
     image_type = Column(Enum(ImageType))  # Screenshot, Camera, Other
-    panorama_projection = Column(String(32), nullable=True, index=True)
+    panorama_projection = Column(String(32), nullable=True)
     panorama_metadata = Column(JSON, nullable=True)
     panorama_detected = Column(JSON, nullable=True)
     panorama_override = Column(String(16), nullable=True)
@@ -85,7 +104,7 @@ class Photo(Base):
     backup_key = Column(String(255), nullable=True)
     # Task Status Tracking: {"thumbnail": true, "metadata": true, "face": false}
     processed_tasks = Column(JSON, default={})
-    owner_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), index=True)
+    owner_id = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     vault_id = Column(UUID(as_uuid=True), nullable=True)
 
     @hybrid_property
@@ -121,8 +140,8 @@ class Photo(Base):
     is_public = Column(Boolean, Computed("vault_id IS NULL AND NOT is_hidden"))
 
     # Soft delete fields
-    is_deleted = Column(Boolean, nullable=False, default=False, index=True)
-    deleted_at = Column(DateTime, nullable=True, index=True)
+    is_deleted = Column(Boolean, nullable=False, default=False)
+    deleted_at = Column(DateTime, nullable=True)
 
     # Relationships
     albums = relationship("Album", secondary="album_photos", back_populates="photos")
