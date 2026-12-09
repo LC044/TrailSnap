@@ -1,5 +1,5 @@
 <template>
-  <ResponsiveDialog v-if="upload.initialized" v-model="upload.visible" title="上传照片" max-width="42rem"
+  <ResponsiveDialog v-if="upload.initialized" v-model="upload.visible" title="上传照片" max-width="42rem" :glass="false"
     description="收起后继续上传。原文件安全保存后，预览和照片信息会在后台整理。" keep-mounted>
     <MultiFileUpload @upload-complete="complete" @upload-state="updateState" />
   </ResponsiveDialog>
