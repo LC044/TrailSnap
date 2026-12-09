@@ -410,4 +410,53 @@ test.describe('P1 - 移动端照片查看器、网格密度与更多导航', () 
     await expect(thumb.locator('svg')).toHaveCount(2)
     await timeline.dispatchEvent('touchend', { touches: [], changedTouches: [] })
   })
+
+  test('移动端时间轴只占右侧窄条，显示期间靠近右边缘的触摸仍可正常滚动', async ({ page, request }, testInfo) => {
+    const probe = await requirePhotos(request, testInfo, 12, 50)
+    if (!probe.ok) return
+    await page.goto('/photos')
+
+    const timeline = page.getByTestId('album-timeline')
+    await expect(page.locator('[data-photo-id]').first()).toBeVisible({ timeout: 15_000 })
+    // 照片墙挂载后滚动监听才就绪；时间轴显示 1.2 秒后自动隐藏，故滚动直到它出现
+    await expect.poll(async () => {
+      await page.mouse.move(195, 422)
+      await page.mouse.wheel(0, 400)
+      return timeline.getAttribute('class')
+    }, { timeout: 15_000 }).toContain('opacity-100')
+
+    // 时间轴 1.2 秒后会自动隐藏（隐藏时不接收触摸），故在一次 evaluate 内同步完成全部测量
+    const r = await page.evaluate(() => {
+      const hits = (x: number, y: number) => Boolean(document.elementFromPoint(x, y)?.closest('[data-testid="album-timeline"]'))
+      const rail = document.querySelector('[data-testid="album-timeline"]')!.getBoundingClientRect()
+      const thumb = document.querySelector('[data-testid="mobile-timeline-thumb"]')!.getBoundingClientRect()
+      const y = thumb.top > innerHeight / 2 ? 200 : innerHeight - 200
+      return {
+        railWidth: rail.width,
+        railRight: rail.right,
+        thumbWidth: thumb.width,
+        thumbHeight: thumb.height,
+        thumbLeft: thumb.left,
+        thumbGap: innerWidth - thumb.right,
+        nearEdge: hits(innerWidth - 40, y),
+        edge: hits(innerWidth - 6, y),
+        // 滑块在顶部时可能与页头重叠（与原版相同），故检查该点下方的元素栈中有滑块
+        thumb: document.elementsFromPoint(thumb.left + 8, thumb.top + thumb.height / 2)
+          .some((el) => el.matches('[data-testid="mobile-timeline-thumb"]')),
+      }
+    })
+    // 时间轨窄于 24px 且贴住右边缘；滑块保持可触控的完整尺寸
+    expect(r.railWidth).toBeLessThanOrEqual(24)
+    expect(r.railRight).toBeGreaterThanOrEqual(389)
+    expect(r.thumbWidth).toBeGreaterThanOrEqual(40)
+    expect(r.thumbHeight).toBeGreaterThanOrEqual(44)
+    // 滑块贴住屏幕右边缘（right: -2px，无右边框一侧伸出屏幕外 2px），其余部分完整可见
+    expect(r.thumbLeft).toBeGreaterThanOrEqual(0)
+    expect(r.thumbGap).toBeGreaterThanOrEqual(-3)
+    expect(r.thumbGap).toBeLessThanOrEqual(0)
+    // 距右边缘 40px、避开滑块的触摸落到照片墙；最右侧窄条和滑块仍命中时间轴
+    expect(r.nearEdge, 'a touch 40px from the edge must reach the photo wall').toBe(false)
+    expect(r.edge).toBe(true)
+    expect(r.thumb).toBe(true)
+  })
 })
