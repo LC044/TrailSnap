@@ -82,7 +82,7 @@ def get_years(db: Session = Depends(get_db), current_user: User = Depends(deps.g
 
 @router.get("", response_model=List[schemas.Location], summary="获取位置列表")
 def get_locations(
-    level: str = Query('city', regex='^(city|province|district|scene)$', description="分组级别：city 或 province 或 district 或 scene"),
+    level: str = Query('city', regex='^(country|city|province|district|scene)$', description="分组级别：country 或 city 或 province 或 district 或 scene"),
     start_date: str = Query(None, description="开始日期"),
     end_date: str = Query(None, description="结束日期"),
     skip: int = 0,
@@ -97,7 +97,7 @@ def get_locations(
 
 @router.get("/distribution", response_model=List[schemas.LocationBase], summary="获取位置分布数据")
 def get_location_distribution(
-    level: str = Query('city', regex='^(city|province|district|scene)$', description="分组级别：city 或 province 或 district 或 scene"),
+    level: str = Query('city', regex='^(country|city|province|district|scene)$', description="分组级别：country 或 city 或 province 或 district 或 scene"),
     start_date: str = Query(None, description="开始日期"),
     end_date: str = Query(None, description="结束日期"),
     db: Session = Depends(get_db),
@@ -119,7 +119,7 @@ from app.schemas.metadata import PhotoDetail
 
 @router.get("/timeline", response_model=schemas.TimelineResponse, summary="获取足迹时间轴照片")
 def get_timeline_photos(
-    level: str = Query('city', regex='^(city|province|district|scene)$', description="分组级别：city 或 province 或 district 或 scene"),
+    level: str = Query('city', regex='^(country|city|province|district|scene)$', description="分组级别：country 或 city 或 province 或 district 或 scene"),
     skip: int = 0,
     limit: int = 100,
     start_date: str = Query(None, description="开始日期"),
@@ -278,7 +278,7 @@ def delete_scene(
 @router.get("/{name}/photos", response_model=List[Photo], summary="获取位置照片列表")
 def get_location_photos(
     name: str = Path(..., description="位置名称"),
-    level: str = Query('city', regex='^(city|province|district|scene)$', description="分组级别：city 或 province 或 district 或 scene"),
+    level: str = Query('city', regex='^(country|city|province|district|scene)$', description="分组级别：country 或 city 或 province 或 district 或 scene"),
     scene_id: Optional[UUID] = Query(None, description="景区 ID；景区详情优先按 ID 查询"),
     place_key: Optional[str] = Query(None, max_length=2000, description="关联探索的精确行政区标识"),
     start_date: str = Query(None, description="开始日期"),

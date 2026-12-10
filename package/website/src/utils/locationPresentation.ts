@@ -1,6 +1,6 @@
 import type { Photo } from '@/types/album'
 
-export type LocationLevel = 'province' | 'city' | 'district' | 'scene' | 'photo-map'
+export type LocationLevel = 'country' | 'province' | 'city' | 'district' | 'scene' | 'photo-map'
 
 interface LevelMeta {
   /** 量词 + 名词，例如「座城市」。 */
@@ -12,6 +12,7 @@ interface LevelMeta {
 }
 
 const LEVEL_META: Record<string, LevelMeta> = {
+  country: { unit: '个国家/地区', noun: '国家/地区', latin: 'COUNTRIES' },
   province: { unit: '个省份', noun: '省份', latin: 'PROVINCES' },
   city: { unit: '座城市', noun: '城市', latin: 'CITIES' },
   district: { unit: '个区县', noun: '区县', latin: 'DISTRICTS' },

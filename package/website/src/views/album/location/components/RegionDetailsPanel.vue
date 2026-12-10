@@ -42,18 +42,19 @@
     </div>
 
     <!-- Primary Actions Up-Front (Drill-down + Open All Photos) -->
-    <div class="grid gap-2" :class="canDrillDown ? 'grid-cols-2' : 'grid-cols-1'">
+    <div class="grid gap-2" :class="canDrillDown && level !== 'country' ? 'grid-cols-2' : 'grid-cols-1'">
       <button
         v-if="canDrillDown"
         type="button"
-        @click="emit('change-level', level === 'province' ? 'city' : 'district', { zoom: 0.92, center: [], parentRegion: selectedRegion })"
+        @click="handleDrillDown"
         class="region-btn-primary flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-semibold text-white transition-all"
       >
-        <span>进入{{ level === 'province' ? '城市' : '区县' }}地图</span>
+        <span>进入{{ level === 'country' ? '中国省份' : level === 'province' ? '城市' : '区县' }}地图</span>
         <ChevronRight class="w-3.5 h-3.5" />
       </button>
 
       <button
+        v-if="level !== 'country'"
         type="button"
         @click="emit('click-location', selectedRegion, undefined)"
         class="region-btn-secondary flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-semibold transition-all"
@@ -107,6 +108,7 @@
       <div class="flex items-center justify-between">
         <h3 class="section-title">精选光影</h3>
         <button
+          v-if="level !== 'country'"
           type="button"
           @click="emit('click-location', selectedRegion, undefined)"
           class="text-xs font-medium text-primary-500 hover:underline flex items-center gap-0.5"
@@ -258,10 +260,27 @@ const heroCover = computed(() => {
   return lead?.thumbnail || lead?.url || props.regionCoverUrl || ''
 })
 
-const canDrillDown = computed(() => props.level === 'province' || props.level === 'city')
+const canDrillDown = computed(() =>
+  (props.level === 'country' && props.selectedRegion === '中国') ||
+  props.level === 'province' ||
+  props.level === 'city',
+)
+
+const handleDrillDown = () => {
+  if (props.level === 'country') {
+    emit('change-level', 'province', { zoom: 1.28, center: [104.5, 35.6] })
+    return
+  }
+  emit('change-level', props.level === 'province' ? 'city' : 'district', {
+    zoom: 0.92,
+    center: [],
+    parentRegion: props.selectedRegion,
+  })
+}
 
 const levelBadgeLabel = computed(() => {
   const map: Record<string, string> = {
+    country: '国家 / 地区',
     province: '省级图鉴',
     city: '城市图鉴',
     district: '区县图鉴',

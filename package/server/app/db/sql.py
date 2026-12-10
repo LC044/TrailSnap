@@ -118,6 +118,13 @@ def date_only(db, column):
     return cast(column, Date)
 
 
+def hour_bucket(db, column):
+    """Return an hour-granularity bucket so same-day A -> B -> A visits stay ordered."""
+    if db.get_bind().dialect.name == "sqlite":
+        return func.strftime("%Y-%m-%d %H", column)
+    return func.date_trunc("hour", column)
+
+
 def as_date(value) -> date:
     """Normalize a backend date result to ``datetime.date``."""
     if isinstance(value, datetime):

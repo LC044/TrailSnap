@@ -111,6 +111,14 @@ const routes: RouteRecordRaw[] = [
   },
 
   {
+    path: '/life-odyssey',
+    name: 'LifeOdyssey',
+    component: () => import('@/views/album/location/LifeOdysseyView.vue'),
+    props: { standalone: true },
+    meta: { layout: 'blank', title: '人生行迹 · 累积动态足迹', navGroup: 'albums' },
+  },
+
+  {
     path: '/time-compare/:sceneId',
     name: 'LocationTimeCompare',
     component: () => import('@/views/album/location/LocationTimeCompare.vue'),

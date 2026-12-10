@@ -105,9 +105,13 @@
 import { ref, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { echarts } from '@/utils/echarts'
 import { locationService } from '@/api/location'
+import { footprintApi } from '@/api/footprint'
 import type { FootprintRoute } from '@/types/footprint'
 import { injectTheme } from '@/composables/useTheme'
 import { formatCompactCount } from '@/utils/locationPresentation'
+import { thumbnailUrl } from '@/utils/mediaUrl'
+import { CHINA_NATIONAL_SHAPE, WORLD_COUNTRY_SHAPES } from '@/utils/lifeOdysseyWorldGeo'
+import { resolveStopGeography } from '@/utils/lifeOdysseyEngine'
 import { ZoomIn, ZoomOut, RotateCcw, Download } from 'lucide-vue-next'
 import request from '@/utils/request'
 
@@ -157,10 +161,113 @@ const buildNameMap = (geoJson: any): Record<string, string> => {
         if (shortName && shortName !== fullName) {
           nameMap[shortName] = fullName
         }
+        if (f.properties?.nameEn) nameMap[f.properties.nameEn] = fullName
+        if (f.properties?.code) nameMap[f.properties.code] = fullName
       }
     })
   }
   return nameMap
+}
+
+const WORLD_COUNTRY_CENTERS_OVERRIDE: Record<string, [number, number]> = {
+  中国: [104.5, 35.6],
+  美国: [-98.5, 39.8],
+  加拿大: [-106.3, 56.1],
+  俄罗斯: [95.0, 61.5],
+  法国: [2.35, 46.6],
+  英国: [-1.8, 52.8],
+  澳大利亚: [134.5, -25.5],
+  日本: [138.2, 36.5],
+}
+
+const WORLD_NAME_ALIASES: Record<string, string> = (() => {
+  const m: Record<string, string> = {
+    cn: '中国', chn: '中国', china: '中国', 中国: '中国', 中华人民共和国: '中国',
+    hk: '中国', 'hong kong': '中国', 香港: '中国', 中国香港: '中国', 香港特別行政區: '中国', 香港特别行政区: '中国',
+    mo: '中国', macau: '中国', macao: '中国', 澳门: '中国', 澳門: '中国', 中国澳门: '中国', 澳門特別行政區: '中国',
+    tw: '中国', taiwan: '中国', 台湾: '中国', 臺灣: '中国', 台灣: '中国', 中国台湾: '中国', 中國臺灣: '中国',
+    usa: '美国', us: '美国', 'united states': '美国', 'united states of america': '美国',
+    uk: '英国', gb: '英国', gbr: '英国', 'united kingdom': '英国',
+  }
+  for (const c of WORLD_COUNTRY_SHAPES) {
+    m[c.name.toLowerCase()] = c.name
+    m[c.nameEn.toLowerCase()] = c.name
+    m[c.code.toLowerCase()] = c.name
+  }
+  return m
+})()
+
+const normalizeWorldCountryName = (raw: string): string => {
+  const key = (raw || '').trim().toLowerCase()
+  return WORLD_NAME_ALIASES[key] || raw
+}
+
+const buildOfflineWorldGeoBundle = (): CachedGeoBundle => {
+  const allShapes = [CHINA_NATIONAL_SHAPE, ...WORLD_COUNTRY_SHAPES]
+  const features = allShapes.map(c => ({
+    type: 'Feature',
+    properties: {
+      name: c.name,
+      nameEn: c.nameEn,
+      code: c.code,
+      ...(WORLD_COUNTRY_CENTERS_OVERRIDE[c.name] ? { cp: WORLD_COUNTRY_CENTERS_OVERRIDE[c.name] } : {}),
+    },
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: c.rings.map(r => [r]),
+    },
+  }))
+  const geoJson = { type: 'FeatureCollection', features }
+  const spatialIndex = buildGeoSpatialIndex(geoJson)
+  const centers = buildFeatureCenters(geoJson)
+  return { geoJson, spatialIndex, centers }
+}
+
+const fetchWorldDistributionAndCovers = async (
+  startDate?: string,
+  endDate?: string,
+): Promise<{ items: { name: string; count: number }[]; covers: Record<string, string> }> => {
+  const totals = new Map<string, number>()
+  const covers: Record<string, string> = {}
+  const coverScores = new Map<string, number>()
+
+  // Parse single-year filter if applicable
+  let singleYear: number | null = null
+  if (startDate && endDate && startDate.slice(0, 4) === endDate.slice(0, 4) && startDate.endsWith('-01-01') && endDate.endsWith('-12-31')) {
+    singleYear = Number(startDate.slice(0, 4)) || null
+  }
+
+  const [backendDist, fp] = await Promise.all([
+    locationService.getDistribution('country', startDate, endDate).catch(() => null),
+    footprintApi.overview(singleYear).catch(() => null),
+  ])
+
+  if (fp?.cities?.length) {
+    for (const city of fp.cities) {
+      // If custom non-full-year date range is active and backendDist succeeded, use fp only for covers & ungeocoded fallback
+      const geo = resolveStopGeography(city.lat, city.lng, city.province || '', city.country || '')
+      const countryName = geo.isDomestic ? '中国' : normalizeWorldCountryName(geo.country)
+      if (!backendDist || singleYear !== null || (!startDate && !endDate)) {
+        totals.set(countryName, (totals.get(countryName) || 0) + (city.photo_count || 0))
+      }
+      if (city.cover_id && (city.photo_count || 0) > (coverScores.get(countryName) || 0)) {
+        coverScores.set(countryName, city.photo_count || 0)
+        covers[countryName] = thumbnailUrl(city.cover_id)
+      }
+    }
+  }
+
+  if (backendDist?.length && totals.size === 0) {
+    for (const row of backendDist) {
+      const cname = normalizeWorldCountryName(row.name)
+      totals.set(cname, (totals.get(cname) || 0) + (row.count || 0))
+    }
+  }
+
+  return {
+    items: [...totals.entries()].map(([name, count]) => ({ name, count })),
+    covers,
+  }
 }
 
 /* ----------------------- High-Speed Topological Arc Simplifier & Geo Cache ----------------------- */
@@ -601,7 +708,10 @@ const emit = defineEmits<{
   (e: 'change-level', level: string, viewState: { zoom: number; center: number[]; parentRegion?: string }): void
   (e: 'select-region', name: string, count: number): void
   (e: 'update-top-regions', regions: { name: string; count: number }[]): void
+  (e: 'update-world-covers', covers: Record<string, string>): void
 }>()
+
+const worldCoversLocal = ref<Record<string, string>>({})
 
 const interactionRoot = ref<HTMLElement | null>(null)
 const stageTransformLayer = ref<HTMLElement | null>(null)
@@ -904,6 +1014,9 @@ const buildFeatureCenters = (geoJson: any) => {
 }
 
 const resolveCoverUrl = (regionName: string): string => {
+  if (props.level === 'country' && worldCoversLocal.value[regionName]) {
+    return worldCoversLocal.value[regionName]
+  }
   const covers = props.regionCovers || {}
   if (covers[regionName]) return covers[regionName]
   const short = stripAdminSuffix(regionName)
@@ -1054,11 +1167,22 @@ const DBL_CLICK_THRESHOLD = 360
 const handleRegionInteract = (name: string, value: number) => {
   if (!name) return
   const now = Date.now()
-  const nextLevel = props.level === 'province' ? 'city' : props.level === 'city' ? 'district' : null
+  const nextLevel =
+    props.level === 'country' && name === '中国'
+      ? 'province'
+      : props.level === 'province'
+        ? 'city'
+        : props.level === 'city'
+          ? 'district'
+          : null
 
   if (nextLevel && lastClickName === name && now - lastClickTime < DBL_CLICK_THRESHOLD) {
     lastClickName = ''
     lastClickTime = 0
+    if (props.level === 'country') {
+      emit('change-level', 'province', { zoom: 1.28, center: [104.5, 35.6] })
+      return
+    }
     if (props.selectedRegion !== name) {
       emit('select-region', name, value)
     }
@@ -1091,8 +1215,10 @@ const handleZoom = (type: 'in' | 'out') => {
 const resetMap = () => {
   if (!myMap) return
   const viewState = cachedMapData?.viewState
-  const defaultCenter = props.parentRegion ? null : [104.5, 35.6]
-  applyGeoView(viewState?.zoom || (props.parentRegion ? 0.92 : 1.28), viewState?.center?.length ? viewState.center : defaultCenter)
+  const isWorld = props.level === 'country'
+  const defaultCenter = isWorld ? [18, 22] : props.parentRegion ? null : [104.5, 35.6]
+  const defaultZoom = isWorld ? 1.15 : props.parentRegion ? 0.92 : 1.28
+  applyGeoView(viewState?.zoom || defaultZoom, viewState?.center?.length ? viewState.center : defaultCenter)
 }
 
 const exportMapImage = () => {
@@ -1150,36 +1276,66 @@ const initMap = async (viewState?: { zoom: number; center: number[] }) => {
       return
     }
 
-    const mapName = props.parentRegion ? `map_${props.parentRegion}` : 'china'
-    const cacheKey = props.parentRegion ? `map_${props.parentRegion}_${props.level}` : `china_${props.level}`
+    const isWorld = props.level === 'country'
+    const mapName = isWorld ? 'world_trailsnap' : props.parentRegion ? `map_${props.parentRegion}` : 'china'
+    const cacheKey = isWorld ? 'world_country_v1' : props.parentRegion ? `map_${props.parentRegion}_${props.level}` : `china_${props.level}`
     let bundle = geoBundleCache.get(cacheKey)
 
     if (!bundle) {
-      const geoParams: Record<string, string> = { level: props.level, v: '2' }
-      if (props.parentRegion) geoParams.parent = props.parentRegion
-      const geoRes = await request.get('/api/medias/geojson', { params: geoParams })
-      const rawGeoJson = geoRes.data ?? geoRes
-      const geoJson = simplifyGeoJsonForCanvas(rawGeoJson, Boolean(props.parentRegion), props.level)
-      const spatialIndex = buildGeoSpatialIndex(geoJson)
-      const centers = buildFeatureCenters(rawGeoJson)
-      bundle = { geoJson, spatialIndex, centers }
+      if (isWorld) {
+        bundle = buildOfflineWorldGeoBundle()
+      } else {
+        const geoParams: Record<string, string> = { level: props.level, v: '2' }
+        if (props.parentRegion) geoParams.parent = props.parentRegion
+        const geoRes = await request.get('/api/medias/geojson', { params: geoParams })
+        const rawGeoJson = geoRes.data ?? geoRes
+        const geoJson = simplifyGeoJsonForCanvas(rawGeoJson, Boolean(props.parentRegion), props.level)
+        const spatialIndex = buildGeoSpatialIndex(geoJson)
+        const centers = buildFeatureCenters(rawGeoJson)
+        bundle = { geoJson, spatialIndex, centers }
+      }
       geoBundleCache.set(cacheKey, bundle)
     }
 
     const { geoJson, spatialIndex, centers } = bundle
     echarts.registerMap(mapName, geoJson)
 
-    const [rawDistribution, rawRoutes] = await Promise.all([
-      locationService.getDistribution(
-        props.level as 'city' | 'province' | 'district' | 'scene' | undefined,
-        props.startDate,
-        props.endDate,
-      ),
-      locationService.getMapRoutes(props.startDate, props.endDate),
-    ])
+    let distribution: { name: string; count: number }[] = []
+    let rawRoutes: FootprintRoute[] = []
 
-    let distribution = rawDistribution
-    const routeData = buildInBoundsRoutes(rawRoutes, spatialIndex)
+    if (isWorld) {
+      const [worldRes, routesRes] = await Promise.all([
+        fetchWorldDistributionAndCovers(props.startDate, props.endDate),
+        locationService.getMapRoutes(props.startDate, props.endDate),
+      ])
+      distribution = worldRes.items
+      worldCoversLocal.value = worldRes.covers
+      emit('update-world-covers', worldRes.covers)
+      rawRoutes = routesRes
+    } else {
+      const [rawDistribution, routesRes] = await Promise.all([
+        locationService.getDistribution(
+          props.level as 'city' | 'province' | 'district' | 'scene' | undefined,
+          props.startDate,
+          props.endDate,
+        ),
+        locationService.getMapRoutes(props.startDate, props.endDate),
+      ])
+      distribution = rawDistribution
+      rawRoutes = routesRes
+    }
+
+    const routeData = isWorld
+      ? (Array.isArray(rawRoutes)
+          ? rawRoutes
+              .filter(r => Array.isArray(r?.from) && r.from.length >= 2 && Array.isArray(r?.to) && r.to.length >= 2)
+              .map(r => ({
+                coords: [[Number(r.from[0]), Number(r.from[1])], [Number(r.to[0]), Number(r.to[1])]] as [[number, number], [number, number]],
+                fromName: r.from_name || '',
+                toName: r.to_name || '',
+              }))
+          : [])
+      : buildInBoundsRoutes(rawRoutes, spatialIndex)
 
     const nameMap = buildNameMap(geoJson)
     if (props.parentRegion && geoJson.features) {
@@ -1256,8 +1412,9 @@ const renderMap = (
     mixColor(0.95),
   ]
 
-  const initialZoom = viewState?.zoom || (props.parentRegion ? 0.92 : 1.28)
-  const initialCenter = viewState?.center?.length ? viewState.center : (props.parentRegion ? null : [104.5, 35.6])
+  const isWorld = props.level === 'country'
+  const initialZoom = viewState?.zoom || (isWorld ? 1.15 : props.parentRegion ? 0.92 : 1.28)
+  const initialCenter = viewState?.center?.length ? viewState.center : (isWorld ? [18, 22] : props.parentRegion ? null : [104.5, 35.6])
   const routePoints = visibleRoutes(routeData, initialZoom)
   lastRouteBand = routeBand(initialZoom)
 
@@ -1379,19 +1536,44 @@ const refreshDistribution = async () => {
   const requestId = ++distributionRequestId
   const { geoJson, mapName, centers, spatialIndex } = cachedMapData
 
+  const isWorld = props.level === 'country'
   try {
-    const [rawDistribution, rawRoutes] = await Promise.all([
-      locationService.getDistribution(
-        props.level as 'city' | 'province' | 'district' | 'scene' | undefined,
-        props.startDate,
-        props.endDate,
-      ),
-      locationService.getMapRoutes(props.startDate, props.endDate),
-    ])
+    let distribution: { name: string; count: number }[] = []
+    let rawRoutes: FootprintRoute[] = []
+    if (isWorld) {
+      const [worldRes, routesRes] = await Promise.all([
+        fetchWorldDistributionAndCovers(props.startDate, props.endDate),
+        locationService.getMapRoutes(props.startDate, props.endDate),
+      ])
+      distribution = worldRes.items
+      worldCoversLocal.value = worldRes.covers
+      emit('update-world-covers', worldRes.covers)
+      rawRoutes = routesRes
+    } else {
+      const [rawDistribution, routesRes] = await Promise.all([
+        locationService.getDistribution(
+          props.level as 'city' | 'province' | 'district' | 'scene' | undefined,
+          props.startDate,
+          props.endDate,
+        ),
+        locationService.getMapRoutes(props.startDate, props.endDate),
+      ])
+      distribution = rawDistribution
+      rawRoutes = routesRes
+    }
     if (requestId !== distributionRequestId || !myMap) return
 
-    let distribution = rawDistribution
-    const routeData = buildInBoundsRoutes(rawRoutes, spatialIndex)
+    const routeData = isWorld
+      ? (Array.isArray(rawRoutes)
+          ? rawRoutes
+              .filter(r => Array.isArray(r?.from) && r.from.length >= 2 && Array.isArray(r?.to) && r.to.length >= 2)
+              .map(r => ({
+                coords: [[Number(r.from[0]), Number(r.from[1])], [Number(r.to[0]), Number(r.to[1])]] as [[number, number], [number, number]],
+                fromName: r.from_name || '',
+                toName: r.to_name || '',
+              }))
+          : [])
+      : buildInBoundsRoutes(rawRoutes, spatialIndex)
 
     const nameMap = buildNameMap(geoJson)
     if (props.parentRegion && geoJson.features) {
@@ -1518,14 +1700,22 @@ const handleResize = () => {
   }, 140)
 }
 
+let containerResizeObserver: ResizeObserver | null = null
+
 onMounted(() => {
   if (props.viewMode === 'map' && props.level !== 'photo-map') {
     nextTick(() => { initMap() })
+  }
+  if (mapContainer.value && typeof ResizeObserver !== 'undefined') {
+    containerResizeObserver = new ResizeObserver(() => handleResize())
+    containerResizeObserver.observe(mapContainer.value)
   }
   window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
+  containerResizeObserver?.disconnect()
+  containerResizeObserver = null
   window.removeEventListener('resize', handleResize)
   if (resizeTimer) clearTimeout(resizeTimer)
   if (wheelSettleTimer) clearTimeout(wheelSettleTimer)

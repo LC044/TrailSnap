@@ -21,10 +21,11 @@
         :hovered-region="hoveredRegion"
         :show-route-points="showRoutePoints"
         :show-photo-pins="showPhotoPins"
-        :region-covers="regionCovers"
+        :region-covers="mergedRegionCovers"
         @change-level="(l, state) => emit('change-level', l, state)"
         @select-region="handleSelectRegion"
         @update-top-regions="(regions) => topRegions = regions"
+        @update-world-covers="(covers) => worldCovers = covers"
       />
 
       <!-- Top-Left Unified Atlas Plaque & Breadcrumb (Desktop) -->
@@ -304,7 +305,7 @@
             :level="level"
             :selected-region="selectedRegion"
             :selected-region-count="selectedRegionCount"
-            :region-cover-url="regionCovers[selectedRegion] || ''"
+            :region-cover-url="mergedRegionCovers[selectedRegion] || ''"
             :region-photos="regionPhotos"
             :region-time-span="regionTimeSpan"
             :region-first-visit="regionFirstVisit"
@@ -324,7 +325,7 @@
             :global-stats="globalStats"
             :current-level="level"
             :top-regions="topRegions"
-            :region-covers="regionCovers"
+            :region-covers="mergedRegionCovers"
             :recent-trips="recentTrips"
             :raw-timeline-data="rawTimelineData"
             @select-region="handleSelectRegion"
@@ -344,6 +345,8 @@ import { useAnchoredSheet } from '@/composables/useAnchoredSheet'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { onClickOutside } from '@vueuse/core'
 import { locationService } from '@/api/location'
+import { footprintApi } from '@/api/footprint'
+import { resolveStopGeography } from '@/utils/lifeOdysseyEngine'
 import { albumService } from '@/api/album'
 import type { Location, LocationStatistics, TimelineNode } from '@/types/location'
 import type { AlbumImage } from '@/types/album'
@@ -413,6 +416,7 @@ const emit = defineEmits<{
 }>()
 
 const mapLevelOptions = [
+  { label: '全球', value: 'country' },
   { label: '省份', value: 'province' },
   { label: '城市', value: 'city' },
   { label: '区县', value: 'district' },
@@ -449,7 +453,9 @@ const toggleDesktopDrawer = (collapsed: boolean) => {
   }, 320)
 }
 
-// Build cover lookup table from already-fetched locations (zero extra API calls)
+const worldCovers = ref<Record<string, string>>({})
+
+// Build cover lookup table from already-fetched locations (zero extra API calls) + world country covers
 const regionCovers = computed<Record<string, string>>(() => {
   const map: Record<string, string> = {}
   for (const loc of props.locations || []) {
@@ -466,6 +472,11 @@ const regionCovers = computed<Record<string, string>>(() => {
   return map
 })
 
+const mergedRegionCovers = computed<Record<string, string>>(() => ({
+  ...worldCovers.value,
+  ...regionCovers.value,
+}))
+
 const selectedRegion = ref<string | null>(null)
 const selectedRegionCount = ref(0)
 const regionPhotos = ref<AlbumImage[]>([])
@@ -476,6 +487,9 @@ const globalStats = computed(() => props.statistics ?? null)
 
 const mapTitle = computed(() => {
   if (selectedRegion.value) return selectedRegion.value
+  if (props.level === 'country') {
+    return props.selectedYear ? `${props.selectedYear} 年全球足迹` : '全球足迹地图'
+  }
   if (props.selectedYear) return `${props.selectedYear} 年足迹`
   return '足迹地图'
 })
@@ -484,6 +498,10 @@ const mapSubtitle = computed(() => {
   if (selectedRegion.value) return `${selectedRegionCount.value.toLocaleString()} 张影像`
   const stats = props.statistics
   if (!stats) return '正在整理足迹版图…'
+  if (props.level === 'country') {
+    const worldCount = Math.max(stats.country_count || 0, topRegions.value.length)
+    return `已点亮 ${worldCount} 个国家/地区 · ${stats.province_count || 0} 省 · ${stats.city_count || 0} 城`
+  }
   return `已点亮 ${stats.province_count || 0} 省 · ${stats.city_count || 0} 城 · ${stats.district_count || 0} 区县`
 })
 
@@ -662,15 +680,31 @@ const handleSelectRegion = async (name: string, count: number) => {
   regionFirstVisit.value = ''
   regionTags.value = []
   try {
-    const photosResponse = await locationService.getLocationPhotos(
-      name,
-      props.level as 'city' | 'province' | 'district' | 'scene',
-      0,
-      20,
-      props.startDate,
-      props.endDate,
-    )
-    const rawPhotos = Array.isArray(photosResponse) ? photosResponse : (photosResponse as any).items || []
+    let rawPhotos: any[] = []
+    if (props.level === 'country') {
+      const fp = await footprintApi.overview(props.selectedYear ?? null).catch(() => null)
+      const matchingCities = (fp?.cities || [])
+        .filter(c => {
+          const g = resolveStopGeography(c.lat, c.lng, c.province || '', c.country || '')
+          return (g.isDomestic ? '中国' : g.country) === name
+        })
+        .sort((a, b) => (b.photo_count || 0) - (a.photo_count || 0))
+        .slice(0, 3)
+      const batches = await Promise.all(
+        matchingCities.map(c => footprintApi.photos(c.id, props.selectedYear ?? null, 0).catch(() => [])),
+      )
+      rawPhotos = batches.flat().slice(0, 20)
+    } else {
+      const photosResponse = await locationService.getLocationPhotos(
+        name,
+        props.level as 'country' | 'city' | 'province' | 'district' | 'scene',
+        0,
+        20,
+        props.startDate,
+        props.endDate,
+      )
+      rawPhotos = Array.isArray(photosResponse) ? photosResponse : (photosResponse as any).items || []
+    }
 
     if (rawPhotos.length > 0) {
       const times = rawPhotos.map((p: any) => new Date(p.photo_time).getTime()).filter((t: number) => !isNaN(t))

@@ -7,7 +7,8 @@
       isImmersiveMap ? 'location-immersive' : '',
       isChoroplethMap ? 'location-choropleth-mode' : '',
       isChoroplethMap && isMapDrawerCollapsed ? 'is-drawer-collapsed' : '',
-      viewMode === 'trajectory' ? 'location-trajectory-mode' : '',
+      viewMode === 'trajectory' ? 'location-odyssey-mode' : '',
+      viewMode === 'trajectory' && isOdysseyDrawerOpen ? 'has-odyssey-drawer' : '',
       viewMode === 'puzzle' ? 'location-puzzle-mode' : '',
       isDarkMode ? 'location-dark' : '',
     ]"
@@ -145,9 +146,9 @@
           </button>
         </div>
 
-        <!-- Time Filter (Hidden on Desktop Choropleth Map because the Bottom Time Capsule handles it cleanly) -->
+        <!-- Time Filter (Hidden on Choropleth Map & Unified Trajectory because both own their dedicated time capsules) -->
         <div
-          v-show="!isChoroplethMap"
+          v-show="!isChoroplethMap && viewMode !== 'trajectory'"
           ref="yearMenuRef"
           data-testid="location-year-desktop"
           class="location-year-control relative flex min-w-0"
@@ -236,15 +237,15 @@
         </div>
 
         <span
-          v-if="!isChoroplethMap && (showLevelFilter || level === 'scene' || showTopYearFilter)"
+          v-if="!isChoroplethMap && viewMode !== 'trajectory' && (showLevelFilter || level === 'scene' || showTopYearFilter)"
           class="location-dock-sep"
           aria-hidden="true"
         ></span>
 
-        <!-- Primary Labeled View Mode Switcher (Zero cryptic icon-only guessing!) -->
+        <!-- Streamlined View Switcher (3 labeled primary views + 4 ultra-compact icon pills that expand only when active!) -->
         <div class="location-mode-switcher flex items-center gap-0.5" role="tablist" aria-label="足迹浏览视图">
           <button
-            v-for="tab in modeTabs"
+            v-for="tab in primaryModeTabs"
             :key="tab.id"
             type="button"
             role="tab"
@@ -256,19 +257,39 @@
             <component :is="tab.icon" class="w-3.5 h-3.5 shrink-0" />
             <span>{{ tab.label }}</span>
           </button>
+
+          <span class="mx-0.5 h-3.5 w-px bg-slate-400/25" aria-hidden="true" />
+
+          <button
+            v-for="tab in secondaryModeTabs"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            :title="tab.title"
+            :aria-label="tab.title"
+            :aria-selected="activeModeTab === tab.id"
+            :class="[
+              'location-mode-pill',
+              activeModeTab === tab.id ? 'is-active' : 'is-icon-only !px-2',
+            ]"
+            @click="switchModeTab(tab.id)"
+          >
+            <component :is="tab.icon" class="w-3.5 h-3.5 shrink-0" />
+            <span v-if="activeModeTab === tab.id">{{ tab.label }}</span>
+          </button>
         </div>
 
         <span class="location-dock-sep" aria-hidden="true"></span>
 
-        <!-- Dedicated 3D Globe Entry -->
+        <!-- Compact 3D Globe Entry -->
         <RouterLink
           to="/footprint"
-          class="location-globe-cta flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold text-white transition-all focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none"
+          class="location-globe-cta flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold text-white transition-all focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:outline-none"
           title="打开 3D 地球沉浸式足迹"
           aria-label="3D 地球足迹"
         >
           <Globe2 class="h-3.5 w-3.5" />
-          <span>3D 地球</span>
+          <span>3D</span>
         </RouterLink>
       </div>
     </header>
@@ -392,14 +413,12 @@
       @retry="fetchLocations"
     />
 
-    <!-- Trajectory View -->
-    <LocationTrajectoryView
+    <!-- Unified Trajectory View (Macro Cumulative Life Odyssey + Micro Segmented Trips & Street GPS) -->
+    <LifeOdysseyView
       v-if="viewMode === 'trajectory'"
+      v-model:drawer-open="isOdysseyDrawerOpen"
       :start-date="dateRange?.[0]"
       :end-date="dateRange?.[1]"
-      :level="level"
-      :view-mode="viewMode"
-      @click-photo="handlePhotoClick"
       class="flex-1"
     />
 
@@ -445,6 +464,8 @@ import { locationService } from '@/api/location'
 import { locationMetadataRevision } from '@/utils/locationMetadataCache'
 import type { Location, LocationStatistics, Scene } from '@/types/location'
 import type { Photo } from '@/types/album'
+import { footprintApi } from '@/api/footprint'
+import { resolveStopGeography } from '@/utils/lifeOdysseyEngine'
 import { LayoutGrid, Map, MapPin, Images, Plus, ChevronDown, Calendar, Check, Clock, Route, BarChart3, Shapes, X, Globe2, ArrowLeft } from 'lucide-vue-next'
 import { onClickOutside } from '@vueuse/core'
 import { ElMessageBox, ElMessage } from 'element-plus'
@@ -453,14 +474,14 @@ import LocationListView from './LocationListView.vue'
 const LocationMap = defineAsyncComponent(() => import('./LocationMap.vue'))
 const LocationMapView = defineAsyncComponent(() => import('./LocationMapView.vue'))
 const LocationTimelineView = defineAsyncComponent(() => import('./LocationTimelineView.vue'))
-const LocationTrajectoryView = defineAsyncComponent(() => import('./LocationTrajectoryView.vue'))
+const LifeOdysseyView = defineAsyncComponent(() => import('./LifeOdysseyView.vue'))
 const LocationStatsView = defineAsyncComponent(() => import('./LocationStatsView.vue'))
 const LocationPuzzleView = defineAsyncComponent(() => import('./LocationPuzzleView.vue'))
 import PhotoLightbox from '@/components/PhotoLightbox.vue'
 import { formatCount, locationLevelMeta } from '@/utils/locationPresentation'
 
 type ModeTabId = 'map' | 'photo-map' | 'trajectory' | 'puzzle' | 'timeline' | 'statistics' | 'grid'
-type AdminLevel = 'province' | 'city' | 'district' | 'scene'
+type AdminLevel = 'country' | 'province' | 'city' | 'district' | 'scene'
 
 const router = useRouter()
 const { isDarkMode } = injectTheme()
@@ -482,6 +503,7 @@ const dateRange = ref<[string, string] | null>(null)
 const isCustomRange = ref(false)
 const parentRegion = ref<string | undefined>(undefined)
 const isMapDrawerCollapsed = ref(false)
+const isOdysseyDrawerOpen = ref(false)
 const lastAdminLevel = ref<AdminLevel>(
   level.value !== 'photo-map' ? (level.value as AdminLevel) : 'province',
 )
@@ -496,15 +518,20 @@ const isChoroplethMap = computed(() => (
   viewMode.value === 'map' && level.value !== 'photo-map' && level.value !== 'scene'
 ))
 
-const modeTabs = [
+const primaryModeTabs = [
   { id: 'map' as ModeTabId, label: '地图', title: '地图视图', icon: Map },
-  { id: 'photo-map' as ModeTabId, label: '照片点', title: '照片地图', icon: Images },
   { id: 'trajectory' as ModeTabId, label: '轨迹', title: '轨迹视图', icon: Route },
+  { id: 'grid' as ModeTabId, label: '列表', title: '网格视图', icon: LayoutGrid },
+]
+
+const secondaryModeTabs = [
+  { id: 'photo-map' as ModeTabId, label: '照片点', title: '照片聚合地图', icon: Images },
   { id: 'puzzle' as ModeTabId, label: '拼图', title: '照片拼图', icon: Shapes },
   { id: 'timeline' as ModeTabId, label: '时间线', title: '时间轴视图', icon: Clock },
   { id: 'statistics' as ModeTabId, label: '统计', title: '统计视图', icon: BarChart3 },
-  { id: 'grid' as ModeTabId, label: '列表', title: '网格视图', icon: LayoutGrid },
 ]
+
+const modeTabs = [...primaryModeTabs, ...secondaryModeTabs]
 
 const activeModeTab = computed<ModeTabId>(() => {
   if (viewMode.value === 'map' && level.value === 'photo-map') return 'photo-map'
@@ -542,7 +569,7 @@ const showLevelFilter = computed(() => (
   || viewMode.value === 'timeline'
 ))
 
-const showTopYearFilter = computed(() => !isChoroplethMap.value)
+const showTopYearFilter = computed(() => !isChoroplethMap.value && viewMode.value !== 'trajectory')
 
 type MobileSheet = 'view' | 'time' | 'level'
 const activeMobileSheet = ref<MobileSheet>('time')
@@ -602,8 +629,9 @@ const filterOptions = [
   { label: '未打卡', value: 'unchecked' },
 ]
 
-// Ordered intuitively from macro to micro: 省份 → 城市 → 区县 → 景区
+// Ordered intuitively from macro to micro: 全球 → 省份 → 城市 → 区县 → 景区
 const levelOptions: { label: string; value: AdminLevel }[] = [
+  { label: '全球', value: 'country' },
   { label: '省份', value: 'province' },
   { label: '城市', value: 'city' },
   { label: '区县', value: 'district' },
@@ -667,6 +695,42 @@ const fetchLocations = async () => {
     if (level.value === 'photo-map') {
       const result = await locationService.getLocations('city', 0, 10000, startDate, endDate)
       if (req === locationRequest) locationsRaw.value = result
+      return
+    }
+
+    if (level.value === 'country') {
+      try {
+        const result = await locationService.getLocations('country', 0, 1000, startDate, endDate)
+        if (req === locationRequest && result.length) {
+          locationsRaw.value = result
+          return
+        }
+      } catch {
+        /* fallback to footprint overview when running server has not been restarted yet */
+      }
+      const fp = await footprintApi.overview(selectedYear.value).catch(() => null)
+      if (req === locationRequest) {
+        const grouped = new Map<string, { count: number; coverId: string | null }>()
+        for (const c of fp?.cities || []) {
+          const g = resolveStopGeography(c.lat, c.lng, c.province || '', c.country || '')
+          const cname = g.isDomestic ? '中国' : g.country
+          const prev = grouped.get(cname)
+          if (prev) {
+            prev.count += c.photo_count || 0
+            if (!prev.coverId && c.cover_id) prev.coverId = c.cover_id
+          } else {
+            grouped.set(cname, { count: c.photo_count || 0, coverId: c.cover_id || null })
+          }
+        }
+        locationsRaw.value = [...grouped.entries()]
+          .sort((a, b) => b[1].count - a[1].count)
+          .map(([name, info]) => ({
+            name,
+            level: 'country' as const,
+            count: info.count,
+            cover: info.coverId ? ({ id: info.coverId } as any) : null,
+          }))
+      }
       return
     }
 
@@ -954,6 +1018,9 @@ onMounted(() => {
 @media (min-width: 1024px) {
   .location-choropleth-mode:not(.is-drawer-collapsed) .location-toolbar {
     padding-right: 386px;
+  }
+  .location-odyssey-mode.has-odyssey-drawer .location-toolbar {
+    padding-right: 372px;
   }
   .location-trajectory-mode .location-toolbar {
     padding-left: 332px;

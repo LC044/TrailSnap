@@ -105,7 +105,7 @@ export const locationService = {
     return data.data;
   },
 
-  async getLocations(level: 'city' | 'province' | 'district' | 'scene' = 'city', skip: number = 0, limit: number = 100, startDate?: string, endDate?: string) {
+  async getLocations(level: 'country' | 'city' | 'province' | 'district' | 'scene' = 'city', skip: number = 0, limit: number = 100, startDate?: string, endDate?: string) {
     const data = await request.get<Location[]>('/api/locations', {
       params: { level, skip, limit, start_date: startDate || undefined, end_date: endDate || undefined }
     });
@@ -119,14 +119,14 @@ export const locationService = {
     });
   },
 
-  async getDistribution(level: 'city' | 'province' | 'district' | 'scene' = 'city', startDate?: string, endDate?: string) {
+  async getDistribution(level: 'country' | 'city' | 'province' | 'district' | 'scene' = 'city', startDate?: string, endDate?: string) {
     const data = await request.get<{name: string, count: number, level: string}[]>('/api/locations/distribution', {
       params: { level, start_date: startDate || undefined, end_date: endDate || undefined }
     });
     return data.data;
   },
   
-  async getLocationPhotos(name: string, level: 'city' | 'province' | 'district' | 'scene' = 'city', skip: number = 0, limit: number = 50, startDate?: string, endDate?: string, sceneId?: string, placeKey?: string, personId?: string) {
+  async getLocationPhotos(name: string, level: 'country' | 'city' | 'province' | 'district' | 'scene' = 'city', skip: number = 0, limit: number = 50, startDate?: string, endDate?: string, sceneId?: string, placeKey?: string, personId?: string) {
     const data = await request.get<Photo[]>(`/api/locations/${name}/photos`, {
       params: { level, skip, limit, start_date: startDate || undefined, end_date: endDate || undefined, scene_id: sceneId || undefined, place_key: placeKey || undefined, person_id: personId || undefined }
     });

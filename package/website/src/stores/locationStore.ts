@@ -5,7 +5,10 @@ import { ref } from 'vue';
 export const useLocationStore = defineStore('location', () => {
   // Persistent State
   const viewMode = useStorage<'grid' | 'map' | 'timeline' | 'trajectory' | 'statistics' | 'puzzle'>('trailsnap-location-view-mode', 'grid');
-  const level = useStorage<'city' | 'province' | 'district' | 'scene' | 'photo-map'>('trailsnap-location-level', 'city');
+  if ((viewMode.value as string) === 'odyssey') {
+    viewMode.value = 'trajectory';
+  }
+  const level = useStorage<'country' | 'city' | 'province' | 'district' | 'scene' | 'photo-map'>('trailsnap-location-level', 'city');
   const filterStatus = useStorage<'all' | 'checked' | 'unchecked'>('trailsnap-location-filter-status', 'checked')
   // State for Map Selection
   const mapSelectedIds = ref<string[]>([]);
