@@ -4,6 +4,28 @@ description: "TrailSnap changelog: new features, refinements and fixes listed by
 
 # Changelog
 
+## 2026-12-11 (0.22.1)
+
+### New
+
+- Unified Life Odyssey & Segmented Journey trajectory view: replay your travel routes chronologically on offline world and China vector maps with lit regions and live distance counters; switch seamlessly between macro life-long arcs and micro segmented trips (detailed GPS polylines, stop numbers, ticket-wallet linking and street map tiles), with time-range/chapter filters, global/domestic scope toggle, three visual lenses, distraction-free full-screen mode and PNG poster export.
+- Global (country-level) footprint map layer: light up visited countries offline with region coloring and drill straight from China down to provinces.
+- Real-time "Auto-watch folder changes" toggle in Settings → Photo Folders: enable or disable automatic external-gallery monitoring at any time without restarting.
+
+### Improvements
+
+- Major SQLite performance overhaul for 100k+ photo libraries: compact binary vector storage with an in-process memory cache (with idle eviction), full-text index for OCR search, non-blocking search suggestions and semantic/visual search, EXIF cold-table split, and covering indexes across photo lists, people counts, group albums, folder trees, filters, dashboard and storage analytics.
+- Streamlined top view toolbar on the Location page, plus accurate same-day chronological ordering and home-base round-trip segmentation.
+- People list now preserves scroll position when returning from a person's detail view and applies rename, cover, hide, delete and merge actions optimistically with silent background sync instead of full-page skeleton reloads.
+
+### Bug Fixes
+
+- Fix cover flicker when opening a person's detail page and reduce initial loading wait.
+- Fix multi-turn photo search failures in the AI Assistant when using the built-in MiniCPM model.
+- Fix overly wide mobile timeline touch targets causing accidental year jumps and restore the slider flush against the right edge.
+- Fix non-deterministic city cover selection in Annual Reports by sorting photos chronologically.
+- Fix skeleton screen stalls on the official website's home page text-to-image search demo during scroll and focus.
+
 ## 2026-12-08 (0.22.0)
 
 ### New
