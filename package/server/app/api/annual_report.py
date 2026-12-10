@@ -270,6 +270,7 @@ def get_report_location(
             Photo.photo_time >= start_time,
             Photo.photo_time <= end_time,
         )
+        .order_by(Photo.photo_time.asc(), Photo.id.asc())
         .all()
     )
 
