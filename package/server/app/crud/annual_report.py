@@ -265,23 +265,31 @@ def find_best_match_photo(
         return query.order_by(Photo.photo_time.desc()).first()
          
     # Order by cosine distance (lower is better/more similar)
-    if db.bind.dialect.name == "sqlite":
-        import numpy as np
+    from app.db.sql import cosine_distance_1d, is_sqlite_dialect, is_sqlite_session
 
-        target = np.asarray(embedding, dtype=float)
-        target_norm = np.linalg.norm(target)
+    if is_sqlite_session(db):
+        from app.service.sqlite_vector_cache import sqlite_vector_cache
+
+        candidate_ids = {str(pid) for (pid,) in query.with_entities(Photo.id).all()}
+        if not candidate_ids:
+            return None
+        ranked = sqlite_vector_cache.rank_ids(
+            db,
+            embedding,
+            user_id=user_id,
+            public_only=False,
+            candidate_ids=candidate_ids,
+            zero_distance=1.0,
+            limit=1,
+        )
+        if not ranked:
+            return None
+        best_photo = db.query(Photo).filter(Photo.id == ranked[0][0]).first()
+    elif is_sqlite_dialect(db):
         rows = query.with_entities(Photo, ImageVector.embedding).all()
-
-        def sqlite_distance(row):
-            if not row[1] or target_norm == 0:
-                return 1.0
-            candidate = np.asarray(row[1], dtype=float)
-            denominator = np.linalg.norm(candidate) * target_norm
-            return 1.0 if denominator == 0 else 1.0 - float(np.dot(candidate, target) / denominator)
-
         best_photo = min(
             rows,
-            key=sqlite_distance,
+            key=lambda row: cosine_distance_1d(row[1], embedding),
             default=(None, None),
         )[0]
     else:

@@ -79,7 +79,9 @@ def list_days(db: Session, owner_id: UUID, chapter_id: UUID, skip: int, limit: i
     row = chapter._owned(db, owner_id, chapter_id)
     query = chapter._photo_query(db, owner_id, row.start_date, row.end_date)
     if year:
-        query = query.filter(func.extract("year", Photo.photo_time) == year)
+        from app.db.sql import year_range_condition
+
+        query = query.filter(year_range_condition(Photo.photo_time, [year]))
     if month:
         query = query.filter(func.extract("month", Photo.photo_time) == month)
     day_column = date_only(db, Photo.photo_time)

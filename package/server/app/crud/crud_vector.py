@@ -33,25 +33,16 @@ def search_similar_vectors(db: Session, embedding: List[float], limit: int = 10,
     However, pgvector's cosine distance operator <=> returns 1 - cosine_similarity.
     """
     if db.bind.dialect.name == "sqlite":
-        import numpy as np
+        from app.service.sqlite_vector_cache import sqlite_vector_cache
 
-        query = db.query(ImageVector)
-        if user_id:
-            query = query.join(Photo, ImageVector.photo_id == Photo.id).filter(
-                Photo.owner_id == user_id,
-                Photo.is_deleted == False, visible_photo(),
-            )
-        target = np.asarray(embedding, dtype=float)
-        target_norm = np.linalg.norm(target)
-        rows = []
-        for item in query.all():
-            candidate = np.asarray(item.embedding, dtype=float)
-            denominator = np.linalg.norm(candidate) * target_norm
-            distance = 1.0 if denominator == 0 else 1.0 - float(np.dot(candidate, target) / denominator)
-            if threshold is None or distance <= threshold:
-                rows.append((item, distance))
-        rows.sort(key=lambda row: row[1])
-        return rows[offset:offset + limit]
+        return sqlite_vector_cache.search(
+            db,
+            embedding,
+            limit=limit,
+            offset=offset,
+            threshold=threshold,
+            user_id=user_id,
+        )
 
     # PostgreSQL uses pgvector's cosine distance operator <=>.
     # Order by distance ascending

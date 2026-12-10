@@ -8,7 +8,7 @@ from app.db.models.photo import FileType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.image_vector import ImageVector
 from app.db.models.scene import Scene
-from app.db.sql import as_date_string, date_only, location_summary
+from app.db.sql import as_date_string, date_only, location_summary, year_range_condition
 
 
 TIME_COMPARE_RADIUS_M = 200
@@ -58,7 +58,7 @@ def _nearby_time_compare_rows(
         PhotoMetadata.longitude.between(center_lng - lng_delta, center_lng + lng_delta),
     )
     if year is not None:
-        query = query.filter(extract('year', Photo.photo_time) == year)
+        query = query.filter(year_range_condition(Photo.photo_time, [year]))
     if visit_date is not None:
         query = query.filter(func.date(Photo.photo_time) == visit_date.isoformat())
 

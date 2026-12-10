@@ -6,6 +6,7 @@ from sqlalchemy import func, desc
 import sqlalchemy as sa
 
 from app.crud.photo_visibility import visible_photo
+from app.db.sql import in_uuid_values
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.person_timeline import PersonTimelineHide
 from app.db.models.photo import Photo
@@ -451,16 +452,21 @@ def get_group_albums(
 
     # Rank narrow timestamps first; only hydrate the selected cover per group.
     all_photo_ids = {pid for pids in photos_by_group.values() for pid in pids}
-    photo_times = dict(db.query(Photo.id, Photo.photo_time).filter(Photo.id.in_(all_photo_ids)).all())
+    photo_times = dict(
+        db.query(Photo.id, Photo.photo_time)
+        .filter(in_uuid_values(db, Photo.id, all_photo_ids))
+        .all()
+    )
     cover_ids = {
         members: max((pid for pid in pids if pid in photo_times),
                      key=lambda pid: (photo_times[pid] is not None, photo_times[pid]), default=None)
         for members, pids in photos_by_group.items()
     }
+    selected_cover_ids = {pid for pid in cover_ids.values() if pid is not None}
     photos_by_id = {
         photo.id: photo
-        for photo in db.query(Photo).filter(Photo.id.in_({pid for pid in cover_ids.values() if pid is not None}))
-    }
+        for photo in db.query(Photo).filter(in_uuid_values(db, Photo.id, selected_cover_ids)).all()
+    } if selected_cover_ids else {}
     identity_names = {
         identity.id: identity.identity_name
         for identity in db.query(FaceIdentity.id, FaceIdentity.identity_name).filter(FaceIdentity.id.in_(displayable_ids))
