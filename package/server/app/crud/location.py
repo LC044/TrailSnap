@@ -8,7 +8,7 @@ from app.db.models.photo import FileType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.image_vector import ImageVector
 from app.db.models.scene import Scene
-from app.db.sql import as_date_string, date_only, location_summary, year_range_condition
+from app.db.sql import as_date_string, date_only, hour_bucket, location_summary, year_range_condition
 
 
 TIME_COMPARE_RADIUS_M = 200
@@ -462,7 +462,9 @@ def get_location_years(db: Session, owner_id: UUID):
 def get_locations(db: Session, owner_id: UUID, level: str = 'city', skip: int = 0, limit: int = 100, start_date: str = None, end_date: str = None):
     metadata = location_summary(db)
     is_scene = False
-    if level == 'city':
+    if level == 'country':
+        group_col = metadata.country
+    elif level == 'city':
         group_col = metadata.city
     elif level == 'province':
         group_col = metadata.province
@@ -591,7 +593,9 @@ def get_location_photos(db: Session, owner_id: UUID, name: str, level: str = 'ci
         if level == 'scene':
             query = query.filter(db.query(Scene.id).filter(Scene.id == PhotoMetadata.scene_id, or_(Scene.owner_id == owner_id, Scene.owner_id.is_(None))).exists())
 
-    if level == 'city':
+    if level == 'country':
+        col = PhotoMetadata.country
+    elif level == 'city':
         col = PhotoMetadata.city
     elif level == 'province':
         col = PhotoMetadata.province
@@ -655,7 +659,10 @@ def get_timeline_nodes(db: Session, owner_id: UUID, level: str = 'city', skip: i
 
     date_expr = date_only(db, Photo.photo_time)
 
-    if level == 'province':
+    if level == 'country':
+        base_loc = func.nullif(metadata.country, '')
+        base_level = 'country'
+    elif level == 'province':
         base_loc = func.nullif(metadata.province, '')
         base_level = 'province'
     elif level == 'district':
@@ -687,6 +694,10 @@ def get_timeline_nodes(db: Session, owner_id: UUID, level: str = 'city', skip: i
         loc_name_expr = func.coalesce(
             func.nullif(Scene.name, ''),
             base_loc,
+            func.nullif(metadata.city, ''),
+            func.nullif(metadata.district, ''),
+            func.nullif(metadata.province, ''),
+            func.nullif(metadata.country, ''),
             '未知位置'
         )
         level_expr = case(
@@ -694,6 +705,8 @@ def get_timeline_nodes(db: Session, owner_id: UUID, level: str = 'city', skip: i
             (base_loc.isnot(None), base_level),
             else_=base_level
         )
+
+    hour_expr = hour_bucket(db, Photo.photo_time)
 
     query = db.query(
         date_expr.label('date'),
@@ -717,8 +730,8 @@ def get_timeline_nodes(db: Session, owner_id: UUID, level: str = 'city', skip: i
     if end_date:
         query = query.filter(Photo.photo_time <= f"{end_date} 23:59:59")
 
-    query = query.group_by(date_expr, loc_name_expr, level_expr) \
-                 .order_by(desc(func.max(Photo.photo_time)))
+    query = query.group_by(date_expr, hour_expr, loc_name_expr, level_expr) \
+                 .order_by(desc(func.max(Photo.photo_time)), desc(func.min(Photo.photo_time)))
 
     results = query.all()
     nodes = []
@@ -885,7 +898,9 @@ def get_trajectory_points(
 def get_location_distribution(db: Session, owner_id: UUID, level: str = 'city', start_date: str = None, end_date: str = None):
     metadata = location_summary(db)
     is_scene = False
-    if level == 'city':
+    if level == 'country':
+        group_col = metadata.country
+    elif level == 'city':
         group_col = metadata.city
     elif level == 'province':
         group_col = metadata.province

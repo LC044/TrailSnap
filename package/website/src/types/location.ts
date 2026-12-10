@@ -4,7 +4,7 @@ export interface Location {
   id?: string
   is_custom?: boolean
   name: string
-  level: 'city' | 'province' | 'district' | 'scene'
+  level: 'country' | 'city' | 'province' | 'district' | 'scene'
   count: number
   cover: Photo | null
 }

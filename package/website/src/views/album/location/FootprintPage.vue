@@ -73,6 +73,10 @@
               <MapPin />
               <span>位置图鉴</span>
             </RouterLink>
+            <RouterLink to="/life-odyssey" class="quick-nav-link">
+              <Sparkles />
+              <span>人生行迹</span>
+            </RouterLink>
             <RouterLink to="/album" class="quick-nav-link">
               <Images />
               <span>相册</span>

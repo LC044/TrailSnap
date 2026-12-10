@@ -109,9 +109,12 @@ test.describe('LocationTrajectoryView 轨迹视图 @views-coverage', () => {
     await expect(page.locator('[data-testid="location-album-grid"]')).toBeVisible()
     expect(timelineCalls).toHaveLength(0)
     await page.locator('button[title="轨迹视图"]').click()
+    const odysseyView = page.getByTestId('life-odyssey-view')
+    await expect(odysseyView).toBeVisible({ timeout: 10_000 })
+    await expect.poll(() => timelineCalls.length, { timeout: 5_000 }).toBeGreaterThan(0)
+    await odysseyView.getByRole('button', { name: '街道图' }).click()
     await expect(page.locator('#trajectory-map')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('暂无轨迹数据')).toBeVisible({ timeout: 10_000 })
-    await expect.poll(() => timelineCalls.length, { timeout: 5_000 }).toBeGreaterThan(0)
   })
 })
 

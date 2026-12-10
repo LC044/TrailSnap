@@ -19,19 +19,25 @@
         <div class="min-w-0 flex-1">
           <div class="flex items-center justify-between gap-1.5">
             <span class="passport-kicker truncate">足迹印鉴 · STAMP</span>
-            <RouterLink
-              v-if="(globalStats.country_count || 0) > 1"
-              to="/footprint"
+            <button
+              v-if="(globalStats.country_count || 0) > 1 || currentLevel === 'country'"
+              type="button"
               class="passport-country-pill shrink-0 whitespace-nowrap flex items-center gap-1 hover:brightness-105 transition-all"
-              title="包含海外足迹，点击在 3D 地球查看跨国航线"
+              :title="currentLevel === 'country' ? '当前为全球地图，点击切回中国省份地图' : '点击切换至全球国家足迹地图'"
+              @click="emit('change-level', currentLevel === 'country' ? 'province' : 'country')"
             >
               <Globe2 class="h-3 w-3 shrink-0" />
-              <span>{{ globalStats.country_count }} 国 · 全球</span>
-            </RouterLink>
+              <span>{{ Math.max(globalStats.country_count || 0, currentLevel === 'country' ? topRegions.length : 0) }} 国 · 全球</span>
+            </button>
           </div>
-          <h2 class="passport-heading mt-0.5">足迹概览</h2>
+          <h2 class="passport-heading mt-0.5">{{ currentLevel === 'country' ? '全球足迹概览' : '足迹概览' }}</h2>
           <p class="passport-sub mt-0.5">
-            探索中国 · 已走过 <b>{{ globalStats.province_count || 0 }}</b> / 34 个省级行政区
+            <template v-if="currentLevel === 'country'">
+              探索世界 · 已点亮 <b>{{ Math.max(globalStats.country_count || 0, topRegions.length) }}</b> 个国家与地区
+            </template>
+            <template v-else>
+              探索中国 · 已走过 <b>{{ globalStats.province_count || 0 }}</b> / 34 个省级行政区
+            </template>
           </p>
         </div>
       </div>
@@ -254,7 +260,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   (e: 'select-region', name: string, count: number): void
   (e: 'hover-region', name: string | null): void
-  (e: 'change-level', level: 'province' | 'city' | 'district'): void
+  (e: 'change-level', level: 'country' | 'province' | 'city' | 'district'): void
   (e: 'click-location', name: string, level?: string): void
 }>()
 
