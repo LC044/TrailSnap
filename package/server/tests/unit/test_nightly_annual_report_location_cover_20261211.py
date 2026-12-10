@@ -112,9 +112,9 @@ def test_photo_without_longitude_is_excluded_from_city_coordinates(report_sessio
     result = report_location(db, owner_id)
 
     points = {p.name: p for p in result.locationPoints}
-    assert points["上海"]["count"] == 1
-    assert points["上海"]["lat"] == pytest.approx(31.2304, abs=1e-3)
-    assert points["上海"]["lng"] == pytest.approx(121.4737, abs=1e-3)
+    assert points["上海"].count == 1
+    assert points["上海"].lat == pytest.approx(31.2304, abs=1e-3)
+    assert points["上海"].lng == pytest.approx(121.4737, abs=1e-3)
     # 城市计数仍然按全部照片统计。
     assert result.lightenCityNum == 1
     assert result.topCities[0].photoCount == 2
