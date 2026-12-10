@@ -179,9 +179,11 @@ export const faceApi = {
   },
 
   async getIdentity(id: string) {
-    const data = await request.get<FaceIdentity>(`/api/faces/identities/${id}`);
-    if (data.data) cacheIdentity(data.data);
-    return data.data;
+    const data = await request.get<FaceIdentity | FaceIdentity[]>(`/api/faces/identities/${id}`);
+    const raw = data.data;
+    const item = Array.isArray(raw) ? (raw.find(entry => entry?.id === id) ?? null) : (raw ?? null);
+    if (item) cacheIdentity(item);
+    return item;
   },
 
   async getIdentityPhotos(id: string, page = 1, limit = 50) {
