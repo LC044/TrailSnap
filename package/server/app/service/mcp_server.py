@@ -200,7 +200,9 @@ def search_photos(
                 PhotoMetadata.address.ilike(pattern),
             ))
         if ocr_text:
-            query = query.join(OCR, OCR.photo_id == Photo.id).filter(OCR.text.ilike(f"%{ocr_text}%"))
+            from app.crud.ocr_search import ocr_matching_photo_ids_clause
+
+            query = query.filter(ocr_matching_photo_ids_clause(db, ocr_text))
         if media_type:
             query = query.filter(cast(Photo.file_type, String) == media_type)
         if orientation == "landscape":

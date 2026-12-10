@@ -603,7 +603,8 @@ def _unclustered_batch(db, owner_id, last_id):
             ORDER BY f.id LIMIT :limit
         """), {"cursor": last_id, "owner": str(owner_id), "limit": _BATCH}).all()
         from types import SimpleNamespace
-        return [SimpleNamespace(id=row.id, face_feature=json.loads(row.face_feature),
+        from app.db.types import decode_sqlite_vector
+        return [SimpleNamespace(id=row.id, face_feature=decode_sqlite_vector(row.face_feature, 512),
                                 face_identity_id=uuid.UUID(row.face_identity_id) if row.face_identity_id else None)
                 for row in rows]
     pending = db.query(Face.id).filter(

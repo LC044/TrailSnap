@@ -377,7 +377,9 @@ def test_cleanup_migration_matches_models_and_roundtrips(lib):
             model.__table__.drop(connection)
         index = next(i for i in Photo.__table__.indexes if i.name == "ix_photos_owner_deleted_md5")
         index.drop(connection)
-        next(i for i in Photo.__table__.indexes if i.name == "ix_photos_owner_deleted_id").drop(connection)
+        idx_owner_deleted = next((i for i in Photo.__table__.indexes if i.name == "ix_photos_owner_deleted_id"), None)
+        if idx_owner_deleted is not None:
+            idx_owner_deleted.drop(connection)
         migration.op = Operations(MigrationContext.configure(connection))
         migration.op.drop_column("image_vectors", "content_revision")
         migration.upgrade()

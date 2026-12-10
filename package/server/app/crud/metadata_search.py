@@ -9,6 +9,7 @@ from app.db.models.album import Album
 from app.db.models.tag import PhotoTag
 from app.db.models.scene import Scene
 from app.db.models.ocr import OCR
+from app.crud.ocr_search import ocr_matching_photo_ids_clause
 from app.crud.photo_paths import escape_like, normalized_file_path
 
 
@@ -52,9 +53,7 @@ def apply_metadata_search(query, search_type, search_text, cities=None, people=N
     elif search_type == "scene":
         condition = Photo.metadata_info.has(PhotoMetadata.scene.has(Scene.name == value))
     elif search_type == "ocr":
-        condition = query.session.query(OCR.photo_id).filter(
-            OCR.photo_id == Photo.id, OCR.text.ilike(term, escape="\\")
-        ).exists()
+        condition = ocr_matching_photo_ids_clause(query.session, value)
     elif search_type == "filename":
         condition = Photo.filename == value
     elif search_type == "folder":

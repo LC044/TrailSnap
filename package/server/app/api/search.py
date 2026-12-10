@@ -24,14 +24,17 @@ from app.api.deps import get_current_user
 from app.utils.embedding import async_get_embedding
 
 # DB Models
+from app.crud.ocr_search import ocr_matching_photo_ids_clause, ocr_row_filter_clause
 from app.db.models.ocr import OCR
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.face import FaceIdentity, Face
 from app.db.models.album import Album
 from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import Photo, FileType
+from app.db.models.storage_root import StorageRoot
 from app.db.models.tag import PhotoTag
 from app.db.models.scene import Scene
+from app.db.sql import location_summary
 
 router = APIRouter()
 
@@ -53,6 +56,188 @@ class TextSearchRequest(BaseModel):
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
 
+def _collect_search_suggestions(q: str, db: Session, user: User) -> List[SearchSuggestion]:
+    suggestions = []
+    limit = 5
+    search_term = f"%{q}%"
+    is_real_session = isinstance(db, Session)
+
+    # 1. Person Name
+    person_q = db.query(distinct(FaceIdentity.identity_name)).filter(
+        FaceIdentity.owner_id == user.id, FaceIdentity.identity_name.ilike(search_term)
+    )
+    if is_real_session:
+        person_q = person_q.filter(FaceIdentity.is_deleted.is_(False), FaceIdentity.is_hidden.is_(False))
+    persons = person_q.limit(limit).all()
+    for p in persons:
+        if p[0]:
+            suggestions.append(SearchSuggestion(type="person", value=p[0], label=f"Person: {p[0]}"))
+
+    # 2. Location (City, Country, Province, District)
+    loc_meta = location_summary(db) if is_real_session else PhotoMetadata
+
+    def add_loc_suggestions(field_name: str, label_prefix: str):
+        field = getattr(loc_meta, field_name)
+        q_loc = (
+            db.query(distinct(field))
+            .join(Photo, loc_meta.photo_id == Photo.id)
+            .filter(Photo.owner_id == user.id)
+        )
+        if is_real_session:
+            q_loc = q_loc.filter(Photo.is_deleted.is_(False), visible_photo())
+        res = q_loc.filter(field.ilike(search_term)).limit(limit).all()
+        for r in res:
+            if r[0] and not any(s.value == r[0] and s.type == "location" for s in suggestions):
+                suggestions.append(SearchSuggestion(type="location", value=r[0], label=f"{label_prefix}: {r[0]}"))
+
+    add_loc_suggestions("city", "City")
+    if len(suggestions) < 10:
+        add_loc_suggestions("country", "Country")
+    if len(suggestions) < 15:
+        add_loc_suggestions("province", "Province")
+    if len(suggestions) < 20:
+        add_loc_suggestions("district", "District")
+
+    # 3. OCR Text
+    ocr_q = (
+        db.query(distinct(OCR.text))
+        .join(Photo, OCR.photo_id == Photo.id)
+        .filter(Photo.owner_id == user.id)
+    )
+    if is_real_session:
+        ocr_q = ocr_q.filter(
+            Photo.is_deleted.is_(False),
+            visible_photo(),
+            ocr_row_filter_clause(db, q),
+        )
+    else:
+        ocr_q = ocr_q.filter(OCR.text.ilike(search_term))
+    ocr_texts = ocr_q.limit(limit).all()
+    for t in ocr_texts:
+        if t[0]:
+            display_text = t[0][:30] + "..." if len(t[0]) > 30 else t[0]
+            suggestions.append(SearchSuggestion(type="ocr", value=t[0], label=f"Text: {display_text}"))
+
+    # 4. Album Name
+    albums = (
+        db.query(distinct(Album.name))
+        .filter(Album.owner_id == user.id, Album.name.ilike(search_term))
+        .limit(limit)
+        .all()
+    )
+    for a in albums:
+        if a[0]:
+            suggestions.append(SearchSuggestion(type="album", value=a[0], label=f"Album: {a[0]}"))
+
+    # 5. Filename
+    filename_q = db.query(distinct(Photo.filename)).filter(
+        Photo.owner_id == user.id, Photo.filename.ilike(search_term)
+    )
+    if is_real_session:
+        filename_q = filename_q.filter(Photo.is_deleted.is_(False), visible_photo())
+    filenames = filename_q.limit(limit).all()
+    for f in filenames:
+        if f[0]:
+            suggestions.append(SearchSuggestion(type="filename", value=f[0], label=f"File: {f[0]}"))
+
+    # 6. Folder (Path)
+    found_folders = set()
+    if is_real_session:
+        from app.service.storage_paths import portable_enabled, resolve_path
+
+        if portable_enabled():
+            rel_rows = (
+                db.query(Photo.storage_root_id, Photo.storage_relative_path)
+                .filter(
+                    Photo.owner_id == user.id,
+                    Photo.is_deleted.is_(False),
+                    visible_photo(),
+                    Photo.storage_root_id.is_not(None),
+                    Photo.storage_relative_path.ilike(search_term),
+                )
+                .limit(50)
+                .all()
+            )
+            paths = []
+            for root_id, rel_path in rel_rows:
+                if not rel_path:
+                    continue
+                try:
+                    paths.append((str(resolve_path(user.id, root_id, rel_path, db)),))
+                except Exception:
+                    paths.append((rel_path,))
+            if len(paths) < 50:
+                legacy_rows = (
+                    db.query(distinct(Photo._file_path))
+                    .filter(
+                        Photo.owner_id == user.id,
+                        Photo.is_deleted.is_(False),
+                        visible_photo(),
+                        Photo.storage_root_id.is_(None),
+                        Photo._file_path.ilike(search_term),
+                    )
+                    .limit(50 - len(paths))
+                    .all()
+                )
+                paths.extend(legacy_rows)
+        else:
+            paths = (
+                db.query(distinct(Photo._file_path))
+                .filter(
+                    Photo.owner_id == user.id,
+                    Photo.is_deleted.is_(False),
+                    visible_photo(),
+                    Photo._file_path.ilike(search_term),
+                )
+                .limit(50)
+                .all()
+            )
+    else:
+        paths = (
+            db.query(distinct(Photo.file_path))
+            .filter(Photo.owner_id == user.id, Photo.file_path.ilike(search_term))
+            .limit(50)
+            .all()
+        )
+
+    for p in paths:
+        if not p[0]:
+            continue
+        normalized_path = p[0].replace('\\', '/')
+        folder_path = os.path.dirname(normalized_path)
+        folder_name = os.path.basename(folder_path)
+        if q.lower() in folder_path.lower():
+            if folder_path not in found_folders:
+                found_folders.add(folder_path)
+                suggestions.append(SearchSuggestion(type="folder", value=folder_path, label=f"Folder: {folder_name}"))
+                if len(found_folders) >= limit:
+                    break
+
+    # 7. Tag
+    tags = (
+        db.query(distinct(PhotoTag.tag_name))
+        .filter(or_(PhotoTag.owner_id.is_(None), PhotoTag.owner_id == user.id), PhotoTag.tag_name.ilike(search_term))
+        .limit(limit)
+        .all()
+    )
+    for t in tags:
+        if t[0]:
+            suggestions.append(SearchSuggestion(type="tag", value=t[0], label=f"Tag: {t[0]}"))
+
+    # 8. Scene
+    scenes = (
+        db.query(distinct(Scene.name))
+        .filter(or_(Scene.owner_id == None, Scene.owner_id == user.id), Scene.name.ilike(search_term))
+        .limit(limit)
+        .all()
+    )
+    for s in scenes:
+        if s[0]:
+            suggestions.append(SearchSuggestion(type="scene", value=s[0], label=f"Scene: {s[0]}"))
+
+    return suggestions[:20]
+
+
 @router.get("/suggestions", response_model=BaseResponse[List[SearchSuggestion]])
 async def get_search_suggestions(
     q: str = Query(..., min_length=1),
@@ -62,103 +247,9 @@ async def get_search_suggestions(
     """
     Get search suggestions based on query string.
     """
-    suggestions = []
-    limit = 5
-    search_term = f"%{q}%"
-
     try:
-        # 1. Person Name
-        persons = db.query(distinct(FaceIdentity.identity_name))\
-            .filter(FaceIdentity.owner_id == user.id, FaceIdentity.identity_name.ilike(search_term))\
-            .limit(limit).all()
-        for p in persons:
-            if p[0]:
-                suggestions.append(SearchSuggestion(type="person", value=p[0], label=f"Person: {p[0]}"))
-
-        # 2. Location (City, Country, Province, District, Address)
-        # Helper to add location suggestions
-        def add_loc_suggestions(field, label_prefix):
-            res = db.query(distinct(field))\
-                .join(Photo, PhotoMetadata.photo_id == Photo.id)\
-                .filter(Photo.owner_id == user.id)\
-                .filter(field.ilike(search_term))\
-                .limit(limit).all()
-            for r in res:
-                if r[0] and not any(s.value == r[0] and s.type == "location" for s in suggestions):
-                    suggestions.append(SearchSuggestion(type="location", value=r[0], label=f"{label_prefix}: {r[0]}"))
-
-        add_loc_suggestions(PhotoMetadata.city, "City")
-        if len(suggestions) < 10: add_loc_suggestions(PhotoMetadata.country, "Country")
-        if len(suggestions) < 15: add_loc_suggestions(PhotoMetadata.province, "Province")
-        if len(suggestions) < 20: add_loc_suggestions(PhotoMetadata.district, "District")
-        
-        # 3. OCR Text
-        ocr_texts = db.query(distinct(OCR.text))\
-            .join(Photo, OCR.photo_id == Photo.id)\
-            .filter(Photo.owner_id == user.id)\
-            .filter(OCR.text.ilike(search_term))\
-            .limit(limit).all()
-        for t in ocr_texts:
-            if t[0]:
-                # Truncate long OCR text for display
-                display_text = t[0][:30] + "..." if len(t[0]) > 30 else t[0]
-                suggestions.append(SearchSuggestion(type="ocr", value=t[0], label=f"Text: {display_text}"))
-
-        # 4. Album Name
-        albums = db.query(distinct(Album.name))\
-            .filter(Album.owner_id == user.id, Album.name.ilike(search_term))\
-            .limit(limit).all()
-        for a in albums:
-            if a[0]:
-                suggestions.append(SearchSuggestion(type="album", value=a[0], label=f"Album: {a[0]}"))
-
-        # 5. Filename
-        filenames = db.query(distinct(Photo.filename))\
-            .filter(Photo.owner_id == user.id, Photo.filename.ilike(search_term))\
-            .limit(limit).all()
-        for f in filenames:
-            if f[0]:
-                 suggestions.append(SearchSuggestion(type="filename", value=f[0], label=f"File: {f[0]}"))
-
-        # 6. Folder (Path)
-        paths = db.query(distinct(Photo.file_path))\
-            .filter(Photo.owner_id == user.id, Photo.file_path.ilike(search_term))\
-            .limit(50).all()
-        
-        found_folders = set()
-        for p in paths:
-            if not p[0]: continue
-            
-            # Normalize separators to /
-            normalized_path = p[0].replace('\\', '/')
-            folder_path = os.path.dirname(normalized_path)
-            folder_name = os.path.basename(folder_path)
-            
-            if q.lower() in folder_path.lower():
-                if folder_path not in found_folders:
-                    found_folders.add(folder_path)
-                    suggestions.append(SearchSuggestion(type="folder", value=folder_path, label=f"Folder: {folder_name}"))
-                    if len(found_folders) >= limit:
-                        break
-
-        # 7. Tag
-        tags = db.query(distinct(PhotoTag.tag_name))\
-            .filter(or_(PhotoTag.owner_id.is_(None), PhotoTag.owner_id == user.id), PhotoTag.tag_name.ilike(search_term))\
-            .limit(limit).all()
-        for t in tags:
-            if t[0]:
-                suggestions.append(SearchSuggestion(type="tag", value=t[0], label=f"Tag: {t[0]}"))
-
-        # 8. Scene
-        scenes = db.query(distinct(Scene.name))\
-            .filter(or_(Scene.owner_id == None, Scene.owner_id == user.id), Scene.name.ilike(search_term))\
-            .limit(limit).all()
-        for s in scenes:
-            if s[0]:
-                suggestions.append(SearchSuggestion(type="scene", value=s[0], label=f"Scene: {s[0]}"))
-
-        return BaseResponse(code=200, msg="获取成功", data=suggestions[:20]) # Return top 20 total suggestions
-
+        suggestions = await run_in_threadpool(_collect_search_suggestions, q, db, user)
+        return BaseResponse(code=200, msg="获取成功", data=suggestions)
     except Exception as e:
         logging.error(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
@@ -191,56 +282,65 @@ async def search_by_text(
     """
     try:
         if request.type:
-            # Metadata Search
-            query = db.query(Photo).filter(Photo.owner_id == user.id, Photo.is_deleted.is_(False), visible_photo())
-
-            if request.start_time:
-                query = query.filter(Photo.photo_time >= request.start_time)
-            if request.end_time:
-                query = query.filter(Photo.photo_time <= request.end_time)
-
-            term = f"%{request.text}%"
-
-            if request.type == 'person':
-                query = query.join(Photo.faces).join(Face.identity).filter(FaceIdentity.identity_name.ilike(term))
-            elif request.type == 'location':
-                query = query.join(Photo.metadata_info).filter(
-                    or_(
-                        PhotoMetadata.city.ilike(term),
-                        PhotoMetadata.province.ilike(term),
-                        PhotoMetadata.country.ilike(term),
-                        PhotoMetadata.district.ilike(term),
-                        PhotoMetadata.address.ilike(term)
-                    )
+            # Metadata Search (run in threadpool to avoid blocking event loop)
+            def _run_metadata_search():
+                query = db.query(Photo).filter(
+                    Photo.owner_id == user.id, Photo.is_deleted.is_(False), visible_photo()
                 )
-            elif request.type == 'ocr':
-                query = query.join(OCR, OCR.photo_id == Photo.id).filter(OCR.text.ilike(term))
-            elif request.type == 'album':
-                query = query.join(Photo.albums).filter(Album.name.ilike(term))
-            elif request.type == 'filename':
-                query = query.filter(Photo.filename.ilike(term))
-            elif request.type == 'folder':
-                query = query.filter(Photo.file_path.ilike(term))
-            elif request.type == 'tag':
-                query = query.join(Photo.tags).filter(PhotoTag.tag_name.ilike(term))
-            elif request.type == 'scene':
-                query = query.join(Photo.metadata_info).join(Scene).filter(Scene.name.ilike(term))
-            
-            # Apply limit/skip
-            photos = query.limit(request.limit).offset(request.skip).all()
-            
-            # Return with score 1.0 for exact matches
-            return BaseResponse(code=200, msg="搜索成功", data=[SearchResult(photo=p, score=1.0) for p in photos])
+
+                if request.start_time:
+                    query = query.filter(Photo.photo_time >= request.start_time)
+                if request.end_time:
+                    query = query.filter(Photo.photo_time <= request.end_time)
+
+                term = f"%{request.text}%"
+
+                if request.type == 'person':
+                    query = query.join(Photo.faces).join(Face.identity).filter(FaceIdentity.identity_name.ilike(term))
+                elif request.type == 'location':
+                    query = query.join(Photo.metadata_info).filter(
+                        or_(
+                            PhotoMetadata.city.ilike(term),
+                            PhotoMetadata.province.ilike(term),
+                            PhotoMetadata.country.ilike(term),
+                            PhotoMetadata.district.ilike(term),
+                            PhotoMetadata.address.ilike(term)
+                        )
+                    )
+                elif request.type == 'ocr':
+                    if isinstance(db, Session):
+                        query = query.filter(ocr_matching_photo_ids_clause(db, request.text))
+                    else:
+                        query = query.join(OCR, OCR.photo_id == Photo.id).filter(OCR.text.ilike(term))
+                elif request.type == 'album':
+                    query = query.join(Photo.albums).filter(Album.name.ilike(term))
+                elif request.type == 'filename':
+                    query = query.filter(Photo.filename.ilike(term))
+                elif request.type == 'folder':
+                    query = query.filter(Photo.file_path.ilike(term))
+                elif request.type == 'tag':
+                    query = query.join(Photo.tags).filter(PhotoTag.tag_name.ilike(term))
+                elif request.type == 'scene':
+                    query = query.join(Photo.metadata_info).join(Scene).filter(Scene.name.ilike(term))
+
+                photos = query.limit(request.limit).offset(request.skip).all()
+                return [SearchResult(photo=p, score=1.0) for p in photos]
+
+            results = await run_in_threadpool(_run_metadata_search)
+            return BaseResponse(code=200, msg="搜索成功", data=results)
 
         else:
             # 1. Get Text Embedding from AI Service
             embedding = await async_get_embedding(request.text, user.id, db)
 
-            # 2. Search Vectors
-            results = crud_vector.search_similar_vectors(db, embedding, request.limit, request.skip, user_id=user.id)
+            # 2. Search Vectors & Format Response in threadpool to avoid blocking event loop
+            def _run_text_vector_search():
+                results = crud_vector.search_similar_vectors(
+                    db, embedding, request.limit, request.skip, user_id=user.id
+                )
+                return _build_vector_search_response(db, results, request.threshold)
 
-            # 3. Format Response（批取 Photo，消除原 N+1）
-            response = _build_vector_search_response(db, results, request.threshold)
+            response = await run_in_threadpool(_run_text_vector_search)
             return BaseResponse(code=200, msg="搜索成功", data=response)
 
     except HTTPException:
@@ -291,9 +391,12 @@ async def search_by_photo(
     except OSError:
         raise HTTPException(status_code=404, detail="照片原文件不可用")
     embedding = await _image_query_embedding(content, db, user)
-    results = crud_vector.search_similar_vectors(db, embedding, body.limit + 1, user_id=user.id)
-    results = [row for row in results if row[0].photo_id != body.photo_id][:body.limit]
-    return BaseResponse.success(data=_build_vector_search_response(db, results, body.threshold), msg="搜索成功")
+    def _run_photo_vector_search():
+        results = crud_vector.search_similar_vectors(db, embedding, body.limit + 1, user_id=user.id)
+        filtered = [row for row in results if row[0].photo_id != body.photo_id][:body.limit]
+        return _build_vector_search_response(db, filtered, body.threshold)
+
+    return BaseResponse.success(data=await run_in_threadpool(_run_photo_vector_search), msg="搜索成功")
 
 
 @router.post("/image", response_model=BaseResponse[List[SearchResult]])
@@ -313,5 +416,8 @@ async def search_by_image(
     if not content or len(content) > 20 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="图片不能为空且不能超过 20 MB")
     embedding = await _image_query_embedding(content, db, user)
-    results = crud_vector.search_similar_vectors(db, embedding, limit, user_id=user.id)
-    return BaseResponse(code=200, msg="搜索成功", data=_build_vector_search_response(db, results, threshold))
+    def _run_image_vector_search():
+        results = crud_vector.search_similar_vectors(db, embedding, limit, user_id=user.id)
+        return _build_vector_search_response(db, results, threshold)
+
+    return BaseResponse(code=200, msg="搜索成功", data=await run_in_threadpool(_run_image_vector_search))

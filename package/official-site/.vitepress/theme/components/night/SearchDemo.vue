@@ -12,6 +12,7 @@ const queries: Query[] = [
 ]
 
 const root = ref<HTMLElement>()
+const app = ref<HTMLElement>()
 const input = ref('')
 const current = ref(0)
 const phase = ref<'idle' | 'typing' | 'searching' | 'done'>('idle')
@@ -19,53 +20,101 @@ const miss = ref(false)
 const scores = ref<number[]>([])
 let auto = true
 let timers: ReturnType<typeof setTimeout>[] = []
+let cycleTimer: ReturnType<typeof setTimeout> | undefined
 let io: IntersectionObserver | undefined
 let inView = false
 
 const results = computed(() => queries[current.value].ids.map((id, i) => ({ id, src: `/home/p/${String(id).padStart(2, '0')}.webp`, score: scores.value[i] || 0 })))
 
-function clear() { timers.forEach(clearTimeout); timers = [] }
+function clearSteps() { timers.forEach(clearTimeout); timers = [] }
+function clearCycle() { if (cycleTimer !== undefined) { clearTimeout(cycleTimer); cycleTimer = undefined } }
+function clearAll() { clearSteps(); clearCycle() }
 function later(fn: () => void, ms: number) { timers.push(setTimeout(fn, ms)) }
 
-function runSearch(index: number) {
+function preload(index: number) {
+  if (typeof Image === 'undefined') return
+  queries[index].ids.forEach((id) => {
+    const img = new Image()
+    img.src = `/home/p/${String(id).padStart(2, '0')}.webp`
+  })
+}
+
+function fillScores(index: number) {
+  const base = 0.9 + Math.random() * 0.06
+  scores.value = queries[index].ids.map((_, i) => Math.max(0.6, base - i * (0.03 + Math.random() * 0.02)))
+}
+
+function scheduleNext(ms: number) {
+  clearCycle()
+  if (!auto || !inView) return
+  cycleTimer = setTimeout(() => {
+    cycleTimer = undefined
+    next()
+  }, ms)
+}
+
+function runSearch(index: number, keepScores = false) {
+  clearAll()
   current.value = index
   miss.value = false
   phase.value = 'searching'
-  const base = 0.9 + Math.random() * 0.06
-  scores.value = queries[index].ids.map((_, i) => Math.max(0.6, base - i * (0.03 + Math.random() * 0.02)))
-  later(() => { phase.value = 'done'; if (auto) later(next, 5200) }, 650)
+  preload(index)
+  if (!keepScores) fillScores(index)
+  later(() => { phase.value = 'done'; scheduleNext(5200) }, 650)
 }
 function typeInto(index: number) {
-  clear()
+  clearAll()
   const text = queries[index].q
+  current.value = index
+  miss.value = false
   phase.value = 'typing'
   input.value = ''
+  preload(index)
+  fillScores(index)
   ;[...text].forEach((_, i) => later(() => { input.value = text.slice(0, i + 1) }, 90 + i * 85))
-  later(() => runSearch(index), 160 + text.length * 85)
+  later(() => runSearch(index, true), 160 + text.length * 85)
 }
 function next() { if (auto && inView) typeInto((current.value + 1) % queries.length) }
 function pick(index: number) { auto = false; typeInto(index) }
 function submit() {
-  auto = false; clear()
+  auto = false; clearAll()
   const text = input.value.trim()
   if (!text) return
   const hit = queries.findIndex((q) => q.keys.some((k) => text.includes(k)))
   if (hit < 0) { miss.value = true; phase.value = 'done'; return }
   runSearch(hit)
 }
-function onFocus() { auto = false; clear(); if (phase.value === 'typing') phase.value = 'done' }
+function onFocus() {
+  auto = false
+  clearAll()
+  if (phase.value === 'typing') {
+    input.value = queries[current.value].q
+    phase.value = 'done'
+  } else if (phase.value === 'searching') {
+    phase.value = 'done'
+  }
+}
 
 onMounted(() => {
   scores.value = queries[0].ids.map((_, i) => 0.94 - i * 0.04)
+  if (!('IntersectionObserver' in window)) {
+    inView = true
+    typeInto(0)
+    return
+  }
   io = new IntersectionObserver(([e]) => {
     inView = e.isIntersecting
-    if (inView && auto && phase.value === 'idle') typeInto(0)
-    else if (inView && auto && phase.value === 'done') later(next, 1600)
-    else if (!inView) clear()
-  }, { threshold: 0.35 })
-  if (root.value) io.observe(root.value)
+    if (inView) {
+      if (auto && phase.value === 'idle') typeInto(0)
+      else if (auto && phase.value === 'done') scheduleNext(1600)
+    } else {
+      clearCycle()
+    }
+  }, { threshold: 0.15 })
+  const target = app.value || root.value
+  if (target) io.observe(target)
 })
-onBeforeUnmount(() => { clear(); io?.disconnect() })
+onBeforeUnmount(() => { clearAll(); io?.disconnect() })
 </script>
 
 <template>
@@ -77,7 +126,7 @@ onBeforeUnmount(() => { clear(); io?.disconnect() })
         <p class="nh-lead" data-r style="--d:160ms">用一句话描述你记得的样子，搜索你想要的照片</p>
       </div>
 
-      <div class="app" data-r style="--d:200ms">
+      <div ref="app" class="app" data-r style="--d:200ms">
         <form class="bar" role="search" @submit.prevent="submit">
           <svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9z" /><path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" opacity=".6" /></svg>
           <label class="sr" for="nh-search">描述你想找的照片</label>
@@ -109,7 +158,7 @@ onBeforeUnmount(() => { clear(); io?.disconnect() })
               </div>
               <div v-else :key="current" class="grid">
                 <figure v-for="(r, i) in results" :key="r.id" class="cell" :class="`c${i}`" :style="{ '--i': i }">
-                  <img :src="r.src" alt="" loading="lazy">
+                  <img :src="r.src" alt="" :loading="phase === 'idle' ? 'lazy' : 'eager'" decoding="async">
                   <figcaption>
                     <span class="score">{{ i === 0 ? '最佳匹配 · ' : '' }}{{ Math.round(r.score * 100) }}%</span>
                     <i :style="{ '--s': r.score }"></i>

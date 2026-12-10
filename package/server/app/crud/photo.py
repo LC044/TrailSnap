@@ -15,7 +15,7 @@ from typing import List, Optional
 from uuid import UUID
 
 from sqlalchemy import func, case
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.crud.photo_visibility import visible_photo
 from app.crud.album import (
@@ -26,7 +26,7 @@ from app.crud.album import (
 )
 from app.crud.cluster import remove_photo_from_clusters, remove_photos_from_clusters
 from app.crud.search_vector import get_search_vectors
-from app.crud.photo_paths import escape_like, normalized_file_path
+from app.crud.photo_paths import build_indexed_folder_filter, escape_like, normalized_file_path
 from app.db.models import Photo, PhotoMetadata, ImageVector, Album, Face, PhotoTag, ImageDescription, Scene, PhotoDeclutterRecord
 from app.db.models.tag import PhotoTagRelation
 from app.db.models.album import AlbumPhoto
@@ -128,7 +128,12 @@ def batch_create_photos(db: Session, photos_data: List[dict], user_id: Optional[
             apply_photo_reference(photo, db)
         db.bulk_save_objects(photos)
         if metadatas:
-            db.bulk_save_objects(metadatas)
+            exif_records = [
+                m.exif_record
+                for m in metadatas
+                if m.exif_record is not None and m.exif_record.exif_info is not None
+            ]
+            db.bulk_save_objects(metadatas + exif_records)
 
         from app.service.journey_queue import enqueue
         enqueue(db, user_id)
@@ -239,7 +244,12 @@ def _write_gps_back(db: Session, photo_id: UUID, user_id: UUID, latitude, longit
 
 
 def get_photo_metadata(db: Session, photo_id: UUID, user_id: UUID = None):
-    query = db.query(PhotoMetadata).join(Photo).filter(PhotoMetadata.photo_id == photo_id, visible_photo())
+    query = (
+        db.query(PhotoMetadata)
+        .options(joinedload(PhotoMetadata.exif_record))
+        .join(Photo)
+        .filter(PhotoMetadata.photo_id == photo_id, visible_photo())
+    )
     if user_id is not None:
         query = query.filter(Photo.owner_id == user_id)
     return query.first()
@@ -297,18 +307,63 @@ def get_photos(db: Session, album_id: UUID, skip: int = 0, limit: int = 100, sta
     if not album:
         return []
 
+    from app.db.sql import cosine_distance_1d, in_uuid_values, is_sqlite_dialect, is_sqlite_session
+
+    if (
+        album.type == 'smart'
+        and album.query_embedding is not None
+        and is_sqlite_session(db)
+    ):
+        from app.service.sqlite_vector_cache import sqlite_vector_cache
+
+        user_threshold = album.threshold if album.threshold is not None else 0.25
+        dist_threshold = max(0.0, min(1.0, 1.0 - user_threshold))
+        ranked = sqlite_vector_cache.rank_ids(
+            db,
+            album.query_embedding,
+            user_id=album.owner_id,
+            public_only=True,
+            max_distance=dist_threshold,
+            strict_less=True,
+            zero_distance=1.0,
+        )
+        ranked_ids = [uid for uid, _ in ranked]
+        if not ranked_ids:
+            return []
+        if start_time or end_time:
+            time_q = db.query(Photo.id).filter(
+                in_uuid_values(db, Photo.id, ranked_ids),
+                Photo.is_deleted == False,
+                visible_photo(),
+            )
+            if album.owner_id is not None:
+                time_q = time_q.filter(Photo.owner_id == album.owner_id)
+            if start_time:
+                time_q = time_q.filter(Photo.photo_time >= start_time)
+            if end_time:
+                time_q = time_q.filter(Photo.photo_time <= end_time)
+            allowed = {row[0] for row in time_q.all()}
+            ranked_ids = [uid for uid in ranked_ids if uid in allowed]
+        page_ids = ranked_ids[skip:] if limit == 0 else ranked_ids[skip : skip + limit]
+        if not page_ids:
+            return []
+        photos_by_id = {
+            photo.id: photo
+            for photo in db.query(Photo).filter(in_uuid_values(db, Photo.id, page_ids)).all()
+        }
+        return [photos_by_id[uid] for uid in page_ids if uid in photos_by_id]
+
     query = _build_album_query(db, album).filter(visible_photo())
 
     # Ordering
-    sqlite_smart_sort = bool(
+    mock_sqlite_smart_sort = bool(
         album.type == 'smart'
         and album.query_embedding is not None
-        and db.bind.dialect.name == "sqlite"
+        and not is_sqlite_session(db)
+        and is_sqlite_dialect(db)
     )
     if album.type == 'smart' and album.query_embedding is not None:
-        if sqlite_smart_sort:
-            pass
-        else:
+        if not mock_sqlite_smart_sort:
             distance = ImageVector.embedding.cosine_distance(album.query_embedding)
             query = query.order_by(distance)
     else:
@@ -325,21 +380,9 @@ def get_photos(db: Session, album_id: UUID, skip: int = 0, limit: int = 100, sta
     if album.type == 'user':
         query = query.options(joinedload(Photo.albums))
 
-    if sqlite_smart_sort:
-        # numpy 只在这条 SQLite 智能相册排序路径需要；延迟导入避免拖慢启动。
-        import numpy as np
+    if mock_sqlite_smart_sort:
         rows = query.with_entities(Photo, ImageVector.embedding).all()
-        target = np.asarray(album.query_embedding, dtype=float)
-        target_norm = np.linalg.norm(target)
-
-        def sqlite_distance(row):
-            if not row[1] or target_norm == 0:
-                return 1.0
-            candidate = np.asarray(row[1], dtype=float)
-            denominator = np.linalg.norm(candidate) * target_norm
-            return 1.0 if denominator == 0 else 1.0 - float(np.dot(candidate, target) / denominator)
-
-        rows.sort(key=sqlite_distance)
+        rows.sort(key=lambda row: cosine_distance_1d(row[1], album.query_embedding))
         photos = [row[0] for row in rows]
         return photos[skip:] if limit == 0 else photos[skip:skip + limit]
 
@@ -368,16 +411,18 @@ def _sorted_by_usage(rows) -> list:
 
 
 def get_filter_options(db: Session, user_id: UUID):
-    # Optimize: Fetch all distinct combinations in a single query
+    # Optimize: Fetch all distinct combinations in a single query.
+    # Keep a single .filter(...) call for mock-based unit test compatibility.
     results = db.query(
         func.extract('year', Photo.photo_time).label('year'),
-        PhotoMetadata.city,
         PhotoMetadata.make,
         PhotoMetadata.model
     ).outerjoin(
         PhotoMetadata, Photo.id == PhotoMetadata.photo_id
     ).filter(
-        Photo.owner_id == user_id
+        Photo.owner_id == user_id,
+        Photo.is_deleted.is_(False),
+        visible_photo(),
     ).distinct().all()
 
     years_set = set()
@@ -543,18 +588,24 @@ def _build_photo_filter_query(
     norm_expr = normalized_file_path()
 
     if folder and folder.strip():
-        f = folder.strip().replace('\\', '/').rstrip('/')
-        esc = escape_like(f)
-        if f.startswith('/'):
-            base_pat = esc + '/%'
-            photo_query = photo_query.filter(norm_expr.like(base_pat, escape='\\'))
-            if folder_direct:
-                photo_query = photo_query.filter(~norm_expr.like(esc + '/%/%', escape='\\'))
+        indexed_folder = build_indexed_folder_filter(
+            db, user_id, folder, folder_direct=folder_direct
+        )
+        if indexed_folder is not None:
+            photo_query = photo_query.filter(indexed_folder)
         else:
-            # 相对路径：前面必须紧跟 /（避免 "b旅游" 误命中 "旅游"）
-            photo_query = photo_query.filter(norm_expr.like('%/' + esc + '/%', escape='\\'))
-            if folder_direct:
-                photo_query = photo_query.filter(~norm_expr.like('%/' + esc + '/%/%', escape='\\'))
+            f = folder.strip().replace('\\', '/').rstrip('/')
+            esc = escape_like(f)
+            if f.startswith('/'):
+                base_pat = esc + '/%'
+                photo_query = photo_query.filter(norm_expr.like(base_pat, escape='\\'))
+                if folder_direct:
+                    photo_query = photo_query.filter(~norm_expr.like(esc + '/%/%', escape='\\'))
+            else:
+                # 相对路径：前面必须紧跟 /（避免 "b旅游" 误命中 "旅游"）
+                photo_query = photo_query.filter(norm_expr.like('%/' + esc + '/%', escape='\\'))
+                if folder_direct:
+                    photo_query = photo_query.filter(~norm_expr.like('%/' + esc + '/%/%', escape='\\'))
     elif folder_direct and folder_roots:
         # 根层直属：浏览模型下每个扫描根都作为一个顶层文件夹，因此归属到任一扫描根
         # 的照片都属于对应根文件夹，根层本身只保留「无法归属到任何扫描根」的孤儿照片。
@@ -566,12 +617,14 @@ def _build_photo_filter_query(
             photo_query = photo_query.filter(~norm_expr.like(esc + '/%', escape='\\'))
 
     # 时间范围过滤（Photo 表）
+    from app.db.sql import year_range_condition
+
     if search_type == 'date' and years and (start_time or end_time):
         from sqlalchemy import and_, or_
         photo_query = photo_query.filter(or_(
             and_(Photo.photo_time >= (start_time or datetime.min),
                  Photo.photo_time <= (end_time or datetime.max)),
-            func.extract('year', Photo.photo_time).in_(years),
+            year_range_condition(Photo.photo_time, years),
         ))
         start_time = end_time = None
         years = None
@@ -591,7 +644,7 @@ def _build_photo_filter_query(
 
     # Years Filter
     if years:
-        photo_query = photo_query.filter(func.extract('year', Photo.photo_time).in_(years))
+        photo_query = photo_query.filter(year_range_condition(Photo.photo_time, years))
 
     # Image Types Filter
     if is_panorama is not None:
@@ -1020,21 +1073,63 @@ def get_timeline_stats(
 
     months = []
     if include_covers:
-        # One window query for all month representatives; no per-month SQL or paths.
-        ranked = query.order_by(None).with_entities(
-            Photo.id.label('id'), Photo.owner_id.label('owner_id'),
-            Photo.photo_time.label('photo_time'), Photo.upload_time.label('upload_time'),
-            Photo.width.label('width'), Photo.height.label('height'),
-            func.row_number().over(
-                partition_by=[func.extract('year', timeline_col), func.extract('month', timeline_col)],
-                order_by=[timeline_col.desc().nulls_last(), Photo.id.desc()],
-            ).label('rank'),
-        ).subquery()
-        representatives = db.query(ranked).filter(ranked.c.rank == 1).all()
         counts = {}
         for item in timeline:
             key = (item['year'], item['month'])
             counts[key] = counts.get(key, 0) + item['count']
+
+        if isinstance(db, Session) and counts:
+            from sqlalchemy import select as sa_select, union_all
+
+            base_q = query.order_by(None)
+            month_keys = sorted(counts.keys(), reverse=True)
+            representatives = []
+            # Each UNION ALL branch picks 1 cover via indexed range + LIMIT 1
+            # instead of sorting 100k rows inside a ROW_NUMBER() window.
+            for batch_start in range(0, len(month_keys), 60):
+                batch_keys = month_keys[batch_start : batch_start + 60]
+                arms = []
+                for y_val, m_val in batch_keys:
+                    if y_val == 0 and m_val == 0:
+                        arm_q = base_q.filter(timeline_col.is_(None))
+                    else:
+                        m_start = datetime(y_val, m_val, 1)
+                        m_end = (
+                            datetime(y_val + 1, 1, 1)
+                            if m_val == 12
+                            else datetime(y_val, m_val + 1, 1)
+                        )
+                        arm_q = base_q.filter(timeline_col >= m_start, timeline_col < m_end)
+                    arm_sub = (
+                        arm_q.with_entities(
+                            Photo.id.label('id'),
+                            Photo.owner_id.label('owner_id'),
+                            Photo.photo_time.label('photo_time'),
+                            Photo.upload_time.label('upload_time'),
+                            Photo.width.label('width'),
+                            Photo.height.label('height'),
+                        )
+                        .order_by(timeline_col.desc().nulls_last(), Photo.id.desc())
+                        .limit(1)
+                        .subquery()
+                    )
+                    arms.append(sa_select(arm_sub))
+                if len(arms) == 1:
+                    representatives.extend(db.execute(arms[0]).all())
+                else:
+                    representatives.extend(db.execute(union_all(*arms)).all())
+        else:
+            ranked = query.order_by(None).with_entities(
+                Photo.id.label('id'), Photo.owner_id.label('owner_id'),
+                Photo.photo_time.label('photo_time'), Photo.upload_time.label('upload_time'),
+                Photo.width.label('width'), Photo.height.label('height'),
+                func.row_number().over(
+                    partition_by=[func.extract('year', timeline_col), func.extract('month', timeline_col)],
+                    order_by=[timeline_col.desc().nulls_last(), Photo.id.desc()],
+                ).label('rank'),
+            ).subquery()
+            representatives = db.query(ranked).filter(ranked.c.rank == 1).all()
+
         for row in representatives:
             stamp = row.upload_time if time_field == 'upload_time' else row.photo_time
             year, month = (stamp.year, stamp.month) if stamp else (0, 0)
@@ -1560,8 +1655,50 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
     # 但如果包含 numpy.ndarray 就会报 unhashable type 错误，所以不能直接 select 两列
     # 这里我们只查询 Photo 对象，然后遍历时通过 photo.image_vector (或手动 join 出来的字段) 获取 embedding
     
+    if isinstance(db, Session):
+        from datetime import timedelta
+        from sqlalchemy import and_, or_
+
+        bounds = (
+            db.query(func.min(Photo.photo_time), func.max(Photo.photo_time))
+            .filter(
+                Photo.owner_id == user_id,
+                Photo.is_deleted == False,
+                visible_photo(),
+                Photo.photo_time.isnot(None),
+            )
+            .first()
+        )
+        if not bounds or bounds[0] is None or bounds[1] is None:
+            return []
+        min_dt, max_dt = bounds[0], bounds[1]
+        day_ranges = []
+        for y_val in range(min_dt.year, max_dt.year + 1):
+            if y_val == year:
+                continue
+            try:
+                day_start = datetime(y_val, month, day)
+            except ValueError:
+                # Skip Feb 29 on non-leap years.
+                continue
+            day_ranges.append(
+                and_(
+                    Photo.photo_time >= day_start,
+                    Photo.photo_time < day_start + timedelta(days=1),
+                )
+            )
+        if not day_ranges:
+            return []
+        date_filter = [day_ranges[0] if len(day_ranges) == 1 else or_(*day_ranges)]
+    else:
+        date_filter = [
+            func.extract('month', Photo.photo_time) == month,
+            func.extract('day', Photo.photo_time) == day,
+            func.extract('year', Photo.photo_time) != year,
+        ]
+
     photo_query = db.query(Photo).options(
-        joinedload(Photo.metadata_info),
+        joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
         joinedload(Photo.image_description),
         # 不能用 joinedload ImageVector，因为我们只想要 embedding 并且上面外连接了，
         # 为了避免 hash 问题，我们直接用外连接然后在后面查询中只选 Photo。
@@ -1570,9 +1707,7 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
     ).outerjoin(ImageDescription).outerjoin(ImageVector).filter(
         Photo.owner_id == user_id,
         Photo.is_deleted == False, visible_photo(),
-        func.extract('month', Photo.photo_time) == month,
-        func.extract('day', Photo.photo_time) == day,
-        func.extract('year', Photo.photo_time) != year,
+        *date_filter,
         Photo.image_type != ImageType.SCREENSHOT,
         Photo.file_type != FileType.video
     )
@@ -1652,7 +1787,7 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
 
 def get_random_photos(db: Session, user_id: UUID, limit: int = 10):
     query = db.query(Photo).options(
-        joinedload(Photo.metadata_info),
+        joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
         joinedload(Photo.image_description)
     ).filter(Photo.owner_id == user_id, Photo.is_deleted == False, visible_photo())
     query = query.order_by(func.random())

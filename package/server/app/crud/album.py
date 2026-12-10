@@ -9,6 +9,7 @@ from sqlalchemy import and_, func, or_, text
 from datetime import datetime
 
 from app.crud.photo_visibility import VISIBLE_PHOTO_SQL
+from app.db.sql import cosine_distance_1d, in_uuid_values, is_sqlite_dialect, is_sqlite_session
 from app.db.models.album import Album, AlbumPhoto
 from app.db.models.photo import Photo
 from app.db.models.photo_metadata import PhotoMetadata
@@ -66,12 +67,14 @@ def _build_folder_condition(folders):
 
 
 # Album CRUD
-def _build_album_query(db: Session, album: Album):
+def _build_album_query(db: Session, album: Album, *, candidate_photo_ids: Optional[List[UUID]] = None):
     query = db.query(Photo).filter(Photo.is_deleted == False)
     
     # Ensure smart/conditional albums only see user's own photos
     if album.owner_id is not None:
         query = query.filter(Photo.owner_id == album.owner_id)
+    if candidate_photo_ids is not None:
+        query = query.filter(in_uuid_values(db, Photo.id, candidate_photo_ids))
 
     if album.type == 'conditional' and album.condition:
         query = query.outerjoin(PhotoMetadata)
@@ -140,18 +143,32 @@ def _build_album_query(db: Session, album: Album):
         # Clamp distance threshold to avoid logical errors
         dist_threshold = max(0.0, min(1.0, dist_threshold))
 
-        if db.bind.dialect.name == "sqlite":
-            import numpy as np
+        if is_sqlite_session(db):
+            from app.service.sqlite_vector_cache import sqlite_vector_cache
 
-            target = np.asarray(album.query_embedding, dtype=float)
-            target_norm = np.linalg.norm(target)
-            matching_ids = []
-            for photo_id, embedding in query.with_entities(Photo.id, ImageVector.embedding).all():
-                candidate = np.asarray(embedding, dtype=float)
-                denominator = np.linalg.norm(candidate) * target_norm
-                cosine_distance = 1.0 if denominator == 0 else 1.0 - float(np.dot(candidate, target) / denominator)
-                if cosine_distance < dist_threshold:
-                    matching_ids.append(photo_id)
+            candidate_str_ids = (
+                {str(pid) for pid in candidate_photo_ids}
+                if candidate_photo_ids is not None
+                else None
+            )
+            ranked = sqlite_vector_cache.rank_ids(
+                db,
+                album.query_embedding,
+                user_id=album.owner_id,
+                public_only=False,
+                max_distance=dist_threshold,
+                strict_less=True,
+                zero_distance=1.0,
+                candidate_ids=candidate_str_ids,
+            )
+            matching_ids = [uid for uid, _ in ranked]
+            query = query.filter(in_uuid_values(db, Photo.id, matching_ids)) if matching_ids else query.filter(False)
+        elif is_sqlite_dialect(db):
+            matching_ids = [
+                photo_id
+                for photo_id, embedding in query.with_entities(Photo.id, ImageVector.embedding).all()
+                if cosine_distance_1d(embedding, album.query_embedding) < dist_threshold
+            ]
             query = query.filter(Photo.id.in_(matching_ids)) if matching_ids else query.filter(False)
         else:
             query = query.filter(distance < dist_threshold)
@@ -222,20 +239,15 @@ def trigger_conditional_albums_update(db: Session, user_id: UUID, photo_ids: Lis
             
         for album in albums:
             # Check which of the given photos match the album condition
-            if len(photo_ids) == 1:
-                photo_id = photo_ids[0]
-                matching_query = _build_album_query(db, album).filter(Photo.id == photo_id)
-            else:
-                matching_query = _build_album_query(db, album).filter(Photo.id.in_(photo_ids))
-            matching_photos = matching_query.all()
-            matching_photo_ids = {p.id for p in matching_photos}
+            matching_query = _build_album_query(db, album, candidate_photo_ids=photo_ids)
+            matching_photo_ids = {pid for (pid,) in matching_query.with_entities(Photo.id).all()}
             
             # Current association for these photos and this album
-            existing_relations = db.query(AlbumPhoto).filter(
+            existing_relations = db.query(AlbumPhoto.photo_id).filter(
                 AlbumPhoto.album_id == album.id,
-                AlbumPhoto.photo_id.in_(photo_ids)
+                in_uuid_values(db, AlbumPhoto.photo_id, photo_ids),
             ).all()
-            existing_photo_ids = {r.photo_id for r in existing_relations}
+            existing_photo_ids = {r[0] for r in existing_relations}
             
             to_add = matching_photo_ids - existing_photo_ids
             to_remove = existing_photo_ids - matching_photo_ids
@@ -250,7 +262,7 @@ def trigger_conditional_albums_update(db: Session, user_id: UUID, photo_ids: Lis
             if to_remove:
                 db.query(AlbumPhoto).filter(
                     AlbumPhoto.album_id == album.id,
-                    AlbumPhoto.photo_id.in_(to_remove)
+                    in_uuid_values(db, AlbumPhoto.photo_id, to_remove),
                 ).delete(synchronize_session=False)
                 
             if to_add or to_remove:

@@ -5,7 +5,7 @@ from .photo import Photo
 from .album import Album, AlbumPhoto
 from .tag import PhotoTag, PhotoTagRelation
 from .face import Face, FaceCluster
-from .photo_metadata import PhotoMetadata
+from .photo_metadata import PhotoExif, PhotoMetadata
 from .task import Task
 from .index_log import IndexLog
 from .image_vector import ImageVector

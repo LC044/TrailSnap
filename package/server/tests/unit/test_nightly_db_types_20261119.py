@@ -9,6 +9,7 @@ asserted here without touching a database.
 
 from __future__ import annotations
 
+import struct
 import uuid
 
 import pytest
@@ -86,12 +87,13 @@ def test_guid_passes_a_none_result_through():
     assert GUID().process_result_value(None, SQLITE) is None
 
 
-def test_vector_uses_a_json_column_on_sqlite():
-    assert isinstance(DatabaseVector(3).load_dialect_impl(SQLITE), sa.JSON)
+def test_vector_uses_a_binary_column_on_sqlite():
+    assert isinstance(DatabaseVector(3).load_dialect_impl(SQLITE), sa.LargeBinary)
 
 
 def test_vector_binds_a_list_of_floats():
-    assert DatabaseVector(3).process_bind_param([1, 2, 3], SQLITE) == [1.0, 2.0, 3.0]
+    assert DatabaseVector(3).process_bind_param([1, 2, 3], SQLITE) == struct.pack("<3d", 1.0, 2.0, 3.0)
+    assert DatabaseVector(3).process_bind_param([1, 2, 3], POSTGRES) == [1.0, 2.0, 3.0]
 
 
 def test_vector_accepts_a_numpy_like_value_with_tolist():
@@ -99,7 +101,15 @@ def test_vector_accepts_a_numpy_like_value_with_tolist():
         def tolist(self):
             return [1, 2, 3]
 
-    assert DatabaseVector(3).process_bind_param(_FakeArray(), SQLITE) == [1.0, 2.0, 3.0]
+    assert DatabaseVector(3).process_bind_param(_FakeArray(), SQLITE) == struct.pack("<3d", 1.0, 2.0, 3.0)
+
+
+def test_vector_decodes_binary_blobs_and_legacy_json_on_sqlite():
+    vec_type = DatabaseVector(3)
+    assert vec_type.process_result_value(struct.pack("<3d", 0.1, 0.2, 0.3), SQLITE) == [0.1, 0.2, 0.3]
+    assert vec_type.process_result_value(struct.pack("<3f", 1.0, 2.0, 3.0), SQLITE) == pytest.approx([1.0, 2.0, 3.0])
+    assert vec_type.process_result_value("[1.5, 2.5, 3.5]", SQLITE) == [1.5, 2.5, 3.5]
+    assert vec_type.process_result_value(None, SQLITE) is None
 
 
 def test_vector_rejects_a_wrong_dimension():
