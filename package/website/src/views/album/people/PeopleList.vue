@@ -125,7 +125,7 @@
 
     <!-- 个人：头像网格 -->
     <template v-if="viewMode === 'solo'">
-      <div v-if="loading" class="ts-album-grid">
+      <div v-if="!soloLoaded && soloLoading" class="ts-album-grid">
         <div v-for="i in 15" :key="i" class="flex flex-col items-center">
           <div class="w-full aspect-square bg-gray-200 dark:bg-gray-800 rounded-full animate-pulse"></div>
           <div class="mt-3 w-16 h-3 bg-gray-200 dark:bg-gray-800 rounded animate-pulse"></div>
@@ -199,7 +199,7 @@
 
     <!-- 合影：组合相册卡片（移动端单列，封面 3:4） -->
     <template v-else>
-      <div v-if="loading" class="group-grid">
+      <div v-if="!groupLoaded && groupLoading" class="group-grid">
         <div v-for="i in 6" :key="i" class="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700">
           <div class="w-full aspect-[3/4] bg-gray-200 dark:bg-gray-800 animate-pulse"></div>
           <div class="p-3"><div class="h-3 w-2/3 bg-gray-200 dark:bg-gray-800 rounded animate-pulse"></div></div>
@@ -252,13 +252,13 @@
       v-model:visible="editDialogVisible"
       :identity="currentEditingIdentity"
       @saved="handleEditSaved"
-      @cover-changed="fetchIdentities"
+      @cover-changed="handleCoverChanged"
     />
 
     <FaceRescanDialog
       v-model:visible="rescanDialogVisible"
       :identity="rescanIdentity"
-      @applied="fetchIdentities"
+      @applied="handleRescanApplied"
     />
 
 
@@ -307,7 +307,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onActivated, nextTick } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { faceApi } from '@/api/face'
+import { faceApi, mergeIdentityPatch } from '@/api/face'
 import { privacyApi } from '@/api/privacy'
 import { usePrivacyStore } from '@/stores/privacy'
 import type { FaceIdentity, CoverPhotoInfo, GroupAlbumItem } from '@/types/album'
@@ -336,7 +336,8 @@ const router = useRouter()
 const privacy = usePrivacyStore()
 const movingPerson = ref(false)
 const route = useRoute()
-const loading = ref(true)
+const soloLoading = ref(true)
+const groupLoading = ref(false)
 const identities = ref<FaceIdentity[]>([])
 const isMergeMode = ref(false)
 const selectedIds = ref<string[]>([])
@@ -361,7 +362,10 @@ const loadSavedViewMode = (): PeopleViewMode => {
 const viewMode = ref<PeopleViewMode>(loadSavedViewMode())
 const groupAlbums = ref<GroupAlbumItem[]>([])
 const groupLoaded = ref(false)
+const groupDirty = ref(false)
 const soloLoaded = ref(false)
+let soloFetchSeq = 0
+let groupFetchSeq = 0
 
 const switchView = (mode: PeopleViewMode, persist = true) => {
   if (viewMode.value === mode) return
@@ -376,23 +380,36 @@ const switchView = (mode: PeopleViewMode, persist = true) => {
   // 离开批量模式，避免残留选中态
   isMergeMode.value = false
   selectedIds.value = []
-  if (mode === 'group' && !groupLoaded.value) {
-    fetchGroupAlbums()
+  if (mode === 'group') {
+    if (!groupLoaded.value) {
+      void fetchGroupAlbums()
+    } else if (groupDirty.value) {
+      void fetchGroupAlbums({ silent: true })
+    }
   } else if (mode === 'solo' && !soloLoaded.value) {
-    fetchIdentities()
+    void fetchIdentities()
   }
 }
 
-const fetchGroupAlbums = async () => {
-  loading.value = true
+const fetchGroupAlbums = async ({ silent = false }: { silent?: boolean } = {}) => {
+  const seq = ++groupFetchSeq
+  if (!silent && !groupLoaded.value) {
+    groupLoading.value = true
+  }
   try {
-    groupAlbums.value = await faceApi.listGroupAlbums()
+    const list = await faceApi.listGroupAlbums()
+    if (seq !== groupFetchSeq) return
+    groupAlbums.value = list
     groupLoaded.value = true
+    groupDirty.value = false
   } catch (e) {
+    if (seq !== groupFetchSeq) return
     console.error(e)
-    ElMessage.error('获取合影列表失败')
+    if (!silent) ElMessage.error('获取合影列表失败')
   } finally {
-    loading.value = false
+    if (seq === groupFetchSeq) {
+      groupLoading.value = false
+    }
   }
 }
 
@@ -436,22 +453,55 @@ const menuVisible = ref(false)
 const menuPosition = ref({ top: 0, left: 0 })
 const activePerson = ref<FaceIdentity | null>(null)
 
-const fetchIdentities = async () => {
-  loading.value = true
+const matchesFilter = (person: FaceIdentity): boolean => {
+  if (person.is_hidden) {
+    return filterOptions.value.includes('hidden')
+  }
+  const isNamed = Boolean(person.identity_name?.trim()) && person.identity_name !== '未命名'
+  return isNamed
+    ? filterOptions.value.includes('named')
+    : filterOptions.value.includes('unnamed')
+}
+
+const upsertLocalIdentity = (updated: FaceIdentity) => {
+  const idx = identities.value.findIndex(item => item.id === updated.id)
+  const merged = mergeIdentityPatch(idx >= 0 ? identities.value[idx] : null, updated)
+  if (!matchesFilter(merged)) {
+    if (idx >= 0) identities.value.splice(idx, 1)
+    return merged
+  }
+  if (idx >= 0) {
+    identities.value[idx] = merged
+  } else {
+    identities.value.unshift(merged)
+  }
+  return merged
+}
+
+const fetchIdentities = async ({ silent = false }: { silent?: boolean } = {}) => {
+  const seq = ++soloFetchSeq
+  if (!silent && !soloLoaded.value) {
+    soloLoading.value = true
+  }
   try {
-    identities.value = await faceApi.listIdentities(1, 100, filterOptions.value)
+    const list = await faceApi.listIdentities(1, 100, filterOptions.value)
+    if (seq !== soloFetchSeq) return
+    identities.value = list
     soloLoaded.value = true
   } catch (e) {
+    if (seq !== soloFetchSeq) return
     console.error(e)
-    ElMessage.error('获取人物列表失败')
+    if (!silent) ElMessage.error('获取人物列表失败')
   } finally {
-    loading.value = false
+    if (seq === soloFetchSeq) {
+      soloLoading.value = false
+    }
   }
 }
 
 const handleFilterChange = () => {
   localStorage.setItem('people_filter', JSON.stringify(filterOptions.value))
-  fetchIdentities()
+  void fetchIdentities({ silent: soloLoaded.value })
 }
 
 const toggleMergeMode = () => {
@@ -482,8 +532,8 @@ async function movePersonPhotos(person: FaceIdentity) {
     const result = await privacyApi.movePerson(person.id)
     if (result.data) {
       privacy.invalidatePhotos()
-      groupLoaded.value = false
-      await fetchIdentities()
+      groupDirty.value = true
+      await fetchIdentities({ silent: true })
       ElMessage.success(`已移入 ${result.data} 项`)
     } else {
       ElMessage.info('没有可移动的照片')
@@ -502,22 +552,24 @@ const handleCommand = (cmd: string, person: FaceIdentity) => {
   } else if (cmd === 'hide') {
     ElMessageBox.confirm('隐藏后可通过「隐藏人物」筛选查看此人，关联照片仍留在图库。', '提示', { type: 'warning' }).then(async () => {
       try {
-        await faceApi.updateIdentity(person.id, { is_hidden: true })
+        const updated = await faceApi.updateIdentity(person.id, { is_hidden: true })
+        upsertLocalIdentity(updated)
+        groupDirty.value = true
         ElMessage.success('隐藏成功')
-        fetchIdentities()
+        void fetchIdentities({ silent: true })
       } catch (e) {
         ElMessage.error('隐藏失败')
       }
-    })
+    }).catch(() => {})
   } else if (cmd === 'show') {
-    try {
-      faceApi.updateIdentity(person.id, { is_hidden: false }).then(() => {
-        ElMessage.success('显示成功')
-        fetchIdentities()
-      })
-    } catch (e) {
+    faceApi.updateIdentity(person.id, { is_hidden: false }).then((updated) => {
+      upsertLocalIdentity(updated)
+      groupDirty.value = true
+      ElMessage.success('显示成功')
+      void fetchIdentities({ silent: true })
+    }).catch(() => {
       ElMessage.error('显示失败')
-    }
+    })
   } else if (cmd === 'movePrivate') {
     void movePersonPhotos(person)
   } else if (cmd === 'rescan') {
@@ -531,8 +583,10 @@ const handleCommand = (cmd: string, person: FaceIdentity) => {
     }).then(async () => {
       try {
         await faceApi.deleteIdentity(person.id)
+        identities.value = identities.value.filter(item => item.id !== person.id)
+        groupDirty.value = true
         ElMessage.success('删除成功')
-        fetchIdentities()
+        void fetchIdentities({ silent: true })
       } catch (e) {
         ElMessage.error('删除失败')
       }
@@ -540,28 +594,41 @@ const handleCommand = (cmd: string, person: FaceIdentity) => {
   }
 }
 
-const handleEditSaved = async () => {
-  if (!currentEditingIdentity.value?.identity_name?.trim()) return
-  try {
-    ElMessage.success('重命名成功')
-    editDialogVisible.value = false
-    fetchIdentities()
-  } catch (e) {
-    ElMessage.error('重命名失败')
+const handleEditSaved = (updated: FaceIdentity) => {
+  const merged = upsertLocalIdentity(updated)
+  if (currentEditingIdentity.value?.id === merged.id) {
+    currentEditingIdentity.value = merged
   }
+  groupDirty.value = true
+  void fetchIdentities({ silent: true })
+}
+
+const handleCoverChanged = (fresh: FaceIdentity) => {
+  const merged = upsertLocalIdentity(fresh)
+  if (currentEditingIdentity.value?.id === merged.id) {
+    currentEditingIdentity.value = merged
+  }
+}
+
+const handleRescanApplied = () => {
+  groupDirty.value = true
+  void fetchIdentities({ silent: true })
 }
 
 const handleBulkHide = async () => {
   if (selectedIds.value.length === 0) return
   try {
     await ElMessageBox.confirm(`确定要隐藏这 ${selectedIds.value.length} 个人物吗？`, '隐藏确认', { type: 'warning' })
-    for (const id of selectedIds.value) {
-      await faceApi.updateIdentity(id, { is_hidden: true })
+    const ids = [...selectedIds.value]
+    for (const id of ids) {
+      const updated = await faceApi.updateIdentity(id, { is_hidden: true })
+      upsertLocalIdentity(updated)
     }
+    groupDirty.value = true
     ElMessage.success('隐藏成功')
     isMergeMode.value = false
     selectedIds.value = []
-    fetchIdentities()
+    await fetchIdentities({ silent: true })
   } catch (e) {
     if (e !== 'cancel') ElMessage.error('隐藏失败')
   }
@@ -571,13 +638,16 @@ const handleBulkShow = async () => {
   if (selectedIds.value.length === 0) return
   try {
     await ElMessageBox.confirm(`确定要显示这 ${selectedIds.value.length} 个人物吗？`, '显示确认', { type: 'info' })
-    for (const id of selectedIds.value) {
-      await faceApi.updateIdentity(id, { is_hidden: false })
+    const ids = [...selectedIds.value]
+    for (const id of ids) {
+      const updated = await faceApi.updateIdentity(id, { is_hidden: false })
+      upsertLocalIdentity(updated)
     }
+    groupDirty.value = true
     ElMessage.success('显示成功')
     isMergeMode.value = false
     selectedIds.value = []
-    fetchIdentities()
+    await fetchIdentities({ silent: true })
   } catch (e) {
     if (e !== 'cancel') ElMessage.error('显示失败')
   }
@@ -591,13 +661,17 @@ const handleBulkDelete = async () => {
       confirmButtonText: '删除',
       cancelButtonText: '取消'
     })
-    for (const id of selectedIds.value) {
+    const ids = [...selectedIds.value]
+    const removedSet = new Set(ids)
+    for (const id of ids) {
       await faceApi.deleteIdentity(id)
     }
+    identities.value = identities.value.filter(item => !removedSet.has(item.id))
+    groupDirty.value = true
     ElMessage.success('批量删除成功')
     isMergeMode.value = false
     selectedIds.value = []
-    fetchIdentities()
+    await fetchIdentities({ silent: true })
   } catch (e) {
     if (e !== 'cancel') ElMessage.error('批量删除失败')
   }
@@ -658,11 +732,18 @@ const confirmMerge = async () => {
       confirmButtonText: '确认合并',
       cancelButtonText: '取消',
     })
-    await faceApi.mergeIdentities(targetId, selectedIds.value, value.trim())
+    const mergedName = value.trim()
+    const mergedSourceIds = new Set(selectedIds.value.filter(id => id !== targetId))
+    await faceApi.mergeIdentities(targetId, selectedIds.value, mergedName)
+    identities.value = identities.value.filter(item => !mergedSourceIds.has(item.id))
+    if (target) {
+      upsertLocalIdentity({ ...target, identity_name: mergedName })
+    }
+    groupDirty.value = true
     ElMessage.success('合并成功')
     isMergeMode.value = false
     selectedIds.value = []
-    fetchIdentities()
+    await fetchIdentities({ silent: true })
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error('合并失败')
   }
@@ -700,14 +781,10 @@ onBeforeRouteLeave(() => {
 // 详情页里的改名、隐藏、合并、换封面要反映到缓存的列表上：后台静默刷新，
 // 不切换到骨架屏，避免列表高度塌缩后丢失滚动位置。
 const refreshQuietly = async () => {
-  try {
-    if (viewMode.value === 'group') {
-      if (groupLoaded.value) groupAlbums.value = await faceApi.listGroupAlbums()
-    } else if (soloLoaded.value) {
-      identities.value = await faceApi.listIdentities(1, 100, filterOptions.value)
-    }
-  } catch (e) {
-    console.error(e)
+  if (viewMode.value === 'group') {
+    if (groupLoaded.value) await fetchGroupAlbums({ silent: true })
+  } else if (soloLoaded.value) {
+    await fetchIdentities({ silent: true })
   }
 }
 

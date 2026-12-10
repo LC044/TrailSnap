@@ -129,7 +129,7 @@ const baseGroups: Array<{ label: string; items: MenuItem[] }> = [
 { key: 'tokens', label: '外部工具授权', description: '管理工具访问当前账号的令牌', icon: KeyRound },
 ] },
 { label: '照片与图库', items: [
-{ key: 'external', label: '照片文件夹', description: '添加目录、自动扫描与图库选项', icon: FolderOpen },
+{ key: 'external', label: '照片文件夹', description: '添加目录、自动监控与定时扫描', icon: FolderOpen },
 { key: 'mobile-app', label: '连接手机 App', description: '下载 App 并连接服务器', icon: Smartphone, hideInMobileApp: true },
 { key: 'mobile-backup', label: '手机备份', description: '进度与自动备份', icon: CloudUpload, mobileOnly: true },
 { key: 'data-directory', label: '照片与数据位置', description: '保存位置、备份与找回照片', icon: HardDrive, desktopOnly: true },

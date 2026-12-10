@@ -438,7 +438,11 @@ def get_system_config(current_user: User = Depends(get_current_user)):
     return system_config.config.model_dump()
 
 @router.put("/config")
-def update_system_config(payload: dict, current_user: User = Depends(get_current_user)):
+def update_system_config(
+    payload: dict,
+    request: Request = None,
+    current_user: User = Depends(get_current_user),
+):
     if not current_user.is_superuser:
         raise HTTPException(status_code=403, detail="Not authorized")
 
@@ -454,6 +458,20 @@ def update_system_config(payload: dict, current_user: User = Depends(get_current
     from app.core.system_config import SystemSettings
     system_config.config = SystemSettings(**current_config)
     system_config.save()
+    saved_config = system_config.config.model_dump()
+    if "watch_external_galleries" in payload and request is not None:
+        state = getattr(request.app, "state", None)
+        scheduler = getattr(state, "job_scheduler", None)
+        watcher = getattr(state, "gallery_watcher", None)
+        if saved_config.get("watch_external_galleries", True):
+            if scheduler is not None and watcher is not None:
+                from app.service.gallery_watch import WATCH_INTERVAL
+                scheduler.register_interval_job("external_gallery_watch", WATCH_INTERVAL, watcher.tick)
+        else:
+            if scheduler is not None:
+                scheduler.remove_job("external_gallery_watch")
+            if watcher is not None:
+                watcher.tick()
     # Consumer semaphores and process/thread pools are created in the worker
     # process. Restart it so a changed concurrency profile takes effect now.
     apply_status = {"status": "applied"}
@@ -462,7 +480,7 @@ def update_system_config(payload: dict, current_user: User = Depends(get_current
         apply_status = TaskManager.get_instance().restart_worker(graceful=True)
     return {
         "status": "success",
-        "config": system_config.config.model_dump(),
+        "config": saved_config,
         "apply": apply_status,
     }
 

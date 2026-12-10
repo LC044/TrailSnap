@@ -110,8 +110,8 @@
   <IdentityEditDialog
     v-model:visible="editDialogVisible"
     :identity="identity"
-    @saved="(updated: FaceIdentity) => identity = updated"
-    @cover-changed="(updated: FaceIdentity) => identity = updated"
+    @saved="(updated: FaceIdentity) => identity = mergeIdentityPatch(identity, updated)"
+    @cover-changed="(updated: FaceIdentity) => identity = mergeIdentityPatch(identity, updated)"
   />
 
   <FaceRescanDialog
@@ -125,7 +125,7 @@
 import { computed, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppBack } from '@/composables/useAppBack'
-import { faceApi } from '@/api/face'
+import { faceApi, mergeIdentityPatch, peekCachedIdentity } from '@/api/face'
 import type { FaceIdentity } from '@/types/album'
 
 import UnifiedPhotoPage from '@/components/UnifiedPhotoPage.vue'
@@ -148,8 +148,11 @@ const router = useRouter()
 const goBack = useAppBack('/album/people')
 const identityId = route.params.id as string
 
-// State
-const identity = ref<FaceIdentity | null>(null)
+// State：优先从列表缓存恢复人物信息，实现首帧零等待渲染真实封面与人脸焦点；
+// 直接刷新 URL 无缓存时，在单人物详情返回前不回退到 images[0]，避免先闪现第一张照片再切回封面图。
+const cachedInitialIdentity = peekCachedIdentity(identityId)
+const identity = ref<FaceIdentity | null>(cachedInitialIdentity)
+const identityLoading = ref(!cachedInitialIdentity)
 const images = ref<AlbumImage[]>([])
 const loading = ref(true)
 const editDialogVisible = ref(false)
@@ -157,7 +160,11 @@ const rescanDialogVisible = ref(false)
 const facesChanged = ref(false)
 const timeline = ref<any[]>([])
 const pendingRemoveIds = ref(new Set<string>())
-const coverPhotoId = computed(() => identity.value?.cover_photo?.photo_id || images.value[0]?.id || null)
+const coverPhotoId = computed(() => {
+  if (identity.value?.cover_photo?.photo_id) return identity.value.cover_photo.photo_id
+  if (identityLoading.value) return null
+  return images.value[0]?.id || null
+})
 const coverPosition = computed(() => {
   const rect = identity.value?.cover_photo?.face_rect
   if (!rect || rect.length !== 4) return 'center'
@@ -168,10 +175,11 @@ const coverPosition = computed(() => {
 
 const fetchIdentity = async () => {
   try {
-    const identities = await faceApi.listIdentities(1, 1000)
-    identity.value = identities.find(i => i.id === identityId) || null
+    identity.value = await faceApi.getIdentity(identityId)
   } catch (e) {
     console.error('Failed to fetch identity info', e)
+  } finally {
+    identityLoading.value = false
   }
 }
 
@@ -206,24 +214,26 @@ const fetchAllPhotos = async () => {
     let page = 1
     const limit = 500
     let hasNext = true
+    const accumulated: AlbumImage[] = []
 
     while (hasNext) {
       const photos = await faceApi.getIdentityPhotos(identityId, page, limit)
       if (photos.length === 0) break
 
       const newImages = photos.map(photoStore.mapPhotoToImage)
-      images.value.push(...newImages)
+      accumulated.push(...newImages)
+      const sorted = [...accumulated].sort((a, b) => b.timestamp - a.timestamp)
+      images.value = sorted
+      calculateTimelineStats(sorted)
+
+      // 服务端已按拍摄时间倒序返回，首屏分页就绪后立即解除骨架屏，后续页静默追加
+      if (page === 1) {
+        loading.value = false
+      }
 
       if (photos.length < limit) hasNext = false
       page++
     }
-
-    // Sort by time desc
-    images.value.sort((a, b) => b.timestamp - a.timestamp)
-
-    // Calculate timeline
-    calculateTimelineStats(images.value)
-
   } catch (e) {
     console.error(e)
     ElMessage.error('加载照片失败')
@@ -288,8 +298,7 @@ const handleSetCover = async (ids: string[]) => {
   try {
     await faceApi.setCover(identityId, photoId)
     ElMessage.success('已设为封面')
-    // Update local identity cover if needed
-    fetchIdentity() // Refresh identity info
+    await fetchIdentity()
   } catch (e) {
     ElMessage.error('设置封面失败')
   }

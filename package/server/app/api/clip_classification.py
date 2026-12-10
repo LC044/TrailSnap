@@ -128,16 +128,19 @@ def _category_photo_counts(db: Session, owner_id: UUID, tag_ids: list[UUID]) -> 
         return {}
 
     if db.get_bind().dialect.name == "sqlite":
-        # Keep the tag index on the outer loop. The partial index requires
-        # the same deletion predicate as its definition.
+        # Probe covering index ix_photos_owner_visible_id directly via real columns
+        # instead of reading the 1.2GB photos heap 138k times for virtual is_public.
         statement = text("""
             SELECT ptr.tag_id, COUNT(*) AS photo_count
             FROM photo_tag_relations ptr
-            CROSS JOIN photos p ON p.id = ptr.photo_id AND p.is_public = true
+            CROSS JOIN photos p
+              ON p.id = ptr.photo_id
             WHERE ptr.tag_id IN :tag_ids
               AND ptr.is_deleted = false
               AND p.owner_id = :owner_id
-              AND p.is_deleted IS 0
+              AND p.is_deleted = 0
+              AND p.is_hidden = 0
+              AND p.vault_id IS NULL
             GROUP BY ptr.tag_id
         """).bindparams(
             bindparam("tag_ids", expanding=True, type_=PhotoTagRelation.tag_id.type),

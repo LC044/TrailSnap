@@ -64,6 +64,8 @@ export function useBasicSettings() {
     weekdays: [0, 1, 2, 3, 4, 5, 6],
     time: '02:00'
   });
+  const watchExternalGalleries = ref(true);
+  const savingScanSettings = ref(false);
   const momentCaptionScheduleForm = ref({
     mode: 'off',
     interval: 60,
@@ -94,12 +96,19 @@ export function useBasicSettings() {
       ElMessage.warning('请至少选择一天执行日期');
       return;
     }
+    savingScanSettings.value = true;
     try {
-      await settingsApi.updateSystemConfig({ scan_schedule: scanScheduleForm.value });
-      ElMessage.success('定时扫描设置已保存');
+      await settingsApi.updateSystemConfig({
+        scan_schedule: scanScheduleForm.value,
+        watch_external_galleries: watchExternalGalleries.value,
+      });
+      ElMessage.success('扫描设置已保存');
     }
     catch (e) {
       ElMessage.error('保存失败');
+    }
+    finally {
+      savingScanSettings.value = false;
     }
   };
   const saveMomentCaptionScheduleSettings = async () => {
@@ -202,6 +211,9 @@ export function useBasicSettings() {
           const sysConfig = useUserStore().userInfo?.is_superuser ? await settingsApi.getSystemConfig() : {};
           if (sysConfig.scan_schedule) {
             scanScheduleForm.value = { ...sysConfig.scan_schedule };
+          }
+          if (typeof sysConfig.watch_external_galleries === 'boolean') {
+            watchExternalGalleries.value = sysConfig.watch_external_galleries;
           }
           if (sysConfig.moment_caption_schedule) {
             momentCaptionScheduleForm.value = { ...momentCaptionScheduleForm.value, ...sysConfig.moment_caption_schedule };
@@ -323,7 +335,7 @@ export function useBasicSettings() {
   onMounted(() => {
     loadData();
   });
-  return { managedAI, activeNames, aiActiveNames, storageForm, aiForm, aiServiceTest, resetAIServiceTest, testAIServiceConnection, imageForm, scanScheduleForm, momentCaptionScheduleForm, recycleBinForm, securityForm, taskForm, taskPerformanceModes, savingTaskSettings, taskApplyMessage, saveScanScheduleSettings, saveMomentCaptionScheduleSettings, saveRecycleBinSettings, saveSecuritySettings, saveTaskSettings, pathValid, pathStatusText, pathStatusClass, loadData, saveAISettings, saveAIServiceSettings, saveImageSettings, validatePath, handleExport, handleImportFile, currentMode, currentSkin, currentTheme, themeColors, setMode, setSkin, setTheme, ...mapSettings, ...indexMaintenance };
+  return { managedAI, activeNames, aiActiveNames, storageForm, aiForm, aiServiceTest, resetAIServiceTest, testAIServiceConnection, imageForm, scanScheduleForm, watchExternalGalleries, savingScanSettings, momentCaptionScheduleForm, recycleBinForm, securityForm, taskForm, taskPerformanceModes, savingTaskSettings, taskApplyMessage, saveScanScheduleSettings, saveMomentCaptionScheduleSettings, saveRecycleBinSettings, saveSecuritySettings, saveTaskSettings, pathValid, pathStatusText, pathStatusClass, loadData, saveAISettings, saveAIServiceSettings, saveImageSettings, validatePath, handleExport, handleImportFile, currentMode, currentSkin, currentTheme, themeColors, setMode, setSkin, setTheme, ...mapSettings, ...indexMaintenance };
 }
 export type BasicSettingsContext = ReturnType<typeof useBasicSettings>;
 const settingsKey: InjectionKey<BasicSettingsContext> = Symbol('basic-settings');

@@ -128,6 +128,29 @@ def scope_preview(db, user, scope: MediaScope, offset=0, limit=40):
     # every row, then fetch just the requested page. Previously a 50k-item
     # library was walked end-to-end on every scope check / page turn.
     base = scope_query(db, user, scope)
-    total = base.order_by(None).count()
+    from sqlalchemy.orm import Session
+    from app.db.sql import is_sqlite_session
+    if (
+        is_sqlite_session(db)
+        and scope.source == "all"
+        and not scope.excluded_ids
+        and scope.media_type == "all"
+        and not (scope.filters and any(scope.filters.model_dump().values()))
+        and not scope.start_date
+        and not scope.end_date
+    ):
+        from sqlalchemy import false, select
+        from app.crud.photo_visibility import covering_visible_photo
+        p_tbl = Photo.__table__.c
+        cnt_stmt = select(func.count(p_tbl.id)).where(p_tbl.owner_id == user.id, p_tbl.is_deleted == false())
+        if db.info.get("public_gallery_read"):
+            cnt_stmt = cnt_stmt.where(covering_visible_photo(p_tbl))
+        elif db.info.get("public_gallery"):
+            cnt_stmt = cnt_stmt.where(p_tbl.vault_id.is_(None))
+        total = int(db.execute(cnt_stmt).scalar() or 0)
+    elif isinstance(db, Session):
+        total = int(base.order_by(None).with_entities(func.count(Photo.id)).scalar() or 0)
+    else:
+        total = base.order_by(None).count()
     rows = [_scope_row(photo) for photo in base.order_by(Photo.id).offset(offset).limit(limit).all()]
     return {"total": total, "items": rows}

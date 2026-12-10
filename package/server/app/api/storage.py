@@ -7,7 +7,8 @@ from app.dependencies import get_db, BaseResponse
 from app.db.models.user import User
 from app.db.models.photo import Photo, ImageType, FileType
 from app.db.models.cluster import ImageCluster, PhotoCluster
-from sqlalchemy import func
+from app.db.sql import is_sqlite_dialect
+from sqlalchemy import case, func
 import os
 
 router = APIRouter()
@@ -153,29 +154,45 @@ def get_storage_recoverable_stats(db: Session = Depends(get_db), current_user: U
         "video": {"size": 0, "count": 0}
     }
 
-    # 1. Screenshots
-    screenshot_stats = db.query(
-        func.sum(Photo.size).label('size'),
-        func.count(Photo.id).label('count')
-    ).filter(
-        Photo.owner_id == user_id,
-        Photo.is_deleted == False,
-        Photo.image_type == ImageType.SCREENSHOT
-    ).first()
-    recoverable_data["screenshot"]["size"] = int(screenshot_stats.size or 0)
-    recoverable_data["screenshot"]["count"] = int(screenshot_stats.count or 0)
+    if isinstance(db, Session):
+        media_stats = db.query(
+            func.sum(case((Photo.image_type == ImageType.SCREENSHOT, Photo.size), else_=0)).label("ss_size"),
+            func.sum(case((Photo.image_type == ImageType.SCREENSHOT, 1), else_=0)).label("ss_count"),
+            func.sum(case((Photo.file_type == FileType.video, Photo.size), else_=0)).label("vid_size"),
+            func.sum(case((Photo.file_type == FileType.video, 1), else_=0)).label("vid_count"),
+        ).filter(
+            Photo.owner_id == user_id,
+            Photo.is_deleted == False,
+        ).first()
+        if media_stats is not None:
+            recoverable_data["screenshot"]["size"] = int(media_stats.ss_size or 0)
+            recoverable_data["screenshot"]["count"] = int(media_stats.ss_count or 0)
+            recoverable_data["video"]["size"] = int(media_stats.vid_size or 0)
+            recoverable_data["video"]["count"] = int(media_stats.vid_count or 0)
+    else:
+        # 1. Screenshots
+        screenshot_stats = db.query(
+            func.sum(Photo.size).label('size'),
+            func.count(Photo.id).label('count')
+        ).filter(
+            Photo.owner_id == user_id,
+            Photo.is_deleted == False,
+            Photo.image_type == ImageType.SCREENSHOT
+        ).first()
+        recoverable_data["screenshot"]["size"] = int(screenshot_stats.size or 0)
+        recoverable_data["screenshot"]["count"] = int(screenshot_stats.count or 0)
 
-    # 2. Videos
-    video_stats = db.query(
-        func.sum(Photo.size).label('size'),
-        func.count(Photo.id).label('count')
-    ).filter(
-        Photo.owner_id == user_id,
-        Photo.is_deleted == False,
-        Photo.file_type == FileType.video
-    ).first()
-    recoverable_data["video"]["size"] = int(video_stats.size or 0)
-    recoverable_data["video"]["count"] = int(video_stats.count or 0)
+        # 2. Videos
+        video_stats = db.query(
+            func.sum(Photo.size).label('size'),
+            func.count(Photo.id).label('count')
+        ).filter(
+            Photo.owner_id == user_id,
+            Photo.is_deleted == False,
+            Photo.file_type == FileType.video
+        ).first()
+        recoverable_data["video"]["size"] = int(video_stats.size or 0)
+        recoverable_data["video"]["count"] = int(video_stats.count or 0)
 
     # 3. Duplicates
     md5_counts = db.query(
@@ -196,29 +213,50 @@ def get_storage_recoverable_stats(db: Session = Depends(get_db), current_user: U
         recoverable_data["duplicate"]["count"] += (int(r.count or 0) - 1)
 
     # 4. Similar Photos
-    similar_clusters = db.query(ImageCluster).join(
-        PhotoCluster, ImageCluster.cluster_id == PhotoCluster.cluster_id
-    ).join(
-        Photo, PhotoCluster.photo_id == Photo.id
-    ).filter(
-        Photo.owner_id == user_id,
-        Photo.is_deleted == False,
-        ImageCluster.cluster_type == "SIMILARITY"
-    ).group_by(ImageCluster.cluster_id).having(func.count(Photo.id) > 1).all()
-
-    for cluster in similar_clusters:
-        cluster_photos = db.query(Photo).join(
-            PhotoCluster, Photo.id == PhotoCluster.photo_id
+    if isinstance(db, Session):
+        coalesced_size = func.coalesce(Photo.size, 0)
+        sim_rows = db.query(
+            ImageCluster.cluster_id,
+            func.count(Photo.id).label("count"),
+            func.sum(coalesced_size).label("size"),
+            func.max(coalesced_size).label("max_size"),
+        ).join(
+            PhotoCluster, ImageCluster.cluster_id == PhotoCluster.cluster_id
+        ).join(
+            Photo, PhotoCluster.photo_id == Photo.id
         ).filter(
-            PhotoCluster.cluster_id == cluster.cluster_id,
-            Photo.is_deleted == False
-        ).all()
+            Photo.owner_id == user_id,
+            Photo.is_deleted == False,
+            ImageCluster.cluster_type == "SIMILARITY",
+        ).group_by(ImageCluster.cluster_id).having(func.count(Photo.id) > 1).all()
 
-        if len(cluster_photos) > 1:
-            cluster_photos.sort(key=lambda x: x.size or 0, reverse=True)
-            for p in cluster_photos[1:]:
-                recoverable_data["similar"]["size"] += int(p.size or 0)
-                recoverable_data["similar"]["count"] += 1
+        for row in sim_rows:
+            recoverable_data["similar"]["size"] += int(row.size or 0) - int(row.max_size or 0)
+            recoverable_data["similar"]["count"] += int(row.count or 0) - 1
+    else:
+        similar_clusters = db.query(ImageCluster).join(
+            PhotoCluster, ImageCluster.cluster_id == PhotoCluster.cluster_id
+        ).join(
+            Photo, PhotoCluster.photo_id == Photo.id
+        ).filter(
+            Photo.owner_id == user_id,
+            Photo.is_deleted == False,
+            ImageCluster.cluster_type == "SIMILARITY"
+        ).group_by(ImageCluster.cluster_id).having(func.count(Photo.id) > 1).all()
+
+        for cluster in similar_clusters:
+            cluster_photos = db.query(Photo).join(
+                PhotoCluster, Photo.id == PhotoCluster.photo_id
+            ).filter(
+                PhotoCluster.cluster_id == cluster.cluster_id,
+                Photo.is_deleted == False
+            ).all()
+
+            if len(cluster_photos) > 1:
+                cluster_photos.sort(key=lambda x: x.size or 0, reverse=True)
+                for p in cluster_photos[1:]:
+                    recoverable_data["similar"]["size"] += int(p.size or 0)
+                    recoverable_data["similar"]["count"] += 1
 
     return BaseResponse(data=recoverable_data)
 
@@ -235,13 +273,21 @@ def get_time_distribution(
     """
     user_id = current_user.id
     
-    if group_by == "year":
-        expr = func.to_char(Photo.photo_time, 'YYYY').label('time_group')
-    elif group_by == "day":
-        expr = func.to_char(Photo.photo_time, 'YYYY-MM-DD').label('time_group')
+    if is_sqlite_dialect(db):
+        if group_by == "year":
+            expr = func.strftime('%Y', Photo.photo_time).label('time_group')
+        elif group_by == "day":
+            expr = func.strftime('%Y-%m-%d', Photo.photo_time).label('time_group')
+        else:
+            expr = func.strftime('%Y-%m', Photo.photo_time).label('time_group')
     else:
-        # Default to month
-        expr = func.to_char(Photo.photo_time, 'YYYY-MM').label('time_group')
+        if group_by == "year":
+            expr = func.to_char(Photo.photo_time, 'YYYY').label('time_group')
+        elif group_by == "day":
+            expr = func.to_char(Photo.photo_time, 'YYYY-MM-DD').label('time_group')
+        else:
+            # Default to month
+            expr = func.to_char(Photo.photo_time, 'YYYY-MM').label('time_group')
 
     query = db.query(
         expr,

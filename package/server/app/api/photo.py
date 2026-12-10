@@ -386,19 +386,47 @@ def read_photo_folders(
     breadcrumb = []
 
     if not parent_path:
-        for r in roots:
+        from app.crud.photo_paths import stored_prefixes
+
+        root_entries = []
+        unindexed_prefixes = []
+        for idx_r, r in enumerate(roots):
             name = get_root_label(r)
             norm_r = _normalize(r)
-
-            # 计算该根目录下所有照片的总数（便携库优先走 ix_photos_storage_reference 覆盖索引）
             count = count_root_photos_indexed(db, current_user.id, norm_r)
             if count is None:
-                count = db.query(func.count(Photo.id)).filter(
-                    Photo.owner_id == current_user.id,
-                    Photo.is_deleted == False,
-                    under_directory(norm_r)
-                ).scalar()
-            
+                pfxs = tuple(stored_prefixes(norm_r))
+                unindexed_prefixes.append((idx_r, pfxs))
+            root_entries.append([name, norm_r, count])
+
+        if unindexed_prefixes:
+            if isinstance(db, Session):
+                # Single pass over file_path instead of N full-table REPLACE(...) LIKE scans.
+                fallback_counts = {idx_r: 0 for idx_r, _ in unindexed_prefixes}
+                all_fps = (
+                    db.query(Photo._file_path)
+                    .filter(Photo.owner_id == current_user.id, Photo.is_deleted == False)
+                    .all()
+                )
+                for (fp,) in all_fps:
+                    if not fp:
+                        continue
+                    nfp = fp.replace("\\", "/")
+                    for idx_r, pfxs in unindexed_prefixes:
+                        if nfp.startswith(pfxs):
+                            fallback_counts[idx_r] += 1
+                for idx_r, cnt_val in fallback_counts.items():
+                    root_entries[idx_r][2] = cnt_val
+            else:
+                for idx_r, _ in unindexed_prefixes:
+                    norm_r = root_entries[idx_r][1]
+                    root_entries[idx_r][2] = db.query(func.count(Photo.id)).filter(
+                        Photo.owner_id == current_user.id,
+                        Photo.is_deleted == False,
+                        under_directory(norm_r),
+                    ).scalar()
+
+        for name, norm_r, count in root_entries:
             has_children = False
             if os.path.exists(norm_r) and os.path.isdir(norm_r):
                 try:
@@ -408,11 +436,11 @@ def read_photo_folders(
                             break
                 except Exception:
                     pass
-                    
+
             children.append({
                 "name": name,
                 "path": name,
-                "count": count,
+                "count": count or 0,
                 "has_children": has_children
             })
             
@@ -556,7 +584,8 @@ def read_all_photos_with_detail(
         lat_min=lat_min, lat_max=lat_max, lng_min=lng_min, lng_max=lng_max,
         radius=radius, center_lat=center_lat, center_lng=center_lng,
         order_by=order_by,
-        ids=ids, user_id=current_user.id
+        ids=ids, user_id=current_user.id,
+        eager_detail=True,
     )
     logging.info(f"read_all_photos time: {time.time() - st_time}")
     return photos

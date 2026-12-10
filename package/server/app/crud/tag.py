@@ -98,14 +98,38 @@ from sqlalchemy import func, desc
 from app.db.models.photo import Photo
 
 def get_tags_with_stats(db: Session, owner_id: UUID, skip: int = 0, limit: int = 100):
-    # Subquery to count photos per tag
-    subquery = db.query(
-        PhotoTagRelation.tag_id,
-        func.count(PhotoTagRelation.photo_id).label('count')
-    ).join(Photo).filter(
-        Photo.owner_id == owner_id,
-        Photo.is_deleted == False
-    ).group_by(PhotoTagRelation.tag_id).subquery()
+    from sqlalchemy import false, select
+    from app.crud.photo_visibility import covering_visible_photo
+    from app.db.sql import is_sqlite_session
+
+    if is_sqlite_session(db):
+        p_tbl = Photo.__table__.c
+        vis_q = select(p_tbl.id).where(p_tbl.owner_id == owner_id, p_tbl.is_deleted == false())
+        if db.info.get("public_gallery_read"):
+            vis_q = vis_q.where(covering_visible_photo(p_tbl))
+        elif db.info.get("public_gallery"):
+            vis_q = vis_q.where(p_tbl.vault_id.is_(None))
+        vis_cte = vis_q.cte("vis_tag_photos").prefix_with("MATERIALIZED", dialect="sqlite")
+
+        subquery = (
+            db.query(
+                PhotoTagRelation.tag_id,
+                func.count(PhotoTagRelation.photo_id).label('count'),
+            )
+            .join(vis_cte, vis_cte.c.id == PhotoTagRelation.photo_id)
+            .filter(PhotoTagRelation.is_deleted == false())
+            .group_by(PhotoTagRelation.tag_id)
+            .subquery()
+        )
+    else:
+        subquery = db.query(
+            PhotoTagRelation.tag_id,
+            func.count(PhotoTagRelation.photo_id).label('count')
+        ).join(Photo).filter(
+            Photo.owner_id == owner_id,
+            Photo.is_deleted == False,
+            PhotoTagRelation.is_deleted.is_(False),
+        ).group_by(PhotoTagRelation.tag_id).subquery()
 
     # Query tags joined with count and cover photo
     tags_with_data = db.query(PhotoTag, subquery.c.count, Photo)\

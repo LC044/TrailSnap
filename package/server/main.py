@@ -187,10 +187,11 @@ async def lifespan(app: FastAPI):
     # 之后每 6 小时再触发一次。
     from datetime import datetime, timedelta
     gallery_watcher = None
-    if os.getenv("TS_DESKTOP_VERIFY") != "1" and system_config.config.watch_external_galleries:
+    if os.getenv("TS_DESKTOP_VERIFY") != "1":
         from app.service.gallery_watch import ExternalGalleryWatcher, WATCH_INTERVAL
         gallery_watcher = ExternalGalleryWatcher()
-        job_scheduler.register_interval_job("external_gallery_watch", WATCH_INTERVAL, gallery_watcher.tick)
+        if system_config.config.watch_external_galleries:
+            job_scheduler.register_interval_job("external_gallery_watch", WATCH_INTERVAL, gallery_watcher.tick)
     job_scheduler.register_interval_job("update_check", 6 * 3600, update_check_job, next_run_time=datetime.now())
     # Refresh legacy colors once in the background; each batch commits before
     # the next one, and completed upgrades create no scheduler job on restart.
@@ -202,6 +203,7 @@ async def lifespan(app: FastAPI):
     register_history_sync(job_scheduler)
     job_scheduler.start()
     app.state.job_scheduler = job_scheduler
+    app.state.gallery_watcher = gallery_watcher
 
     # mDNS registration must never delay API readiness. zeroconf's
     # register_service blocks up to ~10s (EventLoopBlocked) when its internal

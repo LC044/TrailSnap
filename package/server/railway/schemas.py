@@ -157,6 +157,14 @@ class TrainOperationPlanListQuery(BaseModel):
     page_size: int = Field(20, ge=1, le=100, description="每页条数")
 
 
+class TrainOperationPlanListResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_page: int
+    list: List[TrainOperationPlanRead]
+
+
 # ------------------------------ 车次相关 ------------------------------
 class TrainCreate(BaseModel):
     train_no: str = Field(max_length=20, description="铁路内部唯一编号（关联运行计划）")

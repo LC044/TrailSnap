@@ -63,6 +63,60 @@ export interface FaceClusteringStatus {
   error?: string;
 }
 
+const MAX_IDENTITY_CACHE_SIZE = 500;
+const identityCache = new Map<string, FaceIdentity>();
+
+export function cacheIdentity(identity: FaceIdentity | null | undefined): FaceIdentity | null {
+  if (!identity?.id) return null;
+  if (identityCache.has(identity.id)) {
+    identityCache.delete(identity.id);
+  } else if (identityCache.size >= MAX_IDENTITY_CACHE_SIZE) {
+    const oldestKey = identityCache.keys().next().value;
+    if (oldestKey !== undefined) identityCache.delete(oldestKey);
+  }
+  identityCache.set(identity.id, identity);
+  return identity;
+}
+
+export function cacheIdentities(items: FaceIdentity[] | null | undefined): void {
+  if (!Array.isArray(items)) return;
+  for (const item of items) {
+    cacheIdentity(item);
+  }
+}
+
+export function peekCachedIdentity(id: string | null | undefined): FaceIdentity | null {
+  if (!id) return null;
+  return identityCache.get(id) ?? null;
+}
+
+export function evictCachedIdentity(id: string | null | undefined): void {
+  if (!id) return;
+  identityCache.delete(id);
+}
+
+/**
+ * PUT /api/faces/identities/{id} returns the base ORM row without aggregated
+ * cover_photo / face_count; preserve existing cover and active count when merging.
+ */
+export function mergeIdentityPatch(
+  previous: FaceIdentity | null | undefined,
+  updated: Partial<FaceIdentity> & { id: string },
+): FaceIdentity {
+  const merged: FaceIdentity = {
+    ...(previous || {}),
+    ...updated,
+    face_count:
+      updated.face_count && updated.face_count > 0
+        ? updated.face_count
+        : (previous?.face_count ?? updated.face_count ?? 0),
+    cover_photo: updated.cover_photo ?? previous?.cover_photo ?? undefined,
+    cover: updated.cover ?? previous?.cover ?? undefined,
+  } as FaceIdentity;
+  cacheIdentity(merged);
+  return merged;
+}
+
 export const faceApi = {
   async retryClustering(): Promise<FaceClusteringStatus> {
     const response = await request.post('/api/faces/clustering/retry');
@@ -120,6 +174,13 @@ export const faceApi = {
     const data = await request.get<FaceIdentity[]>('/api/faces/identities', {
       params: { skip: (page - 1) * limit, limit, types, min_photos: minPhotos }
     });
+    cacheIdentities(data.data);
+    return data.data;
+  },
+
+  async getIdentity(id: string) {
+    const data = await request.get<FaceIdentity>(`/api/faces/identities/${id}`);
+    if (data.data) cacheIdentity(data.data);
     return data.data;
   },
 
@@ -144,11 +205,15 @@ export const faceApi = {
 
   async deleteIdentity(id: string) {
     const data = await request.delete(`/api/faces/identities/${id}`);
+    evictCachedIdentity(id);
     return data.data;
   },
 
   async updateIdentity(id: string, data: { identity_name?: string; description?: string; tags?: string[]; is_hidden?: boolean }) {
     const res = await request.put<FaceIdentity>(`/api/faces/identities/${id}`, data);
+    if (res.data?.id) {
+      return mergeIdentityPatch(peekCachedIdentity(id), res.data);
+    }
     return res.data;
   },
 
@@ -175,6 +240,9 @@ export const faceApi = {
       source_ids: sourceIds,
       identity_name: identityName
     });
+    for (const sid of sourceIds) {
+      if (sid !== targetId) evictCachedIdentity(sid);
+    }
     return data.data;
   },
 
@@ -194,6 +262,7 @@ export const faceApi = {
 
   async createIdentity(data: { identity_name: string; description?: string }) {
     const res = await request.post<FaceIdentity>('/api/faces/identities', data);
+    if (res.data) cacheIdentity(res.data);
     return res.data;
   },
 

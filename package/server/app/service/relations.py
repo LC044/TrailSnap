@@ -125,10 +125,13 @@ def _uuid_expr(kind, column):
     return literal(kind + ":") + func.replace(cast(column, String), "-", "")
 
 
-def _region_expr(level):
+def _region_expr(level, metadata_cols=None):
     result = literal(f"place:region:{level}:")
     for field in REGION_FIELDS[: REGION_FIELDS.index(level) + 1]:
-        value = func.coalesce(func.trim(getattr(PhotoMetadata, field)), "")
+        if metadata_cols is not None:
+            value = metadata_cols[field]
+        else:
+            value = func.coalesce(func.trim(getattr(PhotoMetadata, field)), "")
         result = result + cast(func.length(value), String) + literal(":") + value
     return result
 
@@ -160,43 +163,7 @@ class Relations:
             Memory.deleted_at.is_(None),
         )
         self.scene_scope = or_(Scene.owner_id == owner_id, Scene.owner_id.is_(None))
-        # Columns: node ID, node kind, photo ID. UNION deduplicates face boxes.
-        photo_parts = [
-            select(
-                _uuid_expr("photo", Photo.id).label("node"),
-                literal("photo").label("kind"),
-                Photo.id.label("photo_id"),
-            ).where(self.photo_scope)
-        ]
-        photo_parts.append(
-            select(_uuid_expr("person", FaceIdentity.id), literal("person"), Photo.id)
-            .select_from(Photo)
-            .join(Face, Face.photo_id == Photo.id)
-            .join(FaceIdentity, FaceIdentity.id == Face.face_identity_id)
-            .where(self.photo_scope, self.person_scope, Face.is_deleted.is_(False))
-        )
-        for level in REGION_FIELDS[1:]:
-            photo_parts.append(
-                select(_region_expr(level), literal("place"), Photo.id)
-                .select_from(Photo)
-                .join(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
-                .where(self.photo_scope, func.trim(getattr(PhotoMetadata, level)) != "")
-            )
-        photo_parts.append(
-            select(_uuid_expr("place:scene", Scene.id), literal("place"), Photo.id)
-            .select_from(Photo)
-            .join(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
-            .join(Scene, Scene.id == PhotoMetadata.scene_id)
-            .where(self.photo_scope, self.scene_scope)
-        )
-        photo_parts.append(
-            select(_uuid_expr("memory", Memory.id), literal("memory"), Photo.id)
-            .select_from(Photo)
-            .join(MemoryPhoto, MemoryPhoto.photo_id == Photo.id)
-            .join(Memory, Memory.id == MemoryPhoto.memory_id)
-            .where(self.photo_scope, self.memory_scope)
-        )
-        self.pm = union(*photo_parts).cte("relation_photo_members")
+        self.pm = self._build_pm()
 
         # Resolve historical name-only memory places only from a unique path in
         # that memory's live photos. Otherwise preserve the text row's identity.
@@ -265,12 +232,21 @@ class Relations:
             )
             .cte("relation_memory_places")
         )
-        memory_parts = [
-            select(self.pm.c.node, self.pm.c.kind, Memory.id.label("memory_id"))
-            .select_from(self.pm)
-            .join(MemoryPhoto, MemoryPhoto.photo_id == self.pm.c.photo_id)
+        memory_photo_ids = (
+            select(MemoryPhoto.photo_id)
             .join(Memory, Memory.id == MemoryPhoto.memory_id)
-            .where(self.memory_scope, self.pm.c.kind != "memory")
+            .where(self.memory_scope)
+        )
+        memory_pm = self._build_pm(
+            Photo.id.in_(memory_photo_ids),
+            cte_name="relation_memory_photo_members",
+        )
+        memory_parts = [
+            select(memory_pm.c.node, memory_pm.c.kind, Memory.id.label("memory_id"))
+            .select_from(memory_pm)
+            .join(MemoryPhoto, MemoryPhoto.photo_id == memory_pm.c.photo_id)
+            .join(Memory, Memory.id == MemoryPhoto.memory_id)
+            .where(self.memory_scope, memory_pm.c.kind != "memory")
         ]
         memory_parts.append(
             select(_uuid_expr("memory", Memory.id), literal("memory"), Memory.id).where(
@@ -289,7 +265,118 @@ class Relations:
         )
         self.mm = union(*memory_parts).cte("relation_memory_members")
 
+    def _build_pm(self, photo_filter=None, cte_name: str = "relation_photo_members"):
+        photo_predicates = [self.photo_scope]
+        if photo_filter is not None:
+            photo_predicates.append(photo_filter)
+
+        meta_base = (
+            select(
+                Photo.id.label("photo_id"),
+                PhotoMetadata.scene_id.label("scene_id"),
+                func.coalesce(func.trim(PhotoMetadata.country), "").label("country"),
+                func.coalesce(func.trim(PhotoMetadata.province), "").label("province"),
+                func.coalesce(func.trim(PhotoMetadata.city), "").label("city"),
+                func.coalesce(func.trim(PhotoMetadata.district), "").label("district"),
+            )
+            .select_from(Photo)
+            .join(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
+            .where(*photo_predicates)
+            .cte(f"{cte_name}_meta")
+            .prefix_with("MATERIALIZED", dialect="sqlite")
+        )
+
+        # Columns: node ID, node kind, photo ID. UNION deduplicates face boxes.
+        photo_parts = [
+            select(
+                _uuid_expr("photo", Photo.id).label("node"),
+                literal("photo").label("kind"),
+                Photo.id.label("photo_id"),
+            ).where(*photo_predicates)
+        ]
+        photo_parts.append(
+            select(_uuid_expr("person", FaceIdentity.id), literal("person"), Photo.id)
+            .select_from(Photo)
+            .join(Face, Face.photo_id == Photo.id)
+            .join(FaceIdentity, FaceIdentity.id == Face.face_identity_id)
+            .where(*photo_predicates, self.person_scope, Face.is_deleted.is_(False))
+        )
+        for level in REGION_FIELDS[1:]:
+            photo_parts.append(
+                select(
+                    _region_expr(level, meta_base.c),
+                    literal("place"),
+                    meta_base.c.photo_id,
+                ).where(meta_base.c[level] != "")
+            )
+        photo_parts.append(
+            select(_uuid_expr("place:scene", Scene.id), literal("place"), meta_base.c.photo_id)
+            .select_from(meta_base)
+            .join(Scene, Scene.id == meta_base.c.scene_id)
+            .where(self.scene_scope)
+        )
+        photo_parts.append(
+            select(_uuid_expr("memory", Memory.id), literal("memory"), Photo.id)
+            .select_from(Photo)
+            .join(MemoryPhoto, MemoryPhoto.photo_id == Photo.id)
+            .join(Memory, Memory.id == MemoryPhoto.memory_id)
+            .where(*photo_predicates, self.memory_scope)
+        )
+        return union(*photo_parts).cte(cte_name)
+
+    def _node_photo_ids(self, node: str):
+        kind, raw = parse_key(node)
+        if kind == "photo":
+            return select(Photo.id.label("photo_id")).where(self.photo_scope, Photo.id == raw)
+        if kind == "person":
+            return (
+                select(Photo.id.label("photo_id"))
+                .select_from(Face)
+                .join(Photo, Photo.id == Face.photo_id)
+                .join(FaceIdentity, FaceIdentity.id == Face.face_identity_id)
+                .where(
+                    self.photo_scope,
+                    self.person_scope,
+                    Face.is_deleted.is_(False),
+                    FaceIdentity.id == raw,
+                )
+            )
+        if kind == "memory":
+            return (
+                select(Photo.id.label("photo_id"))
+                .select_from(MemoryPhoto)
+                .join(Photo, Photo.id == MemoryPhoto.photo_id)
+                .join(Memory, Memory.id == MemoryPhoto.memory_id)
+                .where(self.photo_scope, self.memory_scope, Memory.id == raw)
+            )
+        if isinstance(raw, UUID):
+            return (
+                select(Photo.id.label("photo_id"))
+                .select_from(Photo)
+                .join(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
+                .join(Scene, Scene.id == PhotoMetadata.scene_id)
+                .where(self.photo_scope, self.scene_scope, Scene.id == raw)
+            )
+        if isinstance(raw, tuple):
+            level, values = raw
+            return (
+                select(Photo.id.label("photo_id"))
+                .select_from(Photo)
+                .join(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
+                .where(
+                    self.photo_scope,
+                    func.trim(getattr(PhotoMetadata, level)) != "",
+                    *[
+                        func.coalesce(func.trim(getattr(PhotoMetadata, field)), "") == val
+                        for field, val in zip(REGION_FIELDS, values)
+                    ],
+                )
+            )
+        return select(Photo.id.label("photo_id")).where(literal(False))
+
     def photo_ids(self, node):
+        if isinstance(node, str):
+            return self._node_photo_ids(node)
         return select(self.pm.c.photo_id).where(self.pm.c.node == node)
 
     def memory_ids(self, node):
@@ -322,9 +409,7 @@ class Relations:
             )
             valid = (
                 owned_scene
-                or self.db.scalar(
-                    select(self.pm.c.node).where(self.pm.c.node == key).limit(1)
-                )
+                or self.db.scalar(self._node_photo_ids(key).limit(1))
                 or self.db.scalar(
                     select(self.mm.c.node).where(self.mm.c.node == key).limit(1)
                 )
@@ -531,17 +616,25 @@ class Relations:
             or not 1 <= limit <= 40
         ):
             raise HTTPException(400, "请选择有效类型，数量须为1至40")
+        anchor_photos = (
+            self._node_photo_ids(root)
+            .cte("relation_anchor_photos")
+            .prefix_with("MATERIALIZED", dialect="sqlite")
+        )
+        scoped_pm = self._build_pm(
+            Photo.id.in_(select(anchor_photos.c.photo_id)),
+            cte_name="relation_neighbor_pm",
+        )
         ps = (
             select(
-                self.pm.c.node,
-                self.pm.c.kind,
+                scoped_pm.c.node,
+                scoped_pm.c.kind,
                 literal(0).label("memories"),
-                func.count(func.distinct(self.pm.c.photo_id)).label("photos"),
+                func.count(func.distinct(scoped_pm.c.photo_id)).label("photos"),
                 func.max(Photo.photo_time).label("latest"),
             )
-            .join(Photo, Photo.id == self.pm.c.photo_id)
-            .where(self.pm.c.photo_id.in_(self.photo_ids(root)))
-            .group_by(self.pm.c.node, self.pm.c.kind)
+            .join(Photo, Photo.id == scoped_pm.c.photo_id)
+            .group_by(scoped_pm.c.node, scoped_pm.c.kind)
         )
         ms = (
             select(
@@ -600,7 +693,10 @@ class Relations:
                 )
                 .select_from(Photo)
                 .outerjoin(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
-                .where(self.photo_scope)
+                .where(
+                    self.photo_scope,
+                    Photo.id.in_(select(anchor_photos.c.photo_id)),
+                )
                 .subquery()
             )
             candidates = (
@@ -763,15 +859,20 @@ class Relations:
             raise HTTPException(400, "请选择两个不同对象")
         if kind not in ("memory", "photo") or not 1 <= limit <= 50:
             raise HTTPException(400, "无效的依据类型或数量")
-        model, members = (Memory, self.mm) if kind == "memory" else (Photo, self.pm)
-        id_col = members.c.memory_id if kind == "memory" else members.c.photo_id
+        model = Memory if kind == "memory" else Photo
         timestamp = Memory.start_time if kind == "memory" else Photo.photo_time
         # ISO timestamp + UUID give a portable, stable key including null times.
         time_key = func.coalesce(cast(timestamp, String), "")
         node_key = _uuid_expr(kind, model.id)
+        if kind == "memory":
+            left_member_ids = select(self.mm.c.memory_id).where(self.mm.c.node == left)
+            right_member_ids = select(self.mm.c.memory_id).where(self.mm.c.node == right)
+        else:
+            left_member_ids = self._node_photo_ids(left)
+            right_member_ids = self._node_photo_ids(right)
         query = select(node_key.label("node"), time_key.label("time")).where(
-            model.id.in_(select(id_col).where(members.c.node == left)),
-            model.id.in_(select(id_col).where(members.c.node == right)),
+            model.id.in_(left_member_ids),
+            model.id.in_(right_member_ids),
             self.memory_scope if kind == "memory" else self.photo_scope,
         )
         context = ["evidence", *sorted([left, right]), kind, limit]
@@ -814,18 +915,36 @@ class Relations:
                 _uuid_expr(kind, Photo.id).label("node"), Photo.filename.label("label")
             ).where(self.photo_scope)
         else:
+            c_col = func.coalesce(func.trim(PhotoMetadata.country), "")
+            p_col = func.coalesce(func.trim(PhotoMetadata.province), "")
+            ci_col = func.coalesce(func.trim(PhotoMetadata.city), "")
+            d_col = func.coalesce(func.trim(PhotoMetadata.district), "")
+            distinct_regions = (
+                select(
+                    c_col.label("country"),
+                    p_col.label("province"),
+                    ci_col.label("city"),
+                    d_col.label("district"),
+                    func.min(PhotoMetadata.province).label("raw_province"),
+                    func.min(PhotoMetadata.city).label("raw_city"),
+                    func.min(PhotoMetadata.district).label("raw_district"),
+                )
+                .select_from(Photo)
+                .join(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
+                .where(
+                    self.photo_scope,
+                    or_(p_col != "", ci_col != "", d_col != ""),
+                )
+                .group_by(c_col, p_col, ci_col, d_col)
+                .cte("relation_distinct_regions")
+            )
             parts = []
             for level in REGION_FIELDS[1:]:
                 parts.append(
                     select(
-                        _region_expr(level).label("node"),
-                        getattr(PhotoMetadata, level).label("label"),
-                    )
-                    .select_from(Photo)
-                    .join(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
-                    .where(
-                        self.photo_scope, func.trim(getattr(PhotoMetadata, level)) != ""
-                    )
+                        _region_expr(level, distinct_regions.c).label("node"),
+                        distinct_regions.c[f"raw_{level}"].label("label"),
+                    ).where(distinct_regions.c[level] != "")
                 )
             parts.append(
                 select(_uuid_expr("place:scene", Scene.id), Scene.name)
