@@ -1,6 +1,19 @@
 <template>
   <SettingsSection v-model="activeNames" name="scan_schedule" title="自动扫描照片文件夹">
     <div class="px-4 pb-4 md:px-6">
+      <SettingsFormRow
+        inline
+        label="自动监控文件夹变动"
+        label-id="watch-external-galleries-label"
+        control-id="watch-external-galleries"
+        :description="watchExternalGalleries ? '检测到新增、移动或删除照片时自动同步索引。' : '已关闭实时监控，仅按定时计划或手动触发扫描。'"
+      >
+        <el-switch
+          id="watch-external-galleries"
+          v-model="watchExternalGalleries"
+          aria-labelledby="watch-external-galleries-label"
+        />
+      </SettingsFormRow>
       <SettingsFormRow label="扫描模式" label-id="scan-mode-label">
         <el-radio-group v-model="scanScheduleForm.mode" aria-labelledby="scan-mode-label" class="flex flex-wrap gap-x-4">
           <el-radio value="off" class="!mr-0">关闭</el-radio>
@@ -24,7 +37,7 @@
         </SettingsFormRow>
       </template>
       <div class="flex flex-wrap items-center justify-end gap-3 border-t ts-divider mt-2 pt-3">
-        <el-button type="primary" @click="saveScanScheduleSettings">保存扫描设置</el-button>
+        <el-button type="primary" :loading="savingScanSettings" @click="saveScanScheduleSettings">保存扫描设置</el-button>
       </div>
     </div>
   </SettingsSection>
@@ -34,5 +47,5 @@ import SettingsFormRow from '@/components/ui/SettingsFormRow.vue'
 import UnifiedDatePicker from '@/components/ui/UnifiedDatePicker.vue'
 import SettingsSection from '@/components/ui/SettingsSection.vue'
 import { useBasicSettingsContext } from '@/composables/settings/useBasicSettings'
-const { activeNames, saveScanScheduleSettings, scanScheduleForm } = useBasicSettingsContext()
+const { activeNames, saveScanScheduleSettings, savingScanSettings, scanScheduleForm, watchExternalGalleries } = useBasicSettingsContext()
 </script>

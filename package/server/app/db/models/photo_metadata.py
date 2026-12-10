@@ -41,6 +41,13 @@ class PhotoMetadata(Base):
             postgresql_where=text("city IS NOT NULL AND city <> ''"),
             sqlite_where=text("city IS NOT NULL AND city <> ''"),
         ),
+        Index(
+            "ix_photo_metadata_scene_photo",
+            "scene_id",
+            "photo_id",
+            postgresql_where=text("scene_id IS NOT NULL"),
+            sqlite_where=text("scene_id IS NOT NULL"),
+        ),
     )
 
     photo_id = Column(UUID(as_uuid=True), ForeignKey("photos.id", ondelete="CASCADE"), primary_key=True)

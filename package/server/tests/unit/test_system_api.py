@@ -149,6 +149,50 @@ def test_task_config_change_restarts_worker():
     task_manager.restart_worker.assert_called_once_with(graceful=True)
 
 
+def test_watch_external_galleries_toggle_updates_scheduler_and_watcher():
+    from types import SimpleNamespace
+    from app.service.gallery_watch import WATCH_INTERVAL
+    from app.service.scheduler import JobScheduler
+
+    user = _user(is_superuser=True)
+    scheduler = JobScheduler()
+    watcher = MagicMock()
+    scheduler.register_interval_job("external_gallery_watch", WATCH_INTERVAL, watcher.tick)
+    assert scheduler._scheduler.get_job("external_gallery_watch") is not None
+
+    request = SimpleNamespace(
+        app=SimpleNamespace(
+            state=SimpleNamespace(job_scheduler=scheduler, gallery_watcher=watcher)
+        )
+    )
+    fake_manager = MagicMock()
+    fake_manager.config.model_dump.return_value = {"watch_external_galleries": True}
+    captured = {}
+    FakeSettings = _make_settings_factory(captured)
+
+    with (
+        patch.object(system_api.system_config, "config", fake_manager.config),
+        patch.object(system_api.system_config, "save"),
+        patch("app.core.system_config.SystemSettings", FakeSettings),
+    ):
+        result = system_api.update_system_config(
+            payload={"watch_external_galleries": False},
+            request=request,
+            current_user=user,
+        )
+        assert result["config"]["watch_external_galleries"] is False
+        assert scheduler._scheduler.get_job("external_gallery_watch") is None
+        watcher.tick.assert_called_once_with()
+
+        result = system_api.update_system_config(
+            payload={"watch_external_galleries": True},
+            request=request,
+            current_user=user,
+        )
+        assert result["config"]["watch_external_galleries"] is True
+        assert scheduler._scheduler.get_job("external_gallery_watch") is not None
+
+
 # ----------------------------- /version ----------------------------------
 
 

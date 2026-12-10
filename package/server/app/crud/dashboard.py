@@ -81,14 +81,33 @@ def _representative_day_color(photo_ids: list, color_map: dict, photo_meta: dict
     return color, selected[2], round(selected[3], 3), round(selected[4], 3)
 
 def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
-    # 1. Card Stats
-    total_media = db.query(Photo).filter(Photo.owner_id == owner_id).count()
-    
+    from sqlalchemy import case, false, select, text
+    from app.crud.photo_visibility import covering_visible_photo
+    from app.db.sql import is_sqlite_session
+
     today_start = datetime.combine(date.today(), datetime.min.time())
-    today_new = db.query(Photo).filter(Photo.upload_time >= today_start, Photo.owner_id == owner_id).count()
-    
-    total_size_bytes = db.query(func.sum(Photo.size)).filter(Photo.owner_id== owner_id).scalar() or 0
-    # Convert bytes to GB
+    is_real_session = isinstance(db, Session)
+
+    if is_real_session:
+        # 1 & 3. Merge 5 Photo-table scans (total, today_new, size, image count, video count) into 1 pass.
+        agg_row = db.query(
+            func.count(Photo.id).label("total_media"),
+            func.sum(case((Photo.upload_time >= today_start, 1), else_=0)).label("today_new"),
+            func.coalesce(func.sum(Photo.size), 0).label("total_size"),
+            func.sum(case((Photo.file_type == FileType.image, 1), else_=0)).label("photos_count"),
+            func.sum(case((Photo.file_type.in_([FileType.video, FileType.live_photo]), 1), else_=0)).label("videos_count"),
+        ).filter(Photo.owner_id == owner_id).one()
+
+        total_media = int(agg_row.total_media or 0)
+        today_new = int(agg_row.today_new or 0)
+        total_size_bytes = int(agg_row.total_size or 0)
+        photos_count = int(agg_row.photos_count or 0)
+        videos_count = int(agg_row.videos_count or 0)
+    else:
+        total_media = db.query(Photo).filter(Photo.owner_id == owner_id).count()
+        today_new = db.query(Photo).filter(Photo.upload_time >= today_start, Photo.owner_id == owner_id).count()
+        total_size_bytes = db.query(func.sum(Photo.size)).filter(Photo.owner_id == owner_id).scalar() or 0
+
     storage_gb = total_size_bytes / (1024 * 1024 * 1024)
     storage_used = f"{storage_gb:.1f}GB"
 
@@ -101,40 +120,54 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
     # 2. Face Stats
     total_identified = db.query(FaceIdentity).filter(FaceIdentity.is_deleted == False, FaceIdentity.owner_id == owner_id).count()
 
-    # Pending faces (faces without identity)
-    # Assuming pending means face_identity_id is NULL
-    pending_faces_count = db.query(Face).join(Photo, Face.photo_id == Photo.id).filter(Face.face_identity_id == None, Face.is_deleted == False, Photo.owner_id == owner_id).count()
-
-    # Unidentified photos count (photos that contain at least one unidentified face)
-    # This might be similar to pending_faces_count but counting distinct photos
-    unidentified_photos_count = db.query(func.count(func.distinct(Face.photo_id))).join(Photo, Face.photo_id == Photo.id).filter(Face.face_identity_id == None, Face.is_deleted == False, Photo.owner_id == owner_id).scalar() or 0
-    
-    # Top 3 Faces
+    if is_real_session:
+        p_table = Photo.__table__
+        f_table = Face.__table__
+        p_tbl = p_table.c
+        f_tbl = f_table.c
+        face_stmt = (
+            select(
+                func.count(f_tbl.id),
+                func.count(func.distinct(f_tbl.photo_id)),
+            )
+            .select_from(f_table.join(p_table, f_tbl.photo_id == p_tbl.id))
+            .where(
+                f_tbl.face_identity_id.is_(None),
+                f_tbl.is_deleted == false(),
+                p_tbl.owner_id == owner_id,
+            )
+        )
+        if db.info.get("public_gallery_read"):
+            face_stmt = face_stmt.where(p_tbl.is_deleted == false(), covering_visible_photo(p_tbl))
+        elif db.info.get("public_gallery"):
+            face_stmt = face_stmt.where(p_tbl.vault_id.is_(None))
+        pending_row = db.execute(face_stmt).one()
+        pending_faces_count = int(pending_row[0] or 0)
+        unidentified_photos_count = int(pending_row[1] or 0)
+    else:
+        pending_faces_count = db.query(Face).join(Photo, Face.photo_id == Photo.id).filter(Face.face_identity_id == None, Face.is_deleted == False, Photo.owner_id == owner_id).count()
+        unidentified_photos_count = db.query(func.count(func.distinct(Face.photo_id))).join(Photo, Face.photo_id == Photo.id).filter(Face.face_identity_id == None, Face.is_deleted == False, Photo.owner_id == owner_id).scalar() or 0
+        photos_count = db.query(Photo).filter(Photo.file_type == FileType.image, Photo.owner_id == owner_id).count()
+        videos_count = db.query(Photo).filter(Photo.file_type.in_([FileType.video, FileType.live_photo]), Photo.owner_id == owner_id).count()
 
     top_faces = get_identities_with_details(db, owner_id=owner_id, skip=0, limit=3)
 
     face_stats = DashboardFace(
         total_identified=total_identified,
         top_faces=top_faces,
-        pending_faces_count=pending_faces_count, # Using simple count for now as per prompt "5位待确认" might need clustering logic which is complex
+        pending_faces_count=pending_faces_count,
         unidentified_photos_count=unidentified_photos_count
     )
 
     # 3. Content Stats
-    # Photos
-    photos_count = db.query(Photo).filter(Photo.file_type == FileType.image, Photo.owner_id == owner_id).count()
-    # Mock breakdown for photos
     photos_detail = ContentDetail(
         total=photos_count,
         sub_1_label="普通",
-        sub_1_count=photos_count, # simplified
+        sub_1_count=photos_count,
         sub_2_label="截图",
-        sub_2_count=0 # simplified
+        sub_2_count=0
     )
 
-    # Videos
-    videos_count = db.query(Photo).filter(Photo.file_type.in_([FileType.video, FileType.live_photo]), Photo.owner_id == owner_id).count()
-    # Mock breakdown for videos
     videos_detail = ContentDetail(
         total=videos_count,
         sub_1_label="短视频",
@@ -143,20 +176,39 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
         sub_2_count=0
     )
 
-    # Tags (Scenery, Food)
-    # Need to check if tags exist. 
-    tag_counts = db.query(
-        PhotoTag.tag_name, func.count(PhotoTagRelation.id)
-    ).join(PhotoTagRelation, PhotoTagRelation.tag_id == PhotoTag.id).join(
-        Photo, Photo.id == PhotoTagRelation.photo_id
-    ).filter(
-        Photo.owner_id == owner_id, Photo.is_deleted.is_(False), visible_photo(),
-        PhotoTagRelation.is_deleted.is_(False), PhotoTag.is_deleted.is_(False),
-        PhotoTag.tag_name.in_(['风景', '美食']),
-    ).group_by(PhotoTag.tag_name).all()
+    # Tags (Scenery, Food): on SQLite, lock tag -> live-relation index -> covering photo index.
+    if is_sqlite_session(db):
+        tag_counts = db.execute(
+            text("""
+                SELECT pt.tag_name, COUNT(*)
+                FROM photo_tags pt
+                CROSS JOIN photo_tag_relations ptr
+                  ON ptr.tag_id = pt.id AND ptr.is_deleted = false
+                CROSS JOIN photos p
+                  ON p.id = ptr.photo_id
+                WHERE pt.is_deleted = 0
+                  AND pt.tag_name IN ('风景', '美食')
+                  AND p.owner_id = :owner_id
+                  AND p.is_deleted = 0
+                  AND p.is_hidden = 0
+                  AND p.vault_id IS NULL
+                GROUP BY pt.tag_name
+            """),
+            {"owner_id": str(owner_id)},
+        ).all()
+    else:
+        tag_counts = db.query(
+            PhotoTag.tag_name, func.count(PhotoTagRelation.id)
+        ).join(PhotoTagRelation, PhotoTagRelation.tag_id == PhotoTag.id).join(
+            Photo, Photo.id == PhotoTagRelation.photo_id
+        ).filter(
+            Photo.owner_id == owner_id, Photo.is_deleted.is_(False), visible_photo(),
+            PhotoTagRelation.is_deleted.is_(False), PhotoTag.is_deleted.is_(False),
+            PhotoTag.tag_name.in_(['风景', '美食']),
+        ).group_by(PhotoTag.tag_name).all()
     tag_count_map = dict(tag_counts)
-    scenery_count = tag_count_map.get('风景', 0)
-    food_count = tag_count_map.get('美食', 0)
+    scenery_count = int(tag_count_map.get('风景', 0) or 0)
+    food_count = int(tag_count_map.get('美食', 0) or 0)
 
     content_stats = DashboardContentStats(
         photos=photos_detail,
@@ -165,19 +217,71 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
         food_count=food_count
     )
 
-    # 4. Time Stats
-    # Group by Year
-    year_stats = db.query(
-        func.extract('year', Photo.photo_time).label('year'),
-        func.count(Photo.id).label('count')
-    ).filter(Photo.owner_id == owner_id)\
-    .group_by(func.extract('year', Photo.photo_time))\
-    .order_by(desc('year')).all()
+    # 4. Time Stats: compute both year_stats and monthly_peak in 1 covering-index pass on real sessions.
+    if is_real_session:
+        p_tbl = Photo.__table__.c
+        ym_stmt = (
+            select(
+                func.extract('year', p_tbl.photo_time).label('year'),
+                func.extract('month', p_tbl.photo_time).label('month'),
+                func.count(p_tbl.id).label('count'),
+            )
+            .where(p_tbl.owner_id == owner_id)
+            .group_by(
+                func.extract('year', p_tbl.photo_time),
+                func.extract('month', p_tbl.photo_time),
+            )
+        )
+        if db.info.get("public_gallery_read"):
+            ym_stmt = ym_stmt.where(p_tbl.is_deleted == false(), covering_visible_photo(p_tbl))
+        elif db.info.get("public_gallery"):
+            ym_stmt = ym_stmt.where(p_tbl.vault_id.is_(None))
+        ym_rows = db.execute(ym_stmt).all()
+
+        year_totals: dict[int, int] = {}
+        null_year_count = 0
+        best_month = None
+        for y_val, m_val, cnt_val in ym_rows:
+            cnt_int = int(cnt_val or 0)
+            if y_val is None:
+                null_year_count += cnt_int
+            else:
+                yi = int(y_val)
+                year_totals[yi] = year_totals.get(yi, 0) + cnt_int
+                if m_val is not None:
+                    cand = (cnt_int, yi, int(m_val))
+                    if best_month is None or cand[0] > best_month[0]:
+                        best_month = cand
+
+        year_stats = [(y, c) for y, c in sorted(year_totals.items(), key=lambda kv: -kv[0])]
+        if null_year_count:
+            year_stats.append((None, null_year_count))
+        month_stats = (
+            type("_M", (), {"year": best_month[1], "month": best_month[2], "count": best_month[0]})()
+            if best_month is not None else None
+        )
+    else:
+        year_stats = db.query(
+            func.extract('year', Photo.photo_time).label('year'),
+            func.count(Photo.id).label('count')
+        ).filter(Photo.owner_id == owner_id)\
+        .group_by(func.extract('year', Photo.photo_time))\
+        .order_by(desc('year')).all()
+
+        month_stats = db.query(
+            func.extract('year', Photo.photo_time).label('year'),
+            func.extract('month', Photo.photo_time).label('month'),
+            func.count(Photo.id).label('count')
+        ).filter(Photo.owner_id == owner_id)\
+        .group_by(
+            func.extract('year', Photo.photo_time),
+            func.extract('month', Photo.photo_time)
+        ).order_by(desc('count')).first()
 
     chart_data = []
     colors = ['#4A90E2', '#67C23A', '#909399', '#E6A23C', '#F56C6C']
-    
-    total_for_chart = sum([item.count for item in year_stats]) if year_stats else 0
+
+    total_for_chart = sum([item[1] for item in year_stats]) if year_stats else 0
     current_year = datetime.now().year
     current_year_percentage = 0
 
@@ -186,7 +290,7 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
         percentage = round((count / total_for_chart) * 100, 1) if total_for_chart > 0 else 0
         if int(year) == current_year:
             current_year_percentage = int(percentage)
-        
+
         chart_data.append(DashboardTimeChartItem(
             year=int(year),
             count=count,
@@ -194,21 +298,7 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
             color=colors[i % len(colors)]
         ))
 
-    # Monthly Peak
-    # Find month with max photos
-    # Postgres specific: date_trunc or extract
-    # We can group by year-month
-    month_stats = db.query(
-        func.extract('year', Photo.photo_time).label('year'),
-        func.extract('month', Photo.photo_time).label('month'),
-        func.count(Photo.id).label('count')
-    ).filter(Photo.owner_id == owner_id)\
-    .group_by(
-        func.extract('year', Photo.photo_time),
-        func.extract('month', Photo.photo_time)
-    ).order_by(desc('count')).first()
-
-    if month_stats:
+    if month_stats and month_stats.year is not None and month_stats.month is not None:
         m_year = int(month_stats.year)
         m_month = int(month_stats.month)
         m_count = month_stats.count

@@ -179,11 +179,9 @@ const applyCover = async (ids: string[]) => {
   try {
     await faceApi.setCover(props.identity.id, photoId)
     ElMessage.success('封面已更新')
-    // setCover 只返回状态；重新拉取人物信息以拿到最新 cover_photo（含人脸裁剪框）。
-    // min_photos=0 绕过展示阈值，保证低照片数的人物也能刷到
+    // setCover 只返回状态；单点拉取当前人物详情以拿到最新 cover_photo（含人脸裁剪框），兼容隐藏和低照片数人物
     try {
-      const identities = await faceApi.listIdentities(1, 1000, ['named', 'unnamed', 'hidden'], 0)
-      const fresh = identities.find(i => i.id === props.identity!.id)
+      const fresh = await faceApi.getIdentity(props.identity.id)
       if (fresh) {
         currentIdentity.value = fresh
         emit('cover-changed', fresh)

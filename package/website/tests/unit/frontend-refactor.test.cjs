@@ -217,6 +217,46 @@ test('saving face/service settings excludes stale LLM connections and defaults',
   mounted.unmount()
 })
 
+test('scan settings load and persist watch_external_galleries switch with scan_schedule', async () => {
+  const sysPayloads = []
+  const { useBasicSettings } = loadSource('composables/settings/useBasicSettings.ts', {
+    '@/stores/user': { useUserStore: () => ({ userInfo: { is_superuser: true } }) },
+    'element-plus': { ElMessage: { error() {}, success() {}, warning() {} }, ElMessageBox: {} },
+    '@/api/settings': { settingsApi: {
+      getSettings: async () => ({}),
+      getSystemConfig: async () => ({
+        watch_external_galleries: false,
+        scan_schedule: { mode: 'weekly', interval: 60, weekdays: [0, 2, 4], time: '02:00' },
+      }),
+      updateSystemConfig: async payload => sysPayloads.push(payload),
+    } },
+    '@/composables/useTheme': { injectTheme: () => ({}) },
+    './useMapSettings': { useMapSettings: () => ({ mapForm: vue.ref({ provider: 'tianditu', api_keys: [''] }), resetMapKeyTests() {} }) },
+    './useIndexMaintenance': { useIndexMaintenance: () => ({}) },
+    './faceRecognitionPresets': loadSource('composables/settings/faceRecognitionPresets.ts'),
+  })
+  const mounted = mount(useBasicSettings)
+  await flush()
+  assert.equal(mounted.value.watchExternalGalleries.value, false)
+  assert.equal(mounted.value.scanScheduleForm.value.mode, 'weekly')
+
+  mounted.value.watchExternalGalleries.value = true
+  await mounted.value.saveScanScheduleSettings()
+  assert.equal(sysPayloads.length, 1)
+  assert.equal(sysPayloads[0].watch_external_galleries, true)
+  assert.deepEqual(sysPayloads[0].scan_schedule, {
+    mode: 'weekly',
+    interval: 60,
+    weekdays: [0, 2, 4],
+    time: '02:00',
+  })
+  mounted.unmount()
+
+  const section = readSource('views/settings/sections/ScanScheduleSection.vue')
+  assert.match(section, /自动监控文件夹变动/)
+  assert.match(section, /v-model="watchExternalGalleries"/)
+})
+
 test('saving LLM settings excludes stale face and AI service configuration', async () => {
   const payloads = []
   const { default: component } = loadSource('views/settings/LLMSettings.vue', {

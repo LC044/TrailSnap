@@ -81,6 +81,15 @@ class Photo(Base):
             postgresql_where=text("is_deleted = false"),
             sqlite_where=text("is_deleted = false"),
         ),
+        Index(
+            "ix_photos_owner_visible_id",
+            "owner_id",
+            "is_deleted",
+            "is_hidden",
+            "vault_id",
+            "id",
+            "photo_time",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

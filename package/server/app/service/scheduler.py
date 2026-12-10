@@ -87,6 +87,18 @@ class JobScheduler:
             logger.error("JobScheduler: failed to register job '%s': %s", name, e)
             return False
 
+    def remove_job(self, name: str) -> bool:
+        """Remove a registered job if present."""
+        if self._scheduler.get_job(name) is None:
+            return False
+        try:
+            self._scheduler.remove_job(name)
+            logger.info("JobScheduler: removed job '%s'.", name)
+            return True
+        except Exception as e:
+            logger.error("JobScheduler: failed to remove job '%s': %s", name, e)
+            return False
+
     def start(self):
         if self._started:
             return

@@ -44,8 +44,11 @@ def test_frozen_sqlite_migrations_match_current_metadata(tmp_path, monkeypatch):
     command.upgrade(config, "head")
 
     engine = create_engine(database_url)
+    expected_engine = create_engine("sqlite://")
+    Base.metadata.create_all(expected_engine)
     try:
         schema = inspect(engine)
+        expected_schema = inspect(expected_engine)
         raw_tables = set(schema.get_table_names())
         assert "ocr_fts" in raw_tables
         actual_tables = {
@@ -62,7 +65,7 @@ def test_frozen_sqlite_migrations_match_current_metadata(tmp_path, monkeypatch):
             assert actual_columns == set(table.columns.keys()), table_name
 
             actual_indexes = {index["name"] for index in schema.get_indexes(table_name)}
-            expected_indexes = {index.name for index in table.indexes}
+            expected_indexes = {index["name"] for index in expected_schema.get_indexes(table_name)}
             assert actual_indexes == expected_indexes, table_name
 
         with engine.connect() as connection:
@@ -76,6 +79,7 @@ def test_frozen_sqlite_migrations_match_current_metadata(tmp_path, monkeypatch):
             database_revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
             assert database_revision == ScriptDirectory.from_config(config).get_current_head()
     finally:
+        expected_engine.dispose()
         engine.dispose()
 
 

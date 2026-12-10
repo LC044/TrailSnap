@@ -377,6 +377,19 @@ def list_identities(
     return BaseResponse(code=200, msg="获取成功", data=data)
 
 
+@router.get("/identities/{id}", response_model=BaseResponse[FaceIdentitySchema], summary="获取单个人物详情", description="获取指定人物的名称、标签、活跃照片计数与封面信息（含隐藏人物）")
+def get_identity_detail(
+    id: UUID = Path(..., description="人物ID"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(deps.get_current_user),
+):
+    """获取单个人物详情，避免详情页与编辑弹窗拉取全量人物列表。"""
+    identity = crud_face.get_identity_with_details(db, id, owner_id=current_user.id)
+    if not identity:
+        raise HTTPException(status_code=404, detail="Identity not found")
+    return BaseResponse.success(identity)
+
+
 @router.get("/identities/{id}/photos",response_model=BaseResponse[List[app.schemas.photo.Photo]] ,summary="获取人物照片列表", description="获取指定人物下的所有照片")
 def get_identity_photos(
     id: UUID = Path(..., description="人物ID"),

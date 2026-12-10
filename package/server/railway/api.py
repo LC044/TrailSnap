@@ -18,7 +18,7 @@ from datetime import date
 from railway.schemas import (
     StationRead, StationCreate, BaseResponse, StationSingleQuery, StationListQuery, StationListResponse,
     TrainScheduleRead, TrainScheduleListQuery, TrainScheduleSingleQuery, TrainScheduleBatchCreate, TrainListQuery,
-    TrainRead, TrainCreate, TrainOperationPlanRead, TrainOperationPlanListQuery,
+    TrainRead, TrainCreate, TrainOperationPlanRead, TrainOperationPlanListQuery, TrainOperationPlanListResponse,
     TrainOperationPlanSingleQuery, TrainOperationPlanCreate,
     TicketBatchRequest, TicketStats, TicketBatchResponse
 )
@@ -174,7 +174,7 @@ def query_operation_plan_single(
 
 @router.get(
     "/train-operation-plans",
-    response_model=BaseResponse[Dict[str, Any]],
+    response_model=BaseResponse[TrainOperationPlanListResponse],
     summary="运行计划列表查询（筛选+分页）"
 )
 def query_operation_plan_list(

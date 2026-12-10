@@ -123,7 +123,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { faceApi } from '@/api/face'
+import { faceApi, peekCachedIdentity } from '@/api/face'
 import { personTimelineApi } from '@/api/personTimeline'
 import type { PersonTimeline, TimelineHiddenRule, TimelinePhoto, TimelineYearDetail } from '@/api/personTimeline'
 import type { FaceIdentity, AlbumImage } from '@/types/album'
@@ -190,11 +190,15 @@ async function load() {
   } finally { loading.value = false }
 }
 async function loadChoices() {
+  currentIdentity.value = peekCachedIdentity(personId.value)
   try {
-    const identities = await faceApi.listIdentities(1, 1000)
-    currentIdentity.value = identities.find(person => person.id === personId.value) || null
+    const [detail, identities] = await Promise.all([
+      faceApi.getIdentity(personId.value).catch(() => null),
+      faceApi.listIdentities(1, 1000),
+    ])
+    currentIdentity.value = detail || identities.find(person => person.id === personId.value) || null
     choices.value = identities.filter(person => person.id !== personId.value && !person.is_hidden)
-  } catch { choices.value = []; currentIdentity.value = null }
+  } catch { choices.value = []; currentIdentity.value = peekCachedIdentity(personId.value) }
 }
 function changePerson(value: string) { router.push({ path: `/album/people/${personId.value}/timeline`, query: value ? { with: value } : {} }) }
 function startAi() {

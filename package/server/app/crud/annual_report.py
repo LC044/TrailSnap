@@ -351,36 +351,59 @@ def get_report_emotion(
     db: Session,
     user_id: Optional[UUID] = None
 ):
-    base_query = get_date_range_filter(db.query(Photo), start_time, end_time, user_id)
-    total_photos = base_query.count()
-    
-    video_query = db.query(func.sum(Photo.duration)).filter(
-        Photo.photo_time >= start_time,
-        Photo.photo_time <= end_time
-    )
-    if user_id:
-        video_query = video_query.filter(Photo.owner_id == user_id)
-    total_video_duration = video_query.scalar() or 0
+    from sqlalchemy import case
+    if isinstance(db, Session):
+        q = db.query(
+            func.sum(case((Photo.is_deleted == False, 1), else_=0)).label("total_photos"),
+            func.coalesce(func.sum(Photo.duration), 0).label("total_duration"),
+            func.sum(case((Photo.file_type == FileType.live_photo, 1), else_=0)).label("live_cnt"),
+            func.sum(
+                case(
+                    ((Photo.file_type == FileType.image) & (Photo.image_type == ImageType.CAMERA), 1),
+                    else_=0,
+                )
+            ).label("camera_cnt"),
+        ).filter(
+            Photo.photo_time >= start_time,
+            Photo.photo_time <= end_time,
+        )
+        if user_id:
+            q = q.filter(Photo.owner_id == user_id)
+        agg = q.one()
+        total_photos = int(agg.total_photos or 0)
+        total_video_duration = float(agg.total_duration or 0)
+        total_live_photo = int(agg.live_cnt or 0)
+        total_camera_photo = int(agg.camera_cnt or 0)
+    else:
+        base_query = get_date_range_filter(db.query(Photo), start_time, end_time, user_id)
+        total_photos = base_query.count()
 
-    live_query = db.query(Photo).filter(
-        Photo.photo_time >= start_time,
-        Photo.photo_time <= end_time,
-        Photo.file_type == FileType.live_photo
-    )
-    if user_id:
-        live_query = live_query.filter(Photo.owner_id == user_id)
-    total_live_photo = live_query.count()
+        video_query = db.query(func.sum(Photo.duration)).filter(
+            Photo.photo_time >= start_time,
+            Photo.photo_time <= end_time
+        )
+        if user_id:
+            video_query = video_query.filter(Photo.owner_id == user_id)
+        total_video_duration = video_query.scalar() or 0
 
-    # 相机拍摄的照片数量
-    camera_query = db.query(Photo).filter(
-        Photo.photo_time >= start_time,
-        Photo.photo_time <= end_time,
-        Photo.file_type == FileType.image,
-        Photo.image_type == ImageType.CAMERA
-    )
-    if user_id:
-        camera_query = camera_query.filter(Photo.owner_id == user_id)
-    total_camera_photo = camera_query.count()
+        live_query = db.query(Photo).filter(
+            Photo.photo_time >= start_time,
+            Photo.photo_time <= end_time,
+            Photo.file_type == FileType.live_photo
+        )
+        if user_id:
+            live_query = live_query.filter(Photo.owner_id == user_id)
+        total_live_photo = live_query.count()
+
+        camera_query = db.query(Photo).filter(
+            Photo.photo_time >= start_time,
+            Photo.photo_time <= end_time,
+            Photo.file_type == FileType.image,
+            Photo.image_type == ImageType.CAMERA
+        )
+        if user_id:
+            camera_query = camera_query.filter(Photo.owner_id == user_id)
+        total_camera_photo = camera_query.count()
 
     return EmotionMetrics(
         livePhotos=total_live_photo,

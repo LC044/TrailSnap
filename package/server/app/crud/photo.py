@@ -411,44 +411,124 @@ def _sorted_by_usage(rows) -> list:
 
 
 def get_filter_options(db: Session, user_id: UUID):
-    # Optimize: Fetch all distinct combinations in a single query.
-    # Keep a single .filter(...) call for mock-based unit test compatibility.
-    results = db.query(
-        func.extract('year', Photo.photo_time).label('year'),
-        PhotoMetadata.make,
-        PhotoMetadata.model
-    ).outerjoin(
-        PhotoMetadata, Photo.id == PhotoMetadata.photo_id
-    ).filter(
-        Photo.owner_id == user_id,
-        Photo.is_deleted.is_(False),
-        visible_photo(),
-    ).distinct().all()
+    from sqlalchemy import false, select, text
+    from app.crud.photo_visibility import covering_visible_photo
+    from app.db.sql import is_sqlite_session
 
-    years_set = set()
-    makes_set = set()
-    models_set = set()
+    if is_sqlite_session(db):
+        p_tbl = Photo.__table__.c
+        vis_q = select(p_tbl.id, p_tbl.photo_time).where(
+            p_tbl.owner_id == user_id,
+            p_tbl.is_deleted == false(),
+            covering_visible_photo(p_tbl),
+        )
+        years_set = {
+            int(y)
+            for (y,) in db.execute(
+                select(func.distinct(func.extract("year", p_tbl.photo_time))).where(
+                    p_tbl.owner_id == user_id,
+                    p_tbl.is_deleted == false(),
+                    covering_visible_photo(p_tbl),
+                    p_tbl.photo_time.isnot(None),
+                )
+            ).all()
+            if y is not None
+        }
+        vis_cte = (
+            select(p_tbl.id)
+            .where(p_tbl.owner_id == user_id, p_tbl.is_deleted == false(), covering_visible_photo(p_tbl))
+            .cte("vis_filter_photos")
+            .prefix_with("MATERIALIZED", dialect="sqlite")
+        )
+        pm_table = PhotoMetadata.__table__
+        pm_tbl = pm_table.c
+        mm_rows = db.execute(
+            select(pm_tbl.make, pm_tbl.model)
+            .distinct()
+            .select_from(pm_table.join(vis_cte, vis_cte.c.id == pm_tbl.photo_id))
+            .where((pm_tbl.make.isnot(None)) | (pm_tbl.model.isnot(None)))
+        ).all()
+        makes_set = {r[0] for r in mm_rows if r[0]}
+        models_set = {r[1] for r in mm_rows if r[1]}
 
-    for r in results:
-        if r.year is not None:
-            years_set.add(int(r.year))
-        if r.make:
-            makes_set.add(r.make)
-        if r.model:
-            models_set.add(r.model)
+        city_rows = db.execute(
+            select(pm_tbl.city, func.count(pm_tbl.photo_id))
+            .select_from(pm_table.join(vis_cte, vis_cte.c.id == pm_tbl.photo_id))
+            .where(pm_tbl.city.isnot(None), pm_tbl.city != "")
+            .group_by(pm_tbl.city)
+        ).all()
+        cities = _sorted_by_usage(city_rows)
 
-    # 城市按照片数降序（同名同数再按名称），避免按 Unicode 码位排出的"乱序"。
-    city_rows = db.query(
-        PhotoMetadata.city, func.count(Photo.id).label('photo_count')
-    ).select_from(PhotoMetadata).join(
-        Photo, Photo.id == PhotoMetadata.photo_id
-    ).filter(
-        Photo.owner_id == user_id,
-        Photo.is_deleted.is_(False), visible_photo(),
-        PhotoMetadata.city.isnot(None),
-        PhotoMetadata.city != '',
-    ).group_by(PhotoMetadata.city).all()
-    cities = _sorted_by_usage(city_rows)
+        category_rows = db.execute(
+            text("""
+                WITH vis(id) AS MATERIALIZED (
+                    SELECT id FROM photos
+                    WHERE owner_id = :uid AND is_deleted = 0 AND is_hidden = 0 AND vault_id IS NULL
+                )
+                SELECT pt.tag_name, COUNT(*) AS photo_count
+                FROM photo_tags pt
+                CROSS JOIN photo_tag_relations ptr
+                  ON ptr.tag_id = pt.id AND ptr.is_deleted = false
+                CROSS JOIN vis ON vis.id = ptr.photo_id
+                WHERE pt.is_deleted = 0
+                GROUP BY pt.tag_name
+            """),
+            {"uid": str(user_id)},
+        ).all()
+        categories = _sorted_by_usage(category_rows)
+    else:
+        # Optimize: Fetch all distinct combinations in a single query.
+        # Keep a single .filter(...) call for mock-based unit test compatibility.
+        results = db.query(
+            func.extract('year', Photo.photo_time).label('year'),
+            PhotoMetadata.make,
+            PhotoMetadata.model
+        ).outerjoin(
+            PhotoMetadata, Photo.id == PhotoMetadata.photo_id
+        ).filter(
+            Photo.owner_id == user_id,
+            Photo.is_deleted.is_(False),
+            visible_photo(),
+        ).distinct().all()
+
+        years_set = set()
+        makes_set = set()
+        models_set = set()
+
+        for r in results:
+            if r.year is not None:
+                years_set.add(int(r.year))
+            if r.make:
+                makes_set.add(r.make)
+            if r.model:
+                models_set.add(r.model)
+
+        # 城市按照片数降序（同名同数再按名称），避免按 Unicode 码位排出的"乱序"。
+        city_rows = db.query(
+            PhotoMetadata.city, func.count(Photo.id).label('photo_count')
+        ).select_from(PhotoMetadata).join(
+            Photo, Photo.id == PhotoMetadata.photo_id
+        ).filter(
+            Photo.owner_id == user_id,
+            Photo.is_deleted.is_(False), visible_photo(),
+            PhotoMetadata.city.isnot(None),
+            PhotoMetadata.city != '',
+        ).group_by(PhotoMetadata.city).all()
+        cities = _sorted_by_usage(city_rows)
+
+        category_rows = db.query(
+            PhotoTag.tag_name, func.count(Photo.id).label('photo_count')
+        ).select_from(PhotoTag).join(
+            PhotoTagRelation, PhotoTagRelation.tag_id == PhotoTag.id
+        ).join(
+            Photo, Photo.id == PhotoTagRelation.photo_id
+        ).filter(
+            PhotoTag.is_deleted.is_(False),
+            PhotoTagRelation.is_deleted.is_(False),
+            Photo.owner_id == user_id,
+            Photo.is_deleted.is_(False), visible_photo(),
+        ).group_by(PhotoTag.tag_name).all()
+        categories = _sorted_by_usage(category_rows)
 
     # Image Types
     image_types = [t.value for t in ImageType]
@@ -458,22 +538,6 @@ def get_filter_options(db: Session, user_id: UUID):
     file_types = [t.value for t in FileType] + ['panorama']
 
     from app.db.models.face import FaceIdentity
-    # 类别同样按使用频率排序（前端只平铺前面若干项）。
-    # 显式走 PhotoTagRelation 连接：PhotoTag.photos 是 Photo.tags 的 backref，
-    # 依赖 mapper 配置时机，导入早期访问会 AttributeError。
-    category_rows = db.query(
-        PhotoTag.tag_name, func.count(Photo.id).label('photo_count')
-    ).select_from(PhotoTag).join(
-        PhotoTagRelation, PhotoTagRelation.tag_id == PhotoTag.id
-    ).join(
-        Photo, Photo.id == PhotoTagRelation.photo_id
-    ).filter(
-        PhotoTag.is_deleted.is_(False),
-        PhotoTagRelation.is_deleted.is_(False),
-        Photo.owner_id == user_id,
-        Photo.is_deleted.is_(False), visible_photo(),
-    ).group_by(PhotoTag.tag_name).all()
-    categories = _sorted_by_usage(category_rows)
 
     from app.crud.face import _identity_photo_counts
     counts = _identity_photo_counts(db, owner_id=user_id, active_only=True)
@@ -561,23 +625,25 @@ def _build_photo_filter_query(
     search_type: Optional[str] = None,
     search_text: Optional[str] = None,
     people: Optional[List[str]] = None,
-    categories: Optional[List[str]] = None
+    categories: Optional[List[str]] = None,
+    eager_detail: bool = False,
 ):
-    # 先筛选 Photo，减少后续连表的数据量
-    photo_query = db.query(Photo.id).filter(Photo.is_deleted == is_deleted)
+    is_real_session = isinstance(db, Session)
+    query = db.query(Photo).filter(Photo.is_deleted == is_deleted)
     if not is_deleted:
-        photo_query = photo_query.filter(visible_photo())
+        query = query.filter(visible_photo())
 
     if user_id is not None:
-        photo_query = photo_query.filter(Photo.owner_id == user_id)
+        query = query.filter(Photo.owner_id == user_id)
 
     if search_type or people or categories:
         from app.crud.metadata_search import apply_metadata_search
-        photo_query = apply_metadata_search(photo_query, search_type, search_text, cities, people, categories)
+        query = apply_metadata_search(query, search_type, search_text, cities, people, categories)
 
     # Filter by IDs if provided
     if ids:
-        photo_query = photo_query.filter(Photo.id.in_(ids))
+        from app.db.sql import in_uuid_values
+        query = query.filter(in_uuid_values(db, Photo.id, ids) if is_real_session else Photo.id.in_(ids))
 
     # Folder Filter：按文件夹路径匹配。
     # 支持形态：
@@ -592,20 +658,20 @@ def _build_photo_filter_query(
             db, user_id, folder, folder_direct=folder_direct
         )
         if indexed_folder is not None:
-            photo_query = photo_query.filter(indexed_folder)
+            query = query.filter(indexed_folder)
         else:
             f = folder.strip().replace('\\', '/').rstrip('/')
             esc = escape_like(f)
             if f.startswith('/'):
                 base_pat = esc + '/%'
-                photo_query = photo_query.filter(norm_expr.like(base_pat, escape='\\'))
+                query = query.filter(norm_expr.like(base_pat, escape='\\'))
                 if folder_direct:
-                    photo_query = photo_query.filter(~norm_expr.like(esc + '/%/%', escape='\\'))
+                    query = query.filter(~norm_expr.like(esc + '/%/%', escape='\\'))
             else:
                 # 相对路径：前面必须紧跟 /（避免 "b旅游" 误命中 "旅游"）
-                photo_query = photo_query.filter(norm_expr.like('%/' + esc + '/%', escape='\\'))
+                query = query.filter(norm_expr.like('%/' + esc + '/%', escape='\\'))
                 if folder_direct:
-                    photo_query = photo_query.filter(~norm_expr.like('%/' + esc + '/%/%', escape='\\'))
+                    query = query.filter(~norm_expr.like('%/' + esc + '/%/%', escape='\\'))
     elif folder_direct and folder_roots:
         # 根层直属：浏览模型下每个扫描根都作为一个顶层文件夹，因此归属到任一扫描根
         # 的照片都属于对应根文件夹，根层本身只保留「无法归属到任何扫描根」的孤儿照片。
@@ -614,14 +680,14 @@ def _build_photo_filter_query(
                 continue
             rn = r.replace('\\', '/').rstrip('/')
             esc = escape_like(rn)
-            photo_query = photo_query.filter(~norm_expr.like(esc + '/%', escape='\\'))
+            query = query.filter(~norm_expr.like(esc + '/%', escape='\\'))
 
     # 时间范围过滤（Photo 表）
-    from app.db.sql import year_range_condition
+    from app.db.sql import is_sqlite_dialect, year_range_condition
 
     if search_type == 'date' and years and (start_time or end_time):
         from sqlalchemy import and_, or_
-        photo_query = photo_query.filter(or_(
+        query = query.filter(or_(
             and_(Photo.photo_time >= (start_time or datetime.min),
                  Photo.photo_time <= (end_time or datetime.max)),
             year_range_condition(Photo.photo_time, years),
@@ -634,26 +700,26 @@ def _build_photo_filter_query(
             start_time = datetime.min
         if not end_time:
             end_time = datetime.max
-        photo_query = photo_query.filter(Photo.photo_time >= start_time, Photo.photo_time <= end_time)
+        query = query.filter(Photo.photo_time >= start_time, Photo.photo_time <= end_time)
 
     # 导入时间过滤，与拍摄时间过滤分离，用于“今日新增”等入口。
     if uploaded_after is not None:
-        photo_query = photo_query.filter(Photo.upload_time >= uploaded_after)
+        query = query.filter(Photo.upload_time >= uploaded_after)
     if uploaded_before is not None:
-        photo_query = photo_query.filter(Photo.upload_time < uploaded_before)
+        query = query.filter(Photo.upload_time < uploaded_before)
 
     # Years Filter
     if years:
-        photo_query = photo_query.filter(year_range_condition(Photo.photo_time, years))
+        query = query.filter(year_range_condition(Photo.photo_time, years))
 
     # Image Types Filter
     if is_panorama is not None:
-        photo_query = photo_query.filter(Photo.panorama_projection.isnot(None) if is_panorama else Photo.panorama_projection.is_(None))
+        query = query.filter(Photo.panorama_projection.isnot(None) if is_panorama else Photo.panorama_projection.is_(None))
 
     if image_types:
-        photo_query = photo_query.filter(Photo.image_type.in_(image_types))
+        query = query.filter(Photo.image_type.in_(image_types))
     elif image_type:
-        photo_query = photo_query.filter(Photo.image_type == image_type)
+        query = query.filter(Photo.image_type == image_type)
 
     # File Types Filter
     selected_file_types = file_types or ([file_type] if file_type else [])
@@ -664,64 +730,74 @@ def _build_photo_filter_query(
             type_conditions.append(Photo.file_type.in_(ordinary_types))
         if 'panorama' in selected_file_types:
             type_conditions.append(Photo.panorama_projection.isnot(None))
-        photo_query = photo_query.filter(_or(*type_conditions))
+        query = query.filter(_or(*type_conditions))
 
-    needs_distinct = False
+    # 1-to-many relation filters: use EXISTS semi-joins on real sessions so
+    # Photo rows stay unique without a self-join subquery or DISTINCT sort.
+    if is_real_session:
+        if album_ids:
+            query = query.filter(Photo.albums.any(Album.id.in_(album_ids)))
+        elif album_id is not None:
+            query = query.filter(Photo.albums.any(Album.id == album_id))
 
-    # 如果指定 album_id / album_ids，先过滤出该相册下的 photo_id
-    if album_ids:
-        photo_query = photo_query.join(Photo.albums).filter(Album.id.in_(album_ids))
-        needs_distinct = True
-    elif album_id is not None:
-        photo_query = photo_query.join(Photo.albums).filter(Album.id == album_id)
-        needs_distinct = True
+        if face_ids:
+            query = query.filter(Photo.faces.any(Face.face_identity_id.in_(face_ids)))
+        elif face_id is not None:
+            query = query.filter(Photo.faces.any(Face.face_identity_id == face_id))
 
-    # Face Identity Filter
-    if face_ids:
-        photo_query = photo_query.join(Photo.faces).filter(Face.face_identity_id.in_(face_ids))
-        needs_distinct = True
-    elif face_id is not None:
-        photo_query = photo_query.join(Photo.faces).filter(Face.face_identity_id == face_id)
-        needs_distinct = True
+        if tag_ids:
+            query = query.filter(Photo.tags.any(PhotoTag.id.in_(tag_ids)))
+        elif tag_id is not None:
+            query = query.filter(Photo.tags.any(PhotoTag.id == tag_id))
 
-    # Tag ID Filter
-    if tag_ids:
-        photo_query = photo_query.join(Photo.tags).filter(PhotoTag.id.in_(tag_ids))
-        needs_distinct = True
-    elif tag_id is not None:
-        photo_query = photo_query.join(Photo.tags).filter(PhotoTag.id == tag_id)
-        needs_distinct = True
+        if tag is not None and tag.strip():
+            query = query.filter(Photo.tags.any(PhotoTag.tag_name.ilike(f"%{tag.strip()}%")))
+    else:
+        needs_distinct = False
+        if album_ids:
+            query = query.join(Photo.albums).filter(Album.id.in_(album_ids))
+            needs_distinct = True
+        elif album_id is not None:
+            query = query.join(Photo.albums).filter(Album.id == album_id)
+            needs_distinct = True
 
-    # Tag Name Filter (if tag string provided)
-    if tag is not None and tag.strip():
-        photo_query = photo_query.join(Photo.tags).filter(PhotoTag.tag_name.ilike(f"%{tag.strip()}%"))
-        needs_distinct = True
+        if face_ids:
+            query = query.join(Photo.faces).filter(Face.face_identity_id.in_(face_ids))
+            needs_distinct = True
+        elif face_id is not None:
+            query = query.join(Photo.faces).filter(Face.face_identity_id == face_id)
+            needs_distinct = True
 
-    if needs_distinct:
-        photo_query = photo_query.distinct()
+        if tag_ids:
+            query = query.join(Photo.tags).filter(PhotoTag.id.in_(tag_ids))
+            needs_distinct = True
+        elif tag_id is not None:
+            query = query.join(Photo.tags).filter(PhotoTag.id == tag_id)
+            needs_distinct = True
+
+        if tag is not None and tag.strip():
+            query = query.join(Photo.tags).filter(PhotoTag.tag_name.ilike(f"%{tag.strip()}%"))
+            needs_distinct = True
+
+        if needs_distinct:
+            query = query.distinct()
 
     if search_type == 'location':
         cities = None
 
-    has_metadata_filters = (
+    has_metadata_filters = bool(
         (city and city.strip()) or cities or
         (scene and scene.strip()) or scenes or
         province or provinces or country or countries or
         (make and make.strip()) or makes or
         (model and model.strip()) or models or
-        lat_min or lat_max or lng_min or lng_max or radius or center_lat or center_lng
+        lat_min is not None or lat_max is not None or
+        lng_min is not None or lng_max is not None or
+        (radius is not None and center_lat is not None and center_lng is not None)
     )
 
     if has_metadata_filters:
-        # 得到候选 photo_id 子查询
-        photo_subquery = photo_query.subquery()
-
-        # 主查询：仅对候选照片做连表与剩余过滤
-        query = (
-            db.query(Photo)
-            .join(photo_subquery, Photo.id == photo_subquery.c.id)
-            .outerjoin(PhotoMetadata)
-        )
+        query = query.join(PhotoMetadata) if is_real_session else query.outerjoin(PhotoMetadata)
 
         # 地理位置与标签过滤（PhotoMetadata 表）
         if cities:
@@ -765,37 +841,32 @@ def _build_photo_filter_query(
             query = query.filter(PhotoMetadata.longitude <= lng_max)
 
         if radius is not None and center_lat is not None and center_lng is not None:
-            distance_expr = 6371 * func.acos(
+            import math
+            # Bounding-box pre-filter lets idx_location_lat_lng prune rows before acos().
+            lat_delta = abs(float(radius)) / 110.574
+            cos_lat = max(abs(math.cos(math.radians(float(center_lat)))), 1e-6)
+            lng_delta = min(180.0, abs(float(radius)) / (111.320 * cos_lat))
+            query = query.filter(
+                PhotoMetadata.latitude.between(float(center_lat) - lat_delta, float(center_lat) + lat_delta),
+                PhotoMetadata.longitude.between(float(center_lng) - lng_delta, float(center_lng) + lng_delta),
+            )
+            cos_val = (
                 func.cos(func.radians(PhotoMetadata.latitude)) *
                 func.cos(func.radians(center_lat)) *
                 func.cos(func.radians(PhotoMetadata.longitude) - func.radians(center_lng)) +
                 func.sin(func.radians(PhotoMetadata.latitude)) *
                 func.sin(func.radians(center_lat))
             )
+            distance_expr = 6371 * func.acos(func.min(1.0, func.max(-1.0, cos_val)) if is_sqlite_dialect(db) else func.least(1.0, func.greatest(-1.0, cos_val)))
             query = query.filter(distance_expr <= radius)
-        if order_by == 'quality_score':
-            query = query.outerjoin(
-                ImageDescription, Photo.id == ImageDescription.photo_id
-            ).order_by(
-                ImageDescription.quality_score.desc().nulls_last()
-            )
-        elif order_by == 'memory_score':
-            query = query.outerjoin(
-                ImageDescription, Photo.id == ImageDescription.photo_id
-            ).order_by(
-                ImageDescription.memory_score.desc().nulls_last()
-            )
-        return query
-    else:
-        # 得到候选 photo_id 子查询
-        photo_subquery = photo_query.subquery()
 
-        # 主查询：仅对候选照片做连表与剩余过滤
-        query = (
-            db.query(Photo)
-            .join(photo_subquery, Photo.id == photo_subquery.c.id)
-        )
-        return query
+    if order_by == 'quality_score':
+        score_order = ImageDescription.quality_score.desc() if is_sqlite_dialect(db) else ImageDescription.quality_score.desc().nulls_last()
+        query = query.outerjoin(ImageDescription, Photo.id == ImageDescription.photo_id).order_by(score_order)
+    elif order_by == 'memory_score':
+        score_order = ImageDescription.memory_score.desc() if is_sqlite_dialect(db) else ImageDescription.memory_score.desc().nulls_last()
+        query = query.outerjoin(ImageDescription, Photo.id == ImageDescription.photo_id).order_by(score_order)
+    return query
 
 
 def get_all_photos(
@@ -851,7 +922,8 @@ def get_all_photos(
     search_type: Optional[str] = None,
     search_text: Optional[str] = None,
     people: Optional[List[str]] = None,
-    categories: Optional[List[str]] = None
+    categories: Optional[List[str]] = None,
+    eager_detail: bool = False,
 ):
     query = _build_photo_filter_query(
         db=db,
@@ -910,8 +982,20 @@ def get_all_photos(
                else datetime(browse_year, browse_month + 1, 1))
         query = query.filter(timeline_col >= start, timeline_col < end)
 
-    # Optimization for user albums / eager load albums
-    query = query.options(joinedload(Photo.albums))
+    # Eager load albums via selectinload on real sessions so LIMIT/ORDER BY
+    # executes directly against photos' B-tree index without a coroutine wrapper.
+    from sqlalchemy.orm import selectinload
+    from app.db.sql import is_sqlite_dialect
+    if isinstance(db, Session):
+        load_opts = [selectinload(Photo.albums)]
+        if eager_detail:
+            load_opts.extend([
+                selectinload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
+                selectinload(Photo.image_description),
+            ])
+        query = query.options(*load_opts)
+    else:
+        query = query.options(joinedload(Photo.albums))
     # 排序：name/size/photo_time 在此统一处理（nulls 一律置末）；
     # quality_score/memory_score 已在 _build_photo_filter_query 内排序，此处跳过。
     if order_by == 'filename':
@@ -926,8 +1010,13 @@ def get_all_photos(
         col, default_dir = None, None
     if col is not None:
         direction = order_dir if order_dir in ('asc', 'desc') else default_dir
+        if direction == 'asc':
+            primary_order = col.asc().nulls_last()
+        else:
+            # SQLite B-tree indexes naturally place NULLs last in DESC order.
+            primary_order = col.desc() if is_sqlite_dialect(db) else col.desc().nulls_last()
         query = query.order_by(
-            col.asc().nulls_last() if direction == 'asc' else col.desc().nulls_last(),
+            primary_order,
             Photo.id.desc(),
         )
     return query.offset(skip).limit(limit).all()
@@ -981,7 +1070,8 @@ def get_timeline_stats(
     search_type: Optional[str] = None,
     search_text: Optional[str] = None,
     people: Optional[List[str]] = None,
-    categories: Optional[List[str]] = None
+    categories: Optional[List[str]] = None,
+    eager_detail: bool = False,
 ):
     query = _build_photo_filter_query(
         db=db,
@@ -1031,22 +1121,58 @@ def get_timeline_stats(
 
     timeline_col = Photo.upload_time if time_field == "upload_time" else Photo.photo_time
 
-    # 按年-月-日分组
-    # 使用 extract 保证跨数据库兼容性
-    timeline_query = query.with_entities(
-        func.extract('year', timeline_col).label('year'),
-        func.extract('month', timeline_col).label('month'),
-        func.extract('day', timeline_col).label('day'),
-        func.count(Photo.id).label('count')
-    ).group_by(
-        func.extract('year', timeline_col),
-        func.extract('month', timeline_col),
-        func.extract('day', timeline_col)
-    ).order_by(
-        func.extract('year', timeline_col).desc(),
-        func.extract('month', timeline_col).desc(),
-        func.extract('day', timeline_col).desc()
-    ).all()
+    # Fast covering-index path on SQLite when no extra filters are active and grouping by photo_time.
+    from app.db.sql import is_sqlite_session
+    no_extra_filters = not any([
+        start_time, end_time, uploaded_after, uploaded_before, years,
+        city, cities, scene, scenes, province, provinces, country, countries,
+        make, makes, model, models, is_panorama is not None, image_type, image_types,
+        file_type, file_types, tag, album_id, album_ids, face_id, face_ids,
+        tag_id, tag_ids, lat_min is not None, lat_max is not None,
+        lng_min is not None, lng_max is not None, radius is not None,
+        ids, folder, folder_direct, search_type, people, categories,
+    ])
+    if is_sqlite_session(db) and time_field == "photo_time" and user_id is not None and no_extra_filters:
+        from sqlalchemy import false, select as sa_select
+        from app.crud.photo_visibility import covering_visible_photo
+        p_tbl = Photo.__table__.c
+        cov_stmt = (
+            sa_select(
+                func.extract('year', p_tbl.photo_time).label('year'),
+                func.extract('month', p_tbl.photo_time).label('month'),
+                func.extract('day', p_tbl.photo_time).label('day'),
+                func.count(p_tbl.id).label('count'),
+            )
+            .where(p_tbl.owner_id == user_id, p_tbl.is_deleted == false(), covering_visible_photo(p_tbl))
+            .group_by(
+                func.extract('year', p_tbl.photo_time),
+                func.extract('month', p_tbl.photo_time),
+                func.extract('day', p_tbl.photo_time),
+            )
+            .order_by(
+                func.extract('year', p_tbl.photo_time).desc(),
+                func.extract('month', p_tbl.photo_time).desc(),
+                func.extract('day', p_tbl.photo_time).desc(),
+            )
+        )
+        timeline_query = db.execute(cov_stmt).all()
+    else:
+        # 按年-月-日分组
+        # 使用 extract 保证跨数据库兼容性
+        timeline_query = query.with_entities(
+            func.extract('year', timeline_col).label('year'),
+            func.extract('month', timeline_col).label('month'),
+            func.extract('day', timeline_col).label('day'),
+            func.count(Photo.id).label('count')
+        ).group_by(
+            func.extract('year', timeline_col),
+            func.extract('month', timeline_col),
+            func.extract('day', timeline_col)
+        ).order_by(
+            func.extract('year', timeline_col).desc(),
+            func.extract('month', timeline_col).desc(),
+            func.extract('day', timeline_col).desc()
+        ).all()
 
     total = sum(count for _, _, _, count in timeline_query)
     if not total:

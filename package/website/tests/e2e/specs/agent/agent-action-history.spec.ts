@@ -283,16 +283,18 @@ test.describe('P1.1 - Agent 操作审计 @agent-action-history', () => {
       contentType: 'text/event-stream',
       body: `data: {"content":"我先整理跨年份时间线。\\n\\n![代表照片](https://untrusted.example/api/medias/${photoId}/thumbnail)"}\n\ndata: [DONE]\n\n`,
     }))
+    const mockIdentity = {
+      id: identityId,
+      identity_name: '小周',
+      face_count: 3,
+      is_hidden: false,
+      is_deleted: false,
+    }
     await page.route('**/api/faces/identities**', route => {
       const path = new URL(route.request().url()).pathname
       if (path.endsWith(`/${identityId}/photos`)) return respond(route, [])
-      return respond(route, [{
-        id: identityId,
-        identity_name: '小周',
-        face_count: 3,
-        is_hidden: false,
-        is_deleted: false,
-      }])
+      if (path.endsWith(`/${identityId}`)) return respond(route, mockIdentity)
+      return respond(route, [mockIdentity])
     })
 
     await page.goto(`/album/people/${identityId}`)

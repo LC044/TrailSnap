@@ -75,17 +75,37 @@ def _nearby_time_compare_rows(
     ]
 
 
+class _UnitVector:
+    """Wrapper marking a pre-normalized float32 unit vector to skip redundant norm work."""
+    __slots__ = ("vec",)
+    def __init__(self, vec):
+        self.vec = vec
+
+
+def _to_unit_vector(raw, np):
+    if raw is None:
+        return None
+    if isinstance(raw, _UnitVector):
+        return raw
+    arr = np.asarray(raw, dtype=np.float32)
+    norm = float(np.linalg.norm(arr))
+    if not np.isfinite(norm) or norm == 0.0:
+        return None
+    return _UnitVector(arr / np.float32(norm))
+
+
 def _cosine_similarity(left, right):
     if left is None or right is None:
         return None
     import numpy as np
 
-    left = np.asarray(left, dtype=float)
-    right = np.asarray(right, dtype=float)
-    denominator = np.linalg.norm(left) * np.linalg.norm(right)
-    if denominator == 0:
+    if isinstance(left, _UnitVector) and isinstance(right, _UnitVector):
+        return max(0.0, min(1.0, float(np.dot(left.vec, right.vec))))
+    u_left = _to_unit_vector(left, np)
+    u_right = _to_unit_vector(right, np)
+    if u_left is None or u_right is None:
         return None
-    return max(0.0, min(1.0, float(np.dot(left, right) / denominator)))
+    return max(0.0, min(1.0, float(np.dot(u_left.vec, u_right.vec))))
 
 
 def _photo_orientation(photo):
@@ -144,9 +164,18 @@ def _comparison_score(
 def _embedding_map(db: Session, photo_ids):
     if not photo_ids:
         return {}
-    return dict(db.query(ImageVector.photo_id, ImageVector.embedding).filter(
-        ImageVector.photo_id.in_(photo_ids)
-    ).all())
+    import numpy as np
+    from app.db.sql import in_uuid_values
+
+    rows = db.query(ImageVector.photo_id, ImageVector.embedding).filter(
+        in_uuid_values(db, ImageVector.photo_id, list(photo_ids))
+    ).all()
+    out = {}
+    for pid, emb in rows:
+        u = _to_unit_vector(emb, np)
+        if u is not None:
+            out[pid] = u
+    return out
 
 
 def _rank_rows_for_reference(db: Session, rows, reference_row, distance_limit_m=TIME_COMPARE_RADIUS_M):
