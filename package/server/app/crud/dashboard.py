@@ -238,10 +238,16 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
 def get_heatmap_stats(db: Session, owner_id: UUID, year: int | None = None) -> HeatmapResponse:
     today = datetime.now().date()
     date_expr = date_only(db, Photo.photo_time)
+    gallery_filters = (
+        Photo.owner_id == owner_id,
+        Photo.is_deleted.is_(False),
+        visible_photo(),
+        Photo.photo_time.is_not(None),
+    )
     query = db.query(
         date_expr.label('photo_date'),
         func.count(Photo.id).label('count')
-    ).filter(Photo.owner_id == owner_id, Photo.photo_time != None)
+    ).filter(*gallery_filters)
     
     if year:
         # filter by specific year
@@ -287,7 +293,7 @@ def get_heatmap_stats(db: Session, owner_id: UUID, year: int | None = None) -> H
     # Find available years
     years_query = db.query(
         func.extract('year', Photo.photo_time).label('year')
-    ).filter(Photo.owner_id == owner_id, Photo.photo_time != None)\
+    ).filter(*gallery_filters)\
     .group_by(func.extract('year', Photo.photo_time))\
     .order_by(desc('year')).all()
     
