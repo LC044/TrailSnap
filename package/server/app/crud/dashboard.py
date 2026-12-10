@@ -81,13 +81,15 @@ def _representative_day_color(photo_ids: list, color_map: dict, photo_meta: dict
     return color, selected[2], round(selected[3], 3), round(selected[4], 3)
 
 def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
+    gallery_filters = (Photo.owner_id == owner_id, Photo.is_deleted.is_(False), visible_photo())
+
     # 1. Card Stats
-    total_media = db.query(Photo).filter(Photo.owner_id == owner_id).count()
+    total_media = db.query(Photo).filter(*gallery_filters).count()
     
     today_start = datetime.combine(date.today(), datetime.min.time())
-    today_new = db.query(Photo).filter(Photo.upload_time >= today_start, Photo.owner_id == owner_id).count()
+    today_new = db.query(Photo).filter(*gallery_filters, Photo.upload_time >= today_start).count()
     
-    total_size_bytes = db.query(func.sum(Photo.size)).filter(Photo.owner_id== owner_id).scalar() or 0
+    total_size_bytes = db.query(func.sum(Photo.size)).filter(*gallery_filters).scalar() or 0
     # Convert bytes to GB
     storage_gb = total_size_bytes / (1024 * 1024 * 1024)
     storage_used = f"{storage_gb:.1f}GB"
@@ -103,11 +105,15 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
 
     # Pending faces (faces without identity)
     # Assuming pending means face_identity_id is NULL
-    pending_faces_count = db.query(Face).join(Photo, Face.photo_id == Photo.id).filter(Face.face_identity_id == None, Face.is_deleted == False, Photo.owner_id == owner_id).count()
+    pending_faces_count = db.query(Face).join(Photo, Face.photo_id == Photo.id).filter(
+        *gallery_filters, Face.face_identity_id.is_(None), Face.is_deleted.is_(False)
+    ).count()
 
     # Unidentified photos count (photos that contain at least one unidentified face)
     # This might be similar to pending_faces_count but counting distinct photos
-    unidentified_photos_count = db.query(func.count(func.distinct(Face.photo_id))).join(Photo, Face.photo_id == Photo.id).filter(Face.face_identity_id == None, Face.is_deleted == False, Photo.owner_id == owner_id).scalar() or 0
+    unidentified_photos_count = db.query(func.count(func.distinct(Face.photo_id))).join(Photo, Face.photo_id == Photo.id).filter(
+        *gallery_filters, Face.face_identity_id.is_(None), Face.is_deleted.is_(False)
+    ).scalar() or 0
     
     # Top 3 Faces
 
@@ -122,7 +128,7 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
 
     # 3. Content Stats
     # Photos
-    photos_count = db.query(Photo).filter(Photo.file_type == FileType.image, Photo.owner_id == owner_id).count()
+    photos_count = db.query(Photo).filter(*gallery_filters, Photo.file_type == FileType.image).count()
     # Mock breakdown for photos
     photos_detail = ContentDetail(
         total=photos_count,
@@ -133,7 +139,7 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
     )
 
     # Videos
-    videos_count = db.query(Photo).filter(Photo.file_type.in_([FileType.video, FileType.live_photo]), Photo.owner_id == owner_id).count()
+    videos_count = db.query(Photo).filter(*gallery_filters, Photo.file_type.in_([FileType.video, FileType.live_photo])).count()
     # Mock breakdown for videos
     videos_detail = ContentDetail(
         total=videos_count,
@@ -150,7 +156,7 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
     ).join(PhotoTagRelation, PhotoTagRelation.tag_id == PhotoTag.id).join(
         Photo, Photo.id == PhotoTagRelation.photo_id
     ).filter(
-        Photo.owner_id == owner_id, Photo.is_deleted.is_(False), visible_photo(),
+        *gallery_filters,
         PhotoTagRelation.is_deleted.is_(False), PhotoTag.is_deleted.is_(False),
         PhotoTag.tag_name.in_(['风景', '美食']),
     ).group_by(PhotoTag.tag_name).all()
@@ -170,7 +176,7 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
     year_stats = db.query(
         func.extract('year', Photo.photo_time).label('year'),
         func.count(Photo.id).label('count')
-    ).filter(Photo.owner_id == owner_id)\
+    ).filter(*gallery_filters)\
     .group_by(func.extract('year', Photo.photo_time))\
     .order_by(desc('year')).all()
 
@@ -202,7 +208,7 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
         func.extract('year', Photo.photo_time).label('year'),
         func.extract('month', Photo.photo_time).label('month'),
         func.count(Photo.id).label('count')
-    ).filter(Photo.owner_id == owner_id)\
+    ).filter(*gallery_filters, Photo.photo_time.is_not(None))\
     .group_by(
         func.extract('year', Photo.photo_time),
         func.extract('month', Photo.photo_time)
@@ -232,10 +238,16 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
 def get_heatmap_stats(db: Session, owner_id: UUID, year: int | None = None) -> HeatmapResponse:
     today = datetime.now().date()
     date_expr = date_only(db, Photo.photo_time)
+    gallery_filters = (
+        Photo.owner_id == owner_id,
+        Photo.is_deleted.is_(False),
+        visible_photo(),
+        Photo.photo_time.is_not(None),
+    )
     query = db.query(
         date_expr.label('photo_date'),
         func.count(Photo.id).label('count')
-    ).filter(Photo.owner_id == owner_id, Photo.photo_time != None)
+    ).filter(*gallery_filters)
     
     if year:
         # filter by specific year
@@ -281,7 +293,7 @@ def get_heatmap_stats(db: Session, owner_id: UUID, year: int | None = None) -> H
     # Find available years
     years_query = db.query(
         func.extract('year', Photo.photo_time).label('year')
-    ).filter(Photo.owner_id == owner_id, Photo.photo_time != None)\
+    ).filter(*gallery_filters)\
     .group_by(func.extract('year', Photo.photo_time))\
     .order_by(desc('year')).all()
     

@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from app.api.search import get_search_suggestions
-from app.crud.dashboard import get_dashboard_stats
+from app.crud.dashboard import get_dashboard_stats, get_heatmap_stats
 from app.crud.photo_paths import under_browse_folder, under_directory
 from app.db.models.photo import FileType, Photo
 from app.db.models.tag import PhotoTag, PhotoTagRelation
@@ -54,7 +54,7 @@ async def test_tag_suggestions_do_not_cross_join_scenes(face_sqlite_session):
     assert tags == {"hiking", "hiking-public"}
 
 
-def test_dashboard_tag_counts_are_owner_scoped(face_sqlite_session):
+def test_dashboard_counts_only_visible_media_owned_by_the_user(face_sqlite_session):
     db = face_sqlite_session
     owner = _user(db, "dashboard-owner")
     other = _user(db, "dashboard-other")
@@ -64,17 +64,33 @@ def test_dashboard_tag_counts_are_owner_scoped(face_sqlite_session):
     visible = _photo(db, owner, "visible.jpg")
     removed = _photo(db, owner, "removed.jpg", deleted=True)
     foreign = _photo(db, other, "foreign.jpg")
+    hidden = _photo(db, owner, "hidden.jpg")
+    hidden.is_hidden = True
+    removed_old = _photo(db, owner, "removed-old.jpg", deleted=True)
+    removed_old.photo_time = datetime(2023, 1, 10)
+    hidden_old = _photo(db, owner, "hidden-old.jpg")
+    hidden_old.photo_time = datetime(2022, 1, 10)
+    hidden_old.is_hidden = True
     db.add_all([
         PhotoTagRelation(photo_id=visible.id, tag_id=tag.id),
         PhotoTagRelation(photo_id=removed.id, tag_id=tag.id),
         PhotoTagRelation(photo_id=foreign.id, tag_id=tag.id),
+        PhotoTagRelation(photo_id=hidden.id, tag_id=tag.id),
     ])
     db.commit()
 
     with patch("app.crud.dashboard.get_identities_with_details", return_value=[]):
         result = get_dashboard_stats(db, owner.id)
+    assert result.card.total_media == 1
+    assert result.content.photos.total == 1
+    assert [item.count for item in result.time.chart_data] == [1]
     assert result.content.scenery_count == 1
     assert result.content.food_count == 0
+
+    heatmap = get_heatmap_stats(db, owner.id, year=2024)
+    assert heatmap.total_photos == 1
+    assert [(day.date, day.count) for day in heatmap.data] == [("2024-01-10", 1)]
+    assert heatmap.available_years == [2024]
 
 
 def test_photo_task_generator_scopes_owner_and_budget(face_sqlite_session):
