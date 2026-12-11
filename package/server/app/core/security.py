@@ -1,8 +1,8 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import uuid4
 
-from jose import jwt
+import jwt
 from passlib.context import CryptContext
 from app.core.system_config import system_config
 
@@ -17,10 +17,10 @@ def get_password_hash(password: str) -> str:
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = datetime.now(timezone.utc) + expires_delta
     else:
         # Fetch latest config in case it changed
-        expire = datetime.utcnow() + timedelta(minutes=system_config.config.security.access_token_expire_minutes)
+        expire = datetime.now(timezone.utc) + timedelta(minutes=system_config.config.security.access_token_expire_minutes)
     
     to_encode.update({"exp": expire, "jti": uuid4().hex})
     encoded_jwt = jwt.encode(to_encode, system_config.config.security.secret_key, algorithm=system_config.config.security.algorithm)

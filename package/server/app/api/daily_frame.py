@@ -52,7 +52,8 @@ def media_user(request: Request, token: str | None = Query(None), authorization:
     """
     if authorization and authorization.startswith("Bearer "):
         return get_current_user(request, db, authorization[7:])
-    from jose import jwt, JWTError
+    import jwt
+    from jwt import PyJWTError as JWTError
     from app.core.system_config import system_config
     security = system_config.config.security
     try:
@@ -70,7 +71,7 @@ def media_user(request: Request, token: str | None = Query(None), authorization:
 
 def media_ticket(user: User, request: Request, mode: str = "still") -> dict:
     from datetime import datetime, timedelta, timezone
-    from jose import jwt
+    import jwt
     from app.core.system_config import system_config
     security = system_config.config.security
     path = request.url.path.removesuffix("/access") + "/file"

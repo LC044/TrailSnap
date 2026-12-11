@@ -12,7 +12,7 @@ Covers `get_current_user` and `resolve_user_from_token` across:
 
 All persistence boundaries (`crud.user.get`, `crud.agent_token.get_token_by_string`)
 are mocked; the real `system_config.security` settings are reused so the
-HS256 secret/algorithm line up with `jose.jwt`.
+HS256 secret/algorithm line up with `jwt`.
 """
 
 from datetime import datetime, timedelta
@@ -22,7 +22,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from jose import jwt
+import jwt
 
 from app.api import deps
 from app.core.system_config import system_config
