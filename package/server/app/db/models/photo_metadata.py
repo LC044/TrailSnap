@@ -38,8 +38,6 @@ class PhotoMetadata(Base):
             "ix_photo_metadata_city_photo",
             "city",
             "photo_id",
-            postgresql_where=text("city IS NOT NULL AND city <> ''"),
-            sqlite_where=text("city IS NOT NULL AND city <> ''"),
         ),
         Index(
             "ix_photo_metadata_scene_photo",

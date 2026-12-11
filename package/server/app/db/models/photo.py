@@ -90,6 +90,16 @@ class Photo(Base):
             "id",
             "photo_time",
         ),
+        Index(
+            "ix_photos_dashboard_summary",
+            "owner_id",
+            "is_deleted",
+            "is_hidden",
+            "vault_id",
+            "file_type",
+            "size",
+            "upload_time",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

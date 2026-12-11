@@ -1,15 +1,17 @@
 from datetime import datetime
 from typing import Iterable, List, Tuple
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import func
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import false, func, select
+from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.crud.photo_visibility import visible_photo
+from app.crud.photo_visibility import covering_visible_photo, visible_photo
 from app.crud.album import _update_album_photo_count, trigger_conditional_albums_update
 from app.db.models.album import Album
 from app.db.models.photo import Photo
 from app.db.models.photo_declutter_record import PhotoDeclutterRecord
+from app.db.models.photo_metadata import PhotoMetadata
+from app.db.sql import is_sqlite_session
 
 
 def _available_query(db: Session, owner_id: UUID):
@@ -23,6 +25,23 @@ def _available_query(db: Session, owner_id: UUID):
     )
 
 
+def _available_id_stmt(db: Session, owner_id: UUID):
+    p_tbl = Photo.__table__.c
+    handled_subq = select(PhotoDeclutterRecord.photo_id).where(
+        PhotoDeclutterRecord.owner_id == owner_id
+    )
+    stmt = select(p_tbl.id).where(
+        p_tbl.owner_id == owner_id,
+        p_tbl.is_deleted == false(),
+        ~p_tbl.id.in_(handled_subq),
+    )
+    if is_sqlite_session(db):
+        stmt = stmt.where(covering_visible_photo(p_tbl))
+    else:
+        stmt = stmt.where(p_tbl.is_hidden == false(), p_tbl.vault_id.is_(None))
+    return stmt, p_tbl
+
+
 def get_stats(db: Session, owner_id: UUID) -> dict:
     decisions = db.query(
         PhotoDeclutterRecord.decision,
@@ -34,7 +53,23 @@ def get_stats(db: Session, owner_id: UUID) -> dict:
     kept = counts.get("keep", 0)
     deleted = counts.get("delete", 0)
     processed = kept + deleted
-    remaining = _available_query(db, owner_id).count()
+    if isinstance(db, Session):
+        p_tbl = Photo.__table__.c
+        handled_subq = select(PhotoDeclutterRecord.photo_id).where(
+            PhotoDeclutterRecord.owner_id == owner_id
+        )
+        cnt_stmt = select(func.count()).select_from(Photo.__table__).where(
+            p_tbl.owner_id == owner_id,
+            p_tbl.is_deleted == false(),
+            ~p_tbl.id.in_(handled_subq),
+        )
+        if is_sqlite_session(db):
+            cnt_stmt = cnt_stmt.where(covering_visible_photo(p_tbl))
+        else:
+            cnt_stmt = cnt_stmt.where(p_tbl.is_hidden == false(), p_tbl.vault_id.is_(None))
+        remaining = int(db.execute(cnt_stmt).scalar() or 0)
+    else:
+        remaining = _available_query(db, owner_id).count()
     return {
         "processed": processed,
         "remaining": remaining,
@@ -45,11 +80,52 @@ def get_stats(db: Session, owner_id: UUID) -> dict:
 
 
 def get_batch(db: Session, owner_id: UUID, limit: int) -> Tuple[List[Photo], dict]:
-    photos = _available_query(db, owner_id).options(
-        joinedload(Photo.metadata_info),
-        joinedload(Photo.image_description),
-    ).order_by(func.random()).limit(limit).all()
-    return photos, get_stats(db, owner_id)
+    if not isinstance(db, Session):
+        photos = _available_query(db, owner_id).options(
+            joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
+            joinedload(Photo.image_description),
+        ).order_by(func.random()).limit(limit).all()
+        return photos, get_stats(db, owner_id)
+
+    stats = get_stats(db, owner_id)
+    if stats["remaining"] <= 0 or limit <= 0:
+        return [], stats
+
+    # Sample via random UUIDv4 cursor on covering index ix_photos_owner_visible_id
+    # (O(log N) instead of full-table ORDER BY RANDOM() over 78k+ rows).
+    pivot = uuid4()
+    base_stmt, p_tbl = _available_id_stmt(db, owner_id)
+    picked_ids = [
+        row[0]
+        for row in db.execute(
+            base_stmt.where(p_tbl.id >= pivot).order_by(p_tbl.id.asc()).limit(limit)
+        ).all()
+    ]
+    if len(picked_ids) < limit:
+        need = limit - len(picked_ids)
+        wrap_ids = [
+            row[0]
+            for row in db.execute(
+                base_stmt.where(p_tbl.id < pivot).order_by(p_tbl.id.asc()).limit(need)
+            ).all()
+        ]
+        picked_ids.extend(wrap_ids)
+
+    if not picked_ids:
+        return [], stats
+
+    photos = (
+        db.query(Photo)
+        .options(
+            joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
+            joinedload(Photo.image_description),
+        )
+        .filter(Photo.id.in_(picked_ids))
+        .all()
+    )
+    photo_map = {p.id: p for p in photos}
+    ordered = [photo_map[pid] for pid in picked_ids if pid in photo_map]
+    return ordered, stats
 
 
 def _refresh_albums(db: Session, owner_id: UUID, albums: Iterable[Album], photo_id: UUID) -> None:

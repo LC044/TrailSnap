@@ -34,13 +34,40 @@ def get_storage_overview(db: Session = Depends(get_db), current_user: User = Dep
 
     user_id = current_user.id
 
-    total_stats = db.query(
-        func.sum(Photo.size).label('total_size'),
-        func.count(Photo.id).label('total_files')
-    ).filter(Photo.owner_id == user_id, Photo.is_deleted == False).first()
+    from sqlalchemy import false, select
+    from app.core.read_cache import cached_read
+    from app.crud.photo_visibility import covering_visible_photo
+    from app.db.sql import is_sqlite_session
 
-    total_size = int(total_stats.total_size or 0)
-    total_files = int(total_stats.total_files or 0)
+    def _compute_stats():
+        if isinstance(db, Session) and is_sqlite_session(db):
+            p_tbl = Photo.__table__.c
+            stmt = select(
+                func.sum(p_tbl.size).label("total_size"),
+                func.count().label("total_files"),
+            ).where(
+                p_tbl.owner_id == user_id,
+                p_tbl.is_deleted == false(),
+            )
+            if db.info.get("public_gallery_read"):
+                stmt = stmt.where(covering_visible_photo(p_tbl))
+            elif db.info.get("public_gallery"):
+                stmt = stmt.where(p_tbl.vault_id.is_(None))
+            row = db.execute(stmt).first()
+        else:
+            row = db.query(
+                func.sum(Photo.size).label('total_size'),
+                func.count(Photo.id).label('total_files')
+            ).filter(Photo.owner_id == user_id, Photo.is_deleted == False).first()
+        return int(row.total_size or 0), int(row.total_files or 0)
+
+    total_size, total_files = cached_read(
+        db,
+        ("storage_overview", str(user_id)),
+        _compute_stats,
+        ttl_seconds=60.0,
+        namespace="storage",
+    )
 
     return BaseResponse(data={
         "total_size": total_size,

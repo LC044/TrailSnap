@@ -35,23 +35,40 @@ export const useTicketWalletStore = defineStore("ticket-wallet", () => {
       loading.value = true;
       error.value = "";
       try {
-        const all: WalletTicket[] = [];
-        let total = 0;
-        do {
-          const page = await ticketWalletApi.list({
-            skip: all.length,
-            limit: 1000,
-          });
+        const pageSize = 1000;
+        const firstPage = await ticketWalletApi.list({
+          skip: 0,
+          limit: pageSize,
+        });
+        if (current !== generation) return;
+        const firstItems = Array.isArray(firstPage?.items)
+          ? firstPage.items
+          : Array.isArray(firstPage)
+            ? firstPage
+            : [];
+        const all: WalletTicket[] = [...firstItems];
+        const total =
+          typeof firstPage?.total === "number" ? firstPage.total : all.length;
+        if (firstItems.length > 0 && all.length < total) {
+          const offsets: number[] = [];
+          for (let skip = all.length; skip < total; skip += pageSize) {
+            offsets.push(skip);
+          }
+          const restPages = await Promise.all(
+            offsets.map((skip) =>
+              ticketWalletApi.list({ skip, limit: pageSize }),
+            ),
+          );
           if (current !== generation) return;
-          const pageItems = Array.isArray(page?.items)
-            ? page.items
-            : Array.isArray(page)
-              ? page
-              : [];
-          all.push(...pageItems);
-          total = typeof page?.total === "number" ? page.total : all.length;
-          if (!pageItems.length) break;
-        } while (all.length < total);
+          for (const page of restPages) {
+            const pageItems = Array.isArray(page?.items)
+              ? page.items
+              : Array.isArray(page)
+                ? page
+                : [];
+            all.push(...pageItems);
+          }
+        }
         items.value = all;
         void loadStats(all, current);
       } catch {

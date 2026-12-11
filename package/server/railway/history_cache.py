@@ -12,6 +12,8 @@ import re
 import sqlite3
 from contextlib import contextmanager, nullcontext
 from datetime import date
+import threading
+import time
 from urllib.request import urlopen
 
 from app.utils.github_download import github_url_candidates
@@ -19,6 +21,23 @@ from app.utils.github_download import github_url_candidates
 DEFAULT_FEED = 'https://raw.githubusercontent.com/LC044/trailsnap-railway-history/main/data/feed/'
 MAX_PACK_BYTES = 128 * 1024 * 1024
 MAX_JSON_BYTES = 512 * 1024 * 1024
+
+_PROCESS_CACHE_LOCK = threading.Lock()
+_PROCESS_RESOLVE_CACHE: dict[tuple, tuple[float, dict]] = {}
+_PROCESS_RESOLVE_MAX = 4096
+_PROCESS_RESOLVE_TTL_SECONDS = 30 * 60.0  # 30 minutes
+
+
+def clear_history_process_cache() -> None:
+    with _PROCESS_CACHE_LOCK:
+        _PROCESS_RESOLVE_CACHE.clear()
+
+
+try:
+    from app.core.read_cache import register_idle_cleanup as _register_idle_cleanup
+    _register_idle_cleanup(clear_history_process_cache)
+except Exception:
+    pass
 
 
 def release_snapshot_url(descriptor):
@@ -45,6 +64,8 @@ class HistoryCache:
     def __init__(self, file=None):
         self.file = Path(file) if file is not None else cache_path()
         self.file.parent.mkdir(parents=True, exist_ok=True)
+        self._read_conn = None
+        self._read_cache = None
         with self.connect() as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -60,6 +81,39 @@ class HistoryCache:
                     latitude REAL NOT NULL, longitude REAL NOT NULL, source TEXT,
                     system TEXT, updated_at TEXT);
             ''')
+
+    @contextmanager
+    def read_session(self):
+        """Reuse a single read-only SQLite connection and memoize lookups across a batch."""
+        if self._read_conn is not None:
+            yield self
+            return
+        db = sqlite3.connect(self.file, timeout=30)
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA query_only = ON')
+        self._read_conn = db
+        self._read_cache = {
+            'stations': {},
+            'local_coordinates': {},
+            'distance': {},
+            'detailed': {},
+            'resolve': {},
+            'sequence': self._sequence(db),
+        }
+        try:
+            yield self
+        finally:
+            self._read_conn = None
+            self._read_cache = None
+            db.close()
+
+    @contextmanager
+    def _read_connect(self):
+        if self._read_conn is not None:
+            yield self._read_conn
+            return
+        with self.connect() as db:
+            yield db
 
     @contextmanager
     def connect(self):
@@ -115,11 +169,18 @@ class HistoryCache:
                     OR source IS NOT excluded.source OR system IS NOT excluded.system
                     OR updated_at IS NOT excluded.updated_at''',
                        (code, *coordinates, source, system, str(updated_at) if updated_at else None))
+        clear_history_process_cache()
 
     def local_coordinates(self, code):
-        with self.connect() as db:
+        cache = self._read_cache['local_coordinates'] if self._read_cache is not None else None
+        if cache is not None and code in cache:
+            return cache[code]
+        with self._read_connect() as db:
             row = db.execute('SELECT latitude, longitude FROM local_coordinates WHERE code=?', (code,)).fetchone()
-            return tuple(row) if row else None
+            value = tuple(row) if row else None
+        if cache is not None:
+            cache[code] = value
+        return value
 
     def sync(self, manifest, loader):
         if manifest.get('schema_version') != 2:
@@ -268,19 +329,30 @@ class HistoryCache:
 
     def stations(self, name_or_code):
         name_or_code = name_or_code.strip()
-        with self.connect() as db:
+        cache = self._read_cache['stations'] if self._read_cache is not None else None
+        if cache is not None and name_or_code in cache:
+            return cache[name_or_code]
+        with self._read_connect() as db:
             rows = db.execute('''SELECT body FROM entity WHERE key=? OR key IN
                 (SELECT 'station:' || code FROM station_name WHERE name=?) ORDER BY key''',
                 ('station:' + name_or_code, name_or_code)).fetchall()
             if not rows and name_or_code.endswith('站'):
-                return self.stations(name_or_code[:-1])
-            return [json.loads(row[0]) for row in rows]
+                result = self.stations(name_or_code[:-1])
+            else:
+                result = [json.loads(row[0]) for row in rows]
+        if cache is not None:
+            cache[name_or_code] = result
+        return result
 
     def _station(self, name_or_code):
         rows = self.stations(name_or_code)
         return rows[0] if len(rows) == 1 else None
 
     def distance(self, first, second, day=None):
+        cache = self._read_cache['distance'] if self._read_cache is not None else None
+        cache_key = (first, second, day)
+        if cache is not None and cache_key in cache:
+            return cache[cache_key]
         from railway.coordinates import valid_coordinates
         def coord(station):
             if not station:
@@ -296,16 +368,43 @@ class HistoryCache:
             return valid_coordinates(gps.get('latitude'), gps.get('longitude', gps.get('longitute'))) or self.local_coordinates(station['telecode'])
         a, b = coord(self._station(first)) or self.local_coordinates(first), coord(self._station(second)) or self.local_coordinates(second)
         if a is None or b is None:
-            return None
-        lat1, lng1, lat2, lng2 = map(math.radians, (*a, *b))
-        h = math.sin((lat2-lat1)/2)**2 + math.cos(lat1)*math.cos(lat2)*math.sin((lng2-lng1)/2)**2
-        return round(2*6371.0088*math.asin(math.sqrt(min(1,max(0,h))))*1.2, 1)
+            result = None
+        else:
+            lat1, lng1, lat2, lng2 = map(math.radians, (*a, *b))
+            h = math.sin((lat2-lat1)/2)**2 + math.cos(lat1)*math.cos(lat2)*math.sin((lng2-lng1)/2)**2
+            result = round(2*6371.0088*math.asin(math.sqrt(min(1,max(0,h))))*1.2, 1)
+        if cache is not None:
+            cache[cache_key] = result
+        return result
 
     def resolve(self, train_code, day, departure=None, arrival=None):
         day = date.fromisoformat(str(day)[:10]).isoformat()
         code = train_code.strip().upper()
-        with self.connect() as db:
-            detailed = db.execute("SELECT 1 FROM train_version WHERE code=? AND json_array_length(body,'$.s')>0 LIMIT 1", (code,)).fetchone()
+        resolve_cache = self._read_cache['resolve'] if self._read_cache is not None else None
+        resolve_key = (code, day, departure, arrival)
+        if resolve_cache is not None and resolve_key in resolve_cache:
+            return resolve_cache[resolve_key]
+        proc_key = None
+        if not os.environ.get("PYTEST_CURRENT_TEST"):
+            seq = self._read_cache['sequence'] if self._read_cache is not None else None
+            if seq is not None:
+                proc_key = (str(self.file), seq, code, day, departure, arrival)
+                now_mono = time.monotonic()
+                with _PROCESS_CACHE_LOCK:
+                    entry = _PROCESS_RESOLVE_CACHE.get(proc_key)
+                if entry is not None and entry[0] > now_mono:
+                    cached = entry[1]
+                    if resolve_cache is not None:
+                        resolve_cache[resolve_key] = cached
+                    return cached
+        detailed_cache = self._read_cache['detailed'] if self._read_cache is not None else None
+        with self._read_connect() as db:
+            if detailed_cache is not None and code in detailed_cache:
+                detailed = detailed_cache[code]
+            else:
+                detailed = bool(db.execute("SELECT 1 FROM train_version WHERE code=? AND json_array_length(body,'$.s')>0 LIMIT 1", (code,)).fetchone())
+                if detailed_cache is not None:
+                    detailed_cache[code] = detailed
             # Nearest observations on either side; never read years of repeated timetable JSON.
             detail_filter = " AND json_array_length(v.body,'$.s')>0" if detailed else ''
             rows = []
@@ -338,12 +437,38 @@ class HistoryCache:
             if stops is not None:
                 result = self._result(code, day, stops, version['no'], 'exact' if chosen['day']==day else 'nearest', chosen['day'])
                 result['version'] = version['h']
+                if resolve_cache is not None:
+                    resolve_cache[resolve_key] = result
+                if proc_key is not None:
+                    now_mono = time.monotonic()
+                    with _PROCESS_CACHE_LOCK:
+                        if len(_PROCESS_RESOLVE_CACHE) >= _PROCESS_RESOLVE_MAX:
+                            _PROCESS_RESOLVE_CACHE.clear()
+                        _PROCESS_RESOLVE_CACHE[proc_key] = (now_mono + _PROCESS_RESOLVE_TTL_SECONDS, result)
+                    try:
+                        from app.core.read_cache import touch_cache_activity
+                        touch_cache_activity()
+                    except Exception:
+                        pass
                 return result
         stops = [{'n':n, 'c':(self._station(n) or {}).get('telecode',''), 'a':None,'d':None,'dd':0}
                  for n in (departure, arrival) if n]
         result = self._result(code, day, stops, None, 'endpoints', None)
         result['duration_minutes'] = None
         result['stops'] = []
+        if resolve_cache is not None:
+            resolve_cache[resolve_key] = result
+        if proc_key is not None:
+            now_mono = time.monotonic()
+            with _PROCESS_CACHE_LOCK:
+                if len(_PROCESS_RESOLVE_CACHE) >= _PROCESS_RESOLVE_MAX:
+                    _PROCESS_RESOLVE_CACHE.clear()
+                _PROCESS_RESOLVE_CACHE[proc_key] = (now_mono + _PROCESS_RESOLVE_TTL_SECONDS, result)
+            try:
+                from app.core.read_cache import touch_cache_activity
+                touch_cache_activity()
+            except Exception:
+                pass
         return result
 
     def _slice(self, stops, departure, arrival):

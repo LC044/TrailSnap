@@ -233,21 +233,37 @@ def get_footprint(db: Session, owner_id: UUID, year: int | None = None,
         func.min(source.c.taken_at).label("first_at"), func.max(source.c.taken_at).label("last_at"),
     ).group_by(source.c.key, source.c.country, source.c.province, source.c.city).cte("footprint_places")
     visit_counts = select(visits.c.key, func.count().label("visit_count")).group_by(visits.c.key).cte("footprint_visit_counts")
-    total_photos = select(func.count()).select_from(Photo).where(*_photo_filters(owner_id, year)).scalar_subquery()
-    summary_row = db.execute(select(
-        total_photos.label("photo_count"),
-        func.coalesce(func.sum(places.c.photo_count), 0).label("gps_photo_count"),
-        func.count(func.distinct(case((places.c.province != "", places.c.country + _SEPARATOR + places.c.province)))).label("province_count"),
-        func.count(case((places.c.city != "", 1))).label("city_count"),
-        func.count(func.distinct(func.nullif(places.c.country, ""))).label("country_count"),
-        select(func.count()).select_from(visits).scalar_subquery().label("visit_count"),
-    )).mappings().one()
+    total_photo_count = int(
+        db.execute(select(func.count()).select_from(Photo).where(*_photo_filters(owner_id, year))).scalar_one() or 0
+    )
     city_query = select(places, func.coalesce(visit_counts.c.visit_count, 0).label("visit_count")).outerjoin(
         visit_counts, visit_counts.c.key == places.c.key,
     )
+    all_place_rows = db.execute(city_query.order_by(places.c.photo_count.desc(), places.c.key)).mappings().all()
+
+    summary_row = {
+        "photo_count": total_photo_count,
+        "gps_photo_count": sum(int(row["photo_count"] or 0) for row in all_place_rows),
+        "province_count": len({
+            f"{row['country']}{_SEPARATOR}{row['province']}"
+            for row in all_place_rows
+            if row["province"] != ""
+        }),
+        "city_count": sum(1 for row in all_place_rows if row["city"] != ""),
+        "country_count": len({row["country"] for row in all_place_rows if row["country"]}),
+        "visit_count": sum(int(row["visit_count"] or 0) for row in all_place_rows),
+    }
+
     if bounds:
-        city_query = city_query.where(_in_bbox(places.c.lat, places.c.lng, bounds))
-    city_rows = db.execute(city_query.order_by(places.c.photo_count.desc(), places.c.key).limit(max_points + 1)).mappings().all()
+        west, south, east, north = bounds
+        city_rows = [
+            row for row in all_place_rows
+            if south <= float(row["lat"]) <= north and (
+                (west <= float(row["lng"]) <= east) if west <= east else (float(row["lng"]) >= west or float(row["lng"]) <= east)
+            )
+        ]
+    else:
+        city_rows = all_place_rows
     cities = [{
         "id": _city_id(row["key"]), "name": row["name"], "country": row["country"], "province": row["province"],
         "lat": float(row["lat"]), "lng": float(row["lng"]), "cover_id": str(UUID(row["cover_id"])),

@@ -901,19 +901,30 @@ def get_on_this_day_photos(
         day = day or now.day
         year = year or now.year
 
-    photos = app.crud.photo.get_on_this_day_photos(db, user_id=current_user.id, month=month, day=day, year=year, limit=limit)
+    from app.core.read_cache import cached_read
 
-    # 演示模式：时间匹配不足时，用随机照片补足到 limit，确保「那年今日」不为空
-    from app.middleware.demo_mode import DEMO_MODE
-    if DEMO_MODE and len(photos) < limit:
-        existing_ids = {p.id for p in photos}
-        need = limit - len(photos)
-        random_photos = app.crud.photo.get_random_photos(db, user_id=current_user.id, limit=need + 10)
-        for p in random_photos:
-            if len(photos) >= limit:
-                break
-            if p.id not in existing_ids:
-                photos.append(p)
-                existing_ids.add(p.id)
+    def _build_on_this_day():
+        photos = app.crud.photo.get_on_this_day_photos(db, user_id=current_user.id, month=month, day=day, year=year, limit=limit)
 
-    return photos
+        # 演示模式：时间匹配不足时，用随机照片补足到 limit，确保「那年今日」不为空
+        from app.middleware.demo_mode import DEMO_MODE
+        if DEMO_MODE and len(photos) < limit:
+            existing_ids = {p.id for p in photos}
+            need = limit - len(photos)
+            random_photos = app.crud.photo.get_random_photos(db, user_id=current_user.id, limit=need + 10)
+            for p in random_photos:
+                if len(photos) >= limit:
+                    break
+                if p.id not in existing_ids:
+                    photos.append(p)
+                    existing_ids.add(p.id)
+
+        return [PhotoDetail.model_validate(p) for p in photos] if isinstance(db, Session) else photos
+
+    return cached_read(
+        db,
+        ("photos_on_this_day", str(current_user.id), year, month, day, limit),
+        _build_on_this_day,
+        ttl_seconds=300.0,
+        namespace="photos",
+    )

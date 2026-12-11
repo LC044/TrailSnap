@@ -145,13 +145,16 @@ def resolve_person(entity_id: str, user_id: UUID, db: Session) -> ResolvedNavIte
 
 def resolve_location(entity_id: str, user_id: UUID, db: Session) -> ResolvedNavItem | None:
     """Resolve a location by city name. Find the most recent photo as cover."""
-    # Count photos with this city name
+    if not entity_id:
+        return None
+    # Count photos with this city name (include city != '' so SQLite partial/composite index always applies)
     photo_count = db.query(func.count(Photo.id)).join(
         PhotoMetadata, Photo.id == PhotoMetadata.photo_id
     ).filter(
         Photo.owner_id == user_id,
         Photo.is_deleted == False,
-        PhotoMetadata.city == entity_id
+        PhotoMetadata.city == entity_id,
+        PhotoMetadata.city != "",
     ).scalar() or 0
 
     if photo_count == 0:
@@ -164,6 +167,7 @@ def resolve_location(entity_id: str, user_id: UUID, db: Session) -> ResolvedNavI
         Photo.owner_id == user_id,
         Photo.is_deleted == False,
         PhotoMetadata.city == entity_id,
+        PhotoMetadata.city != "",
         Photo.photo_time.isnot(None)
     ).order_by(Photo.photo_time.desc()).first()
 
@@ -218,7 +222,14 @@ def get_nav_items(
     db: Session = Depends(get_db)
 ):
     """Get resolved nav items for the current user."""
-    items = resolve_nav_items(current_user.id, db)
+    from app.core.read_cache import cached_read
+    items = cached_read(
+        db,
+        ("nav_items", str(current_user.id)),
+        lambda: resolve_nav_items(current_user.id, db),
+        ttl_seconds=60.0,
+        namespace="nav",
+    )
     return BaseResponse(data=NavItemsResponse(items=items))
 
 
@@ -242,6 +253,8 @@ def update_nav_items(
         {"nav": {"items": [r.model_dump() for r in body.items]}},
         db
     )
+    from app.core.read_cache import invalidate_user_cache
+    invalidate_user_cache(current_user.id, {"nav"})
     items = resolve_nav_items(current_user.id, db)
     return BaseResponse(data=NavItemsResponse(items=items))
 
@@ -264,5 +277,7 @@ def delete_nav_item(
         {"nav": {"items": [r.model_dump() for r in new_items]}},
         db
     )
+    from app.core.read_cache import invalidate_user_cache
+    invalidate_user_cache(current_user.id, {"nav"})
     items = resolve_nav_items(current_user.id, db)
     return BaseResponse(data=NavItemsResponse(items=items))

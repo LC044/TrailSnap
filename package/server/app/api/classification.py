@@ -28,7 +28,14 @@ def get_tags(
     """
     获取智能分类标签列表，包含每个标签的封面图片和照片数量。
     """
-    data = crud.get_tags_with_stats(db, current_user.id, skip, limit)
+    from app.core.read_cache import cached_read
+    data = cached_read(
+        db,
+        ("tags_list", str(current_user.id), skip, limit),
+        lambda: crud.get_tags_with_stats(db, current_user.id, skip, limit),
+        ttl_seconds=30.0,
+        namespace="tags",
+    )
     return BaseResponse(data=data)
 
 @router.get("/{path:path}/photos", response_model=BaseResponse[List[photo_schemas.Photo]], summary="获取分类照片列表")
@@ -62,6 +69,8 @@ def remove_photos_from_tag(
     count = crud.remove_photos_from_tag(db, current_user.id, path, payload.photo_ids, **({"tag_id": tag_id} if tag_id else {}))
     if count == 0:
         raise HTTPException(status_code=404, detail="Tag not found or no photos removed")
+    from app.core.read_cache import invalidate_user_cache
+    invalidate_user_cache(current_user.id, {"tags", "albums", "stats"})
     
     # 触发相册更新
     from app.crud.album import trigger_conditional_albums_update

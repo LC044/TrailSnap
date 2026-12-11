@@ -90,13 +90,28 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
 
     if is_real_session:
         # 1 & 3. Merge 5 Photo-table scans (total, today_new, size, image count, video count) into 1 pass.
-        agg_row = db.query(
-            func.count(Photo.id).label("total_media"),
-            func.sum(case((Photo.upload_time >= today_start, 1), else_=0)).label("today_new"),
-            func.coalesce(func.sum(Photo.size), 0).label("total_size"),
-            func.sum(case((Photo.file_type == FileType.image, 1), else_=0)).label("photos_count"),
-            func.sum(case((Photo.file_type.in_([FileType.video, FileType.live_photo]), 1), else_=0)).label("videos_count"),
-        ).filter(Photo.owner_id == owner_id).one()
+        if is_sqlite_session(db):
+            p_tbl = Photo.__table__.c
+            agg_stmt = select(
+                func.count().label("total_media"),
+                func.sum(case((p_tbl.upload_time >= today_start, 1), else_=0)).label("today_new"),
+                func.coalesce(func.sum(p_tbl.size), 0).label("total_size"),
+                func.sum(case((p_tbl.file_type == FileType.image.value, 1), else_=0)).label("photos_count"),
+                func.sum(case((p_tbl.file_type.in_([FileType.video.value, FileType.live_photo.value]), 1), else_=0)).label("videos_count"),
+            ).where(
+                p_tbl.owner_id == owner_id,
+                p_tbl.is_deleted == false(),
+                covering_visible_photo(p_tbl),
+            )
+            agg_row = db.execute(agg_stmt).one()
+        else:
+            agg_row = db.query(
+                func.count(Photo.id).label("total_media"),
+                func.sum(case((Photo.upload_time >= today_start, 1), else_=0)).label("today_new"),
+                func.coalesce(func.sum(Photo.size), 0).label("total_size"),
+                func.sum(case((Photo.file_type == FileType.image, 1), else_=0)).label("photos_count"),
+                func.sum(case((Photo.file_type.in_([FileType.video, FileType.live_photo]), 1), else_=0)).label("videos_count"),
+            ).filter(Photo.owner_id == owner_id).one()
 
         total_media = int(agg_row.total_media or 0)
         today_new = int(agg_row.today_new or 0)
@@ -432,37 +447,62 @@ def get_emotion_calendar_stats(db: Session, owner_id: UUID, year: int | None = N
 
     all_photo_ids = [pid for ids in photo_by_date.values() for pid in ids]
 
-    # 3. Batch fetch PhotoColor records
+    # 3. Fetch PhotoColor records in a single JOIN query (avoids 90+ chunked IN queries)
     color_map: dict = {}  # photo_id -> PhotoColor
     if all_photo_ids:
         try:
-            chunk_size = 500
-            for i in range(0, len(all_photo_ids), chunk_size):
-                chunk = all_photo_ids[i:i + chunk_size]
-                colors = db.query(PhotoColor).filter(PhotoColor.photo_id.in_(chunk)).all()
+            if isinstance(db, Session):
+                colors = (
+                    db.query(PhotoColor)
+                    .join(Photo, Photo.id == PhotoColor.photo_id)
+                    .filter(
+                        Photo.owner_id == owner_id,
+                        Photo.is_deleted == False,
+                        visible_photo(),
+                        Photo.photo_time != None,
+                        *time_filter,
+                    )
+                    .all()
+                )
                 for c in colors:
                     color_map[str(c.photo_id)] = c
+            else:
+                chunk_size = 500
+                for i in range(0, len(all_photo_ids), chunk_size):
+                    chunk = all_photo_ids[i:i + chunk_size]
+                    colors = db.query(PhotoColor).filter(PhotoColor.photo_id.in_(chunk)).all()
+                    for c in colors:
+                        color_map[str(c.photo_id)] = c
         except Exception as e:
             db.rollback()
             import logging
             logging.getLogger(__name__).warning(f"PhotoColor query failed (table may not exist yet): {e}")
             color_map = {}
 
-    # 4. Batch fetch classification tags via JOIN (PhotoTagRelation -> PhotoTag)
+    # 4. Fetch classification tags in a single JOIN query (PhotoTagRelation -> PhotoTag -> Photo)
     tag_map: dict = {}  # photo_id -> list of tag_name
     if all_photo_ids:
         try:
-            chunk_size = 500
-            for i in range(0, len(all_photo_ids), chunk_size):
-                chunk = all_photo_ids[i:i + chunk_size]
-                tag_rows = db.query(
+            tag_rows = (
+                db.query(
                     PhotoTagRelation.photo_id,
                     PhotoTag.tag_name,
-                ).join(PhotoTag, PhotoTagRelation.tag_id == PhotoTag.id) \
-                 .filter(PhotoTagRelation.photo_id.in_(chunk), PhotoTag.type == 'yolo').all()
-                for row in tag_rows:
-                    pid_str = str(row.photo_id)
-                    tag_map.setdefault(pid_str, []).append(row.tag_name)
+                )
+                .join(PhotoTag, PhotoTagRelation.tag_id == PhotoTag.id)
+                .join(Photo, Photo.id == PhotoTagRelation.photo_id)
+                .filter(
+                    Photo.owner_id == owner_id,
+                    Photo.is_deleted == False,
+                    visible_photo(),
+                    Photo.photo_time != None,
+                    *time_filter,
+                    PhotoTag.type == 'yolo',
+                )
+                .all()
+            )
+            for row in tag_rows:
+                pid_str = str(row.photo_id)
+                tag_map.setdefault(pid_str, []).append(row.tag_name)
         except Exception as e:
             db.rollback()
             import logging

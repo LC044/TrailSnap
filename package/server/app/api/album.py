@@ -115,7 +115,14 @@ def read_albums(skip: int = 0, limit: int = 100, db: Session = Depends(get_db), 
 @router.get("/smart-overview", response_model=BaseResponse[schemas.SmartAlbumOverview])
 def read_smart_album_overview(skip: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 4, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Return counts and representative covers for built-in smart albums."""
-    return BaseResponse(data=crud.get_smart_album_overview(db, owner_id=current_user.id, representative_limit=limit, representative_skip=skip))
+    from app.core.read_cache import cached_read
+    data = cached_read(
+        db,
+        ("albums_smart_overview", str(current_user.id), skip, limit),
+        lambda: crud.get_smart_album_overview(db, owner_id=current_user.id, representative_limit=limit, representative_skip=skip),
+        ttl_seconds=30.0,
+    )
+    return BaseResponse(data=data)
 
 
 @router.get("/{album_id}", response_model=BaseResponse[schemas.Album])

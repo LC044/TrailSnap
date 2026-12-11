@@ -21,19 +21,44 @@ export interface NavItemsResponse {
   items: ResolvedNavItem[]
 }
 
+const NAV_CACHE_TTL_MS = 60_000
+let navCache: { expiresAt: number; value: NavItemsResponse } | null = null
+let navInFlight: Promise<NavItemsResponse> | null = null
+
 export const navApi = {
-  async getItems(): Promise<NavItemsResponse> {
-    const data = await request.get('/api/nav/items')
-    return data.data
+  async getItems(force = false): Promise<NavItemsResponse> {
+    if (!force && navCache && navCache.expiresAt > Date.now()) {
+      return navCache.value
+    }
+    if (!force && navInFlight) {
+      return navInFlight
+    }
+    const req = request.get('/api/nav/items').then((data) => {
+      const result = data.data as NavItemsResponse
+      navCache = { expiresAt: Date.now() + NAV_CACHE_TTL_MS, value: result }
+      return result
+    }).finally(() => {
+      if (navInFlight === req) navInFlight = null
+    })
+    navInFlight = req
+    return req
   },
 
   async updateItems(items: NavItemRef[]): Promise<NavItemsResponse> {
     const data = await request.put('/api/nav/items', { items })
-    return data.data
+    const result = data.data as NavItemsResponse
+    navCache = { expiresAt: Date.now() + NAV_CACHE_TTL_MS, value: result }
+    return result
   },
 
   async deleteItem(entityType: string, entityId: string): Promise<NavItemsResponse> {
     const data = await request.delete(`/api/nav/items/${entityType}/${encodeURIComponent(entityId)}`)
-    return data.data
+    const result = data.data as NavItemsResponse
+    navCache = { expiresAt: Date.now() + NAV_CACHE_TTL_MS, value: result }
+    return result
+  },
+
+  clearCache() {
+    navCache = null
   }
 }
