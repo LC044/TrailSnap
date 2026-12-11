@@ -4,6 +4,21 @@ description: "TrailSnap changelog: new features, refinements and fixes listed by
 
 # Changelog
 
+## 2026-12-12 (0.22.2)
+
+### Improvements
+
+- Major SQLite query speedup for large photo libraries: eliminate severe stalls and timeouts on filter options, smart album overviews, and large-batch railway ticket statistics; add covering indexes and query optimizations for city albums, sidebar navigation, tags, On This Day, dashboard summaries, location stats, smart categories, tag pagination, emotion calendar, footprint summaries, and Swipe Filter random sampling / EXIF loading.
+- Lightweight read-only caching with automatic idle eviction: add a short-TTL server-side read cache with targeted invalidation on writes and automatic memory release after 30 minutes of inactivity; on the frontend, collapse Life Odyssey timeline pagination into a single request, fetch ticket wallet pages concurrently, and cache navigation, railway station, and city map data to reduce redundant requests.
+- Streamlined mobile Life Odyssey layout and smarter city label placement: collapse the mobile top dashboard into a compact two-row capsule keeping mode and street map shortcuts; simplify the bottom controls into a slim progress bar and single-row bar with lens, follow, scope, and display toggles tucked into a settings popover; flip and offset highlighted map city labels automatically to prevent overlap.
+- Full-stack dependency security hardening: resolve 92 Dependabot security alerts across the server, AI service, desktop app (including Tauri and updater), web frontend, and official site, and migrate backend JWT handling smoothly to PyJWT.
+
+### Bug Fixes
+
+- Fix the photo lightbox being trapped inside parent stacking contexts or clipped when opened from pages such as the home screen.
+- Fix unexpected chapter year-link error toasts on the photo wall triggered by undated photos or timeline placeholders.
+- Fix the Ticket Wallet sticky header rendering with a white background in dark mode.
+
 ## 2026-12-11 (0.22.1)
 
 ### New
