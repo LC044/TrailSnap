@@ -843,8 +843,11 @@ const shouldShowDateHeader = (day: DayBlock, dayIndex: number) => {
   const blockIndex = monthBlocks.value.findIndex(block => block.key === `${day.year}-${day.month}`)
   return blockIndex === 0 || monthBlocks.value[blockIndex - 1]?.year !== day.year
 }
+const isValidChapterYear = (year: number) => Number.isInteger(year) && year >= 1900 && year <= 2200
+const canShowChapterLinks = computed(() => usesStoreDataset.value && store.value?.currentContext?.type === 'all')
+
 const isYearStart = (day: DayBlock) => {
-  if (store.value?.currentContext?.type !== 'all') return false
+  if (!canShowChapterLinks.value || !isValidChapterYear(day.year)) return false
   const blockIndex = monthBlocks.value.findIndex(block => block.key === `${day.year}-${day.month}`)
   return blockIndex >= 0 && (blockIndex === 0 || monthBlocks.value[blockIndex - 1]?.year !== day.year)
     && monthBlocks.value[blockIndex]?.days[0]?.key === day.key
@@ -1007,11 +1010,27 @@ const layoutOptions = {
 
 const { monthBlocks, totalHeight, getVisibleBlocks, recalculateLayout, colCount, rowHeight, gap } = useVirtualLayout(layoutOptions)
 
-watch(() => [...new Set(monthBlocks.value.map(block => block.year))].sort().join(','), async value => {
-  if (!value || store.value?.currentContext?.type !== 'all') { chapterLinks.value = {}; return }
-  try { chapterLinks.value = await chapterApi.yearLinks(value.split(',').map(Number)) }
-  catch { chapterLinks.value = {} }
-}, { immediate: true })
+let chapterLinksRequestSeq = 0
+watch(
+  [
+    canShowChapterLinks,
+    () => [...new Set(monthBlocks.value.map(block => block.year).filter(isValidChapterYear))].sort((a, b) => a - b).join(','),
+  ],
+  async ([enabled, value]) => {
+    const seq = ++chapterLinksRequestSeq
+    if (!enabled || !value) {
+      chapterLinks.value = {}
+      return
+    }
+    try {
+      const links = await chapterApi.yearLinks(value.split(',').map(Number))
+      if (seq === chapterLinksRequestSeq) chapterLinks.value = links
+    } catch {
+      if (seq === chapterLinksRequestSeq) chapterLinks.value = {}
+    }
+  },
+  { immediate: true },
+)
 
 const getDateHeaderHeight = (day: DayBlock, block: MonthBlock) => {
   if (!shouldShowDateHeader(day, block.days.indexOf(day))) return 0
