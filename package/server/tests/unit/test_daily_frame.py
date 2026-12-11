@@ -8,7 +8,8 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError as JWTError
 from PIL import Image
 from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request

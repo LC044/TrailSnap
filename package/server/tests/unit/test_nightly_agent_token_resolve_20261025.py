@@ -19,7 +19,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from jose import jwt
+import jwt
 
 from app.api import deps
 from app.core.system_config import system_config

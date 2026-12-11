@@ -6,7 +6,8 @@ import aiohttp
 from yarl import URL
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError as JWTError
 from sqlalchemy.orm import Session
 from app.core.system_config import system_config
 from app.core.config_manager import config_manager
