@@ -1983,17 +1983,10 @@ async function loadRealUserFootprint() {
   loadingReal.value = true
   try {
     const [firstPage, fpOverview] = await Promise.all([
-      locationService.getTimelineNodes(0, 100, undefined, undefined, 'city'),
+      locationService.getTimelineNodes(0, 800, undefined, undefined, 'city'),
       footprintApi.overview(null).catch(() => null),
     ])
     const allNodes = [...(firstPage?.nodes || [])]
-    let offset = 100
-    while (allNodes.length < (firstPage?.total || 0) && offset < 800) {
-      const next = await locationService.getTimelineNodes(offset, 100, undefined, undefined, 'city')
-      if (!next?.nodes?.length) break
-      allNodes.push(...next.nodes)
-      offset += 100
-    }
     const built = buildStopsFromUserLibrary(allNodes, fpOverview?.cities || [])
     realRawStops.value = built
     if (built.length >= 2 && route.query.demo !== '1') {

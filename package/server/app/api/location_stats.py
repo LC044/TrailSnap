@@ -24,7 +24,14 @@ def get_overview(
     db: Session = Depends(get_db),
     current_user: User = Depends(deps.get_current_user),
 ):
-    return crud.get_overview(db, current_user.id, start_date, end_date)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("location_stats_overview", str(current_user.id), start_date, end_date),
+        lambda: crud.get_overview(db, current_user.id, start_date, end_date),
+        ttl_seconds=60.0,
+        namespace="location",
+    )
 
 
 @router.get("/annual-trend", response_model=List[AnnualTrendItem], summary="年度旅行趋势")
@@ -34,7 +41,14 @@ def get_annual_trend(
     db: Session = Depends(get_db),
     current_user: User = Depends(deps.get_current_user),
 ):
-    return crud.get_annual_trend(db, current_user.id, start_date, end_date)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("location_stats_annual_trend", str(current_user.id), start_date, end_date),
+        lambda: crud.get_annual_trend(db, current_user.id, start_date, end_date),
+        ttl_seconds=60.0,
+        namespace="location",
+    )
 
 
 @router.get("/monthly-radar", response_model=List[MonthlyRadarItem], summary="月度出行雷达")
@@ -44,7 +58,14 @@ def get_monthly_radar(
     db: Session = Depends(get_db),
     current_user: User = Depends(deps.get_current_user),
 ):
-    return crud.get_monthly_radar(db, current_user.id, start_date, end_date)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("location_stats_monthly_radar", str(current_user.id), start_date, end_date),
+        lambda: crud.get_monthly_radar(db, current_user.id, start_date, end_date),
+        ttl_seconds=60.0,
+        namespace="location",
+    )
 
 
 @router.get("/places", response_model=PlacesResponse, summary="最常去的地方与重访清单")
@@ -57,7 +78,14 @@ def get_places(
     db: Session = Depends(get_db),
     current_user: User = Depends(deps.get_current_user),
 ):
-    return crud.get_places(db, current_user.id, level, start_date, end_date, parent_region, limit)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("location_stats_places", str(current_user.id), level, start_date, end_date, parent_region, limit),
+        lambda: crud.get_places(db, current_user.id, level, start_date, end_date, parent_region, limit),
+        ttl_seconds=60.0,
+        namespace="location",
+    )
 
 
 @router.get("/heatmap", response_model=HeatmapRangeResponse, summary="旅行日历热力图")
@@ -67,7 +95,14 @@ def get_heatmap(
     db: Session = Depends(get_db),
     current_user: User = Depends(deps.get_current_user),
 ):
-    return crud.get_heatmap_range(db, current_user.id, start_date, end_date)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("location_stats_heatmap", str(current_user.id), start_date, end_date),
+        lambda: crud.get_heatmap_range(db, current_user.id, start_date, end_date),
+        ttl_seconds=60.0,
+        namespace="location",
+    )
 
 
 @router.get('/person-places', response_model=BaseResponse[PersonPlacesResponse], summary='人物地点统计')
@@ -82,10 +117,17 @@ def get_person_places(
 ):
     if start_date and end_date and start_date > end_date:
         return BaseResponse.fail(code=400, msg='开始日期不能晚于结束日期')
-    return BaseResponse.success(data=crud.get_person_places(
-        db, current_user.id, person_id, level,
-        start_date.isoformat() if start_date else None,
-        end_date.isoformat() if end_date else None, parent_region,
+    from app.core.read_cache import cached_read
+    s_iso = start_date.isoformat() if start_date else None
+    e_iso = end_date.isoformat() if end_date else None
+    return BaseResponse.success(data=cached_read(
+        db,
+        ("location_stats_person_places", str(current_user.id), str(person_id), level, s_iso, e_iso, parent_region),
+        lambda: crud.get_person_places(
+            db, current_user.id, person_id, level, s_iso, e_iso, parent_region,
+        ),
+        ttl_seconds=60.0,
+        namespace="location",
     ))
 
 
@@ -101,7 +143,15 @@ def get_top_person_places(
 ):
     if start_date and end_date and start_date > end_date:
         return BaseResponse.fail(code=400, msg='开始日期不能晚于结束日期')
-    return BaseResponse.success(data=crud.get_top_person_places(
-        db, current_user.id, level, start_date.isoformat() if start_date else None,
-        end_date.isoformat() if end_date else None, parent_region, limit,
+    from app.core.read_cache import cached_read
+    s_iso = start_date.isoformat() if start_date else None
+    e_iso = end_date.isoformat() if end_date else None
+    return BaseResponse.success(data=cached_read(
+        db,
+        ("location_stats_top_person_places", str(current_user.id), level, s_iso, e_iso, parent_region, limit),
+        lambda: crud.get_top_person_places(
+            db, current_user.id, level, s_iso, e_iso, parent_region, limit,
+        ),
+        ttl_seconds=60.0,
+        namespace="location",
     ))

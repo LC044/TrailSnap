@@ -452,25 +452,35 @@ def get_filter_options(db: Session, user_id: UUID):
         models_set = {r[1] for r in mm_rows if r[1]}
 
         city_rows = db.execute(
-            select(pm_tbl.city, func.count(pm_tbl.photo_id))
-            .select_from(pm_table.join(vis_cte, vis_cte.c.id == pm_tbl.photo_id))
-            .where(pm_tbl.city.isnot(None), pm_tbl.city != "")
-            .group_by(pm_tbl.city)
+            text("""
+                SELECT pm.city, COUNT(*) AS photo_count
+                FROM photo_metadata pm
+                CROSS JOIN photos p
+                  ON p.id = pm.photo_id
+                WHERE pm.city IS NOT NULL AND pm.city <> ''
+                  AND p.owner_id = :uid
+                  AND p.is_deleted = 0
+                  AND p.is_hidden = 0
+                  AND p.vault_id IS NULL
+                GROUP BY pm.city
+            """),
+            {"uid": str(user_id)},
         ).all()
         cities = _sorted_by_usage(city_rows)
 
         category_rows = db.execute(
             text("""
-                WITH vis(id) AS MATERIALIZED (
-                    SELECT id FROM photos
-                    WHERE owner_id = :uid AND is_deleted = 0 AND is_hidden = 0 AND vault_id IS NULL
-                )
                 SELECT pt.tag_name, COUNT(*) AS photo_count
                 FROM photo_tags pt
                 CROSS JOIN photo_tag_relations ptr
                   ON ptr.tag_id = pt.id AND ptr.is_deleted = false
-                CROSS JOIN vis ON vis.id = ptr.photo_id
+                CROSS JOIN photos p
+                  ON p.id = ptr.photo_id
                 WHERE pt.is_deleted = 0
+                  AND p.owner_id = :uid
+                  AND p.is_deleted = 0
+                  AND p.is_hidden = 0
+                  AND p.vault_id IS NULL
                 GROUP BY pt.tag_name
             """),
             {"uid": str(user_id)},
@@ -1784,38 +1794,65 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
     if isinstance(db, Session):
         from datetime import timedelta
         from sqlalchemy import and_, or_
+        from app.db.sql import is_sqlite_session
 
-        bounds = (
-            db.query(func.min(Photo.photo_time), func.max(Photo.photo_time))
-            .filter(
-                Photo.owner_id == user_id,
-                Photo.is_deleted == False,
-                visible_photo(),
-                Photo.photo_time.isnot(None),
-            )
-            .first()
-        )
-        if not bounds or bounds[0] is None or bounds[1] is None:
-            return []
-        min_dt, max_dt = bounds[0], bounds[1]
-        day_ranges = []
-        for y_val in range(min_dt.year, max_dt.year + 1):
-            if y_val == year:
-                continue
-            try:
-                day_start = datetime(y_val, month, day)
-            except ValueError:
-                # Skip Feb 29 on non-leap years.
-                continue
-            day_ranges.append(
-                and_(
-                    Photo.photo_time >= day_start,
-                    Photo.photo_time < day_start + timedelta(days=1),
+        if is_sqlite_session(db):
+            # Two-phase lookup on SQLite: hit expression index ix_photos_visible_owner_month_day
+            # (or covering scan on ix_photos_visible_owner_time) to collect matching photo IDs first,
+            # avoiding 500+ OR branches from anomalous years and heavy joins over all 78k photos.
+            month_day_str = f"{month:02d}-{day:02d}"
+            year_str = f"{year:04d}"
+            matched_ids = [
+                row[0]
+                for row in (
+                    db.query(Photo.id)
+                    .filter(
+                        Photo.owner_id == user_id,
+                        Photo.is_deleted == False,
+                        visible_photo(),
+                        Photo.photo_time.isnot(None),
+                        func.strftime("%m-%d", Photo.photo_time) == month_day_str,
+                        func.strftime("%Y", Photo.photo_time) != year_str,
+                        Photo.image_type != ImageType.SCREENSHOT,
+                        Photo.file_type != FileType.video,
+                    )
+                    .all()
                 )
-            )
-        if not day_ranges:
-            return []
-        date_filter = [day_ranges[0] if len(day_ranges) == 1 else or_(*day_ranges)]
+            ]
+            if not matched_ids:
+                return []
+            date_filter = [Photo.id.in_(matched_ids)]
+        else:
+            existing_years = [
+                int(row[0])
+                for row in (
+                    db.query(func.distinct(func.extract("year", Photo.photo_time)))
+                    .filter(
+                        Photo.owner_id == user_id,
+                        Photo.is_deleted == False,
+                        visible_photo(),
+                        Photo.photo_time.isnot(None),
+                    )
+                    .all()
+                )
+                if row[0] is not None and int(row[0]) != year
+            ]
+            day_ranges = []
+            for y_val in sorted(existing_years):
+                try:
+                    day_start = datetime(y_val, month, day)
+                except ValueError:
+                    # Skip Feb 29 on non-leap years.
+                    continue
+                day_ranges.append(
+                    and_(
+                        Photo.photo_time >= day_start,
+                        Photo.photo_time < day_start + timedelta(days=1),
+                    )
+                )
+            if not day_ranges:
+                return []
+            date_filter = [day_ranges[0] if len(day_ranges) == 1 else or_(*day_ranges)]
     else:
         date_filter = [
             func.extract('month', Photo.photo_time) == month,

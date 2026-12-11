@@ -28,6 +28,8 @@ export interface StationListResponse {
   list: Station[];
 }
 
+const stationPageCache = new Map<string, Promise<StationListResponse>>();
+
 export const railwayService = {
   /**
    * 批量计算车票里程和时长
@@ -42,6 +44,21 @@ export const railwayService = {
    * 获取所有站点信息
    */
   async getStations(params?: { page?: number; page_size?: number; keyword?: string }) {
+    if (!params?.keyword) {
+      const key = `${params?.page ?? 1}:${params?.page_size ?? 50}`;
+      let cached = stationPageCache.get(key);
+      if (!cached) {
+        cached = request
+          .get<{data:StationListResponse,code:number,message:string}>('/api/railway/stations', { params })
+          .then((data) => data.data as unknown as StationListResponse)
+          .catch((err) => {
+            stationPageCache.delete(key);
+            throw err;
+          });
+        stationPageCache.set(key, cached);
+      }
+      return cached;
+    }
     const data = await request.get<{data:StationListResponse,code:number,message:string}>('/api/railway/stations', { params });
     return data.data
   }

@@ -41,7 +41,14 @@ def get_footprint(
     current_user: User = Depends(deps.get_current_user),
 ):
     try:
-        data = footprint_crud.get_footprint(db, current_user.id, year, bbox, max_points)
+        from app.core.read_cache import cached_read
+        data = cached_read(
+            db,
+            ("locations_footprint", str(current_user.id), year, bbox, max_points),
+            lambda: footprint_crud.get_footprint(db, current_user.id, year, bbox, max_points),
+            ttl_seconds=60.0,
+            namespace="location",
+        )
         return BaseResponse.success(data=data)
     except ValueError as exc:
         return BaseResponse.fail(code=422, msg=str(exc))
@@ -113,7 +120,14 @@ def get_location_statistics(db: Session = Depends(get_db), current_user: User = 
     """
     获取位置统计数据（省份、城市、区县数量等）。
     """
-    return crud.get_location_statistics(db, current_user.id)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("locations_statistics", str(current_user.id)),
+        lambda: crud.get_location_statistics(db, current_user.id),
+        ttl_seconds=60.0,
+        namespace="location",
+    )
 
 from app.schemas.metadata import PhotoDetail
 
@@ -130,7 +144,14 @@ def get_timeline_photos(
     """
     获取足迹时间轴节点（按天和行程聚合），按拍摄时间倒序排列。
     """
-    return crud.get_timeline_nodes(db, current_user.id, level, skip, limit, start_date, end_date)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("locations_timeline", str(current_user.id), level, skip, limit, start_date, end_date),
+        lambda: crud.get_timeline_nodes(db, current_user.id, level, skip, limit, start_date, end_date),
+        ttl_seconds=60.0,
+        namespace="location",
+    )
 
 @router.get("/trajectory", response_model=BaseResponse[schemas.TrajectoryResponse], summary="获取旅行 GPS 轨迹")
 def get_trajectory(

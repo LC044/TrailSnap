@@ -186,6 +186,45 @@ def get_photos_by_tag_name(db: Session, owner_id: UUID, tag_name: str, skip: int
     if not tag:
         return []
 
+    from sqlalchemy import false, select
+    from app.crud.photo_visibility import covering_visible_photo
+    from app.db.sql import is_sqlite_session
+
+    if isinstance(db, Session) and is_sqlite_session(db):
+        # Two-phase covering-index pagination on SQLite: resolve the requested page of
+        # photo IDs purely via covering indexes (ix_photos_owner_visible_id + uq_photo_tag),
+        # then fetch full Photo rows only for the final page slice.
+        p_table = Photo.__table__
+        ptr_table = PhotoTagRelation.__table__
+        p_tbl = p_table.c
+        ptr_tbl = ptr_table.c
+        id_stmt = (
+            select(p_tbl.id)
+            .select_from(p_table.join(ptr_table, p_tbl.id == ptr_tbl.photo_id))
+            .where(
+                p_tbl.owner_id == owner_id,
+                p_tbl.is_deleted == false(),
+                ptr_tbl.tag_id == tag.id,
+            )
+        )
+        if db.info.get("public_gallery_read"):
+            id_stmt = id_stmt.where(covering_visible_photo(p_tbl))
+        elif db.info.get("public_gallery"):
+            id_stmt = id_stmt.where(p_tbl.vault_id.is_(None))
+        page_ids = [
+            row[0]
+            for row in db.execute(
+                id_stmt.order_by(desc(p_tbl.photo_time)).offset(skip).limit(limit)
+            ).all()
+        ]
+        if not page_ids:
+            return []
+        photo_map = {
+            photo.id: photo
+            for photo in db.query(Photo).filter(Photo.id.in_(page_ids)).all()
+        }
+        return [photo_map[pid] for pid in page_ids if pid in photo_map]
+
     photos = db.query(Photo)\
         .join(PhotoTagRelation, Photo.id == PhotoTagRelation.photo_id)\
         .filter(

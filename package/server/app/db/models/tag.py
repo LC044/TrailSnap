@@ -36,7 +36,14 @@ class PhotoTagRelation(Base):
             "ix_photo_tag_relations_tag_alive",
             "tag_id",
             "photo_id",
+            "is_deleted",
             postgresql_where=text("is_deleted = false"),
             sqlite_where=text("is_deleted = false"),
+        ),
+        Index(
+            "ix_photo_tag_relations_photo_tag_alive",
+            "photo_id",
+            "is_deleted",
+            "tag_id",
         ),
     )

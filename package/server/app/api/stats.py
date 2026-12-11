@@ -79,7 +79,13 @@ def get_dashboard_overview(db: Session = Depends(get_db), current_user: User = D
     """
     Get dashboard overview data.
     """
-    return crud_dashboard.get_dashboard_stats(db, owner_id=current_user.id)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("stats_dashboard", str(current_user.id)),
+        lambda: crud_dashboard.get_dashboard_stats(db, owner_id=current_user.id),
+        ttl_seconds=30.0,
+    )
 
 @router.get("/heatmap", response_model=HeatmapResponse)
 def get_heatmap_stats(year: Optional[int] = Query(None), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -93,11 +99,23 @@ def get_emotion_calendar(year: Optional[int] = Query(None), db: Session = Depend
     """
     Get emotion calendar data - per-day dominant colors and emotion hints.
     """
-    return crud_dashboard.get_emotion_calendar_stats(db, owner_id=current_user.id, year=year)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("stats_emotion_calendar", str(current_user.id), year),
+        lambda: crud_dashboard.get_emotion_calendar_stats(db, owner_id=current_user.id, year=year),
+        ttl_seconds=60.0,
+    )
 
 @router.get("/filters", response_model=FilterOptions)
 def get_filter_options(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """
     Get all available filter options.
     """
-    return app.crud.photo.get_filter_options(db, user_id=current_user.id)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("stats_filters", str(current_user.id)),
+        lambda: app.crud.photo.get_filter_options(db, user_id=current_user.id),
+        ttl_seconds=30.0,
+    )

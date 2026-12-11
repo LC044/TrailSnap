@@ -561,67 +561,134 @@ def _smart_people_section(db: Session, owner_id: UUID, representative_limit: int
 
 def _smart_location_section(db: Session, owner_id: UUID, representative_limit: int, representative_skip: int = 0) -> album_schemas.SmartAlbumSection:
     """Build the city-level location summary in a single database round trip."""
-    query = text(
-        f"""
-        WITH valid_locations AS {_postgresql_cte_hint(db)} (
+    sqlite = db.get_bind().dialect.name == "sqlite"
+    if sqlite:
+        query = text(
+            """
+            WITH pm_cities AS MATERIALIZED (
+                SELECT photo_id, city
+                FROM photo_metadata
+                WHERE city IS NOT NULL AND city <> ''
+            ),
+            valid_locations AS MATERIALIZED (
+                SELECT
+                    p.id AS photo_id,
+                    pm.city AS location_name,
+                    p.photo_time
+                FROM photos p
+                JOIN pm_cities pm ON pm.photo_id = p.id
+                WHERE p.owner_id = :owner_id
+                  AND p.is_deleted = 0
+                  AND p.is_hidden = 0
+                  AND p.vault_id IS NULL
+            ),
+            city_stats AS (
+                SELECT location_name, COUNT(photo_id) AS photo_count
+                FROM valid_locations
+                GROUP BY location_name
+            ),
+            overall_stats AS (
+                SELECT
+                    COUNT(DISTINCT location_name) AS item_count,
+                    COUNT(DISTINCT photo_id) AS photo_count
+                FROM valid_locations
+            ),
+            top_cities AS (
+                SELECT location_name, photo_count
+                FROM city_stats
+                ORDER BY photo_count DESC, location_name ASC
+                LIMIT :representative_limit OFFSET :representative_skip
+            ),
+            ranked_photos AS (
+                SELECT
+                    vl.location_name,
+                    vl.photo_id,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY vl.location_name
+                        ORDER BY
+                            CASE WHEN vl.photo_time IS NULL THEN 1 ELSE 0 END,
+                            vl.photo_time DESC,
+                            vl.photo_id ASC
+                    ) AS photo_rank
+                FROM valid_locations vl
+                WHERE vl.location_name IN (SELECT location_name FROM top_cities)
+            )
             SELECT
-                p.id AS photo_id,
-                pm.city AS location_name,
-                p.photo_time,
-                p.upload_time
-            FROM photos p
-            JOIN photo_metadata pm ON pm.photo_id = p.id
-            WHERE p.owner_id = :owner_id
-              AND p.is_deleted = false
-              AND {VISIBLE_PHOTO_SQL}
-              AND pm.city IS NOT NULL
-              AND pm.city <> ''
-        ),
-        city_stats AS (
-            SELECT location_name, COUNT(photo_id) AS photo_count
-            FROM valid_locations
-            GROUP BY location_name
-        ),
-        overall_stats AS (
-            SELECT
-                COUNT(DISTINCT location_name) AS item_count,
-                COUNT(DISTINCT photo_id) AS photo_count
-            FROM valid_locations
-        ),
-        top_cities AS (
-            SELECT location_name, photo_count
-            FROM city_stats
-            ORDER BY photo_count DESC, location_name ASC
-            LIMIT :representative_limit OFFSET :representative_skip
-        ),
-        ranked_photos AS (
-            SELECT
-                vl.*,
-                ROW_NUMBER() OVER (
-                    PARTITION BY vl.location_name
-                    ORDER BY
-                        CASE WHEN vl.photo_time IS NULL THEN 1 ELSE 0 END,
-                        vl.photo_time DESC,
-                        vl.upload_time DESC,
-                        vl.photo_id ASC
-                ) AS photo_rank
-            FROM valid_locations vl
-            WHERE vl.location_name IN (SELECT location_name FROM top_cities)
+                tc.location_name,
+                rp.photo_id,
+                tc.photo_count,
+                os.item_count,
+                os.photo_count AS total_photo_count
+            FROM overall_stats os
+            LEFT JOIN top_cities tc ON true
+            LEFT JOIN ranked_photos rp
+              ON rp.location_name = tc.location_name
+             AND rp.photo_rank = 1
+            ORDER BY tc.photo_count DESC, tc.location_name ASC
+            """
         )
-        SELECT
-            tc.location_name,
-            rp.photo_id,
-            tc.photo_count,
-            os.item_count,
-            os.photo_count AS total_photo_count
-        FROM overall_stats os
-        LEFT JOIN top_cities tc ON true
-        LEFT JOIN ranked_photos rp
-          ON rp.location_name = tc.location_name
-         AND rp.photo_rank = 1
-        ORDER BY tc.photo_count DESC, tc.location_name ASC
-        """
-    )
+    else:
+        query = text(
+            f"""
+            WITH valid_locations AS {_postgresql_cte_hint(db)} (
+                SELECT
+                    p.id AS photo_id,
+                    pm.city AS location_name,
+                    p.photo_time,
+                    p.upload_time
+                FROM photos p
+                JOIN photo_metadata pm ON pm.photo_id = p.id
+                WHERE p.owner_id = :owner_id
+                  AND p.is_deleted = false
+                  AND {VISIBLE_PHOTO_SQL}
+                  AND pm.city IS NOT NULL
+                  AND pm.city <> ''
+            ),
+            city_stats AS (
+                SELECT location_name, COUNT(photo_id) AS photo_count
+                FROM valid_locations
+                GROUP BY location_name
+            ),
+            overall_stats AS (
+                SELECT
+                    COUNT(DISTINCT location_name) AS item_count,
+                    COUNT(DISTINCT photo_id) AS photo_count
+                FROM valid_locations
+            ),
+            top_cities AS (
+                SELECT location_name, photo_count
+                FROM city_stats
+                ORDER BY photo_count DESC, location_name ASC
+                LIMIT :representative_limit OFFSET :representative_skip
+            ),
+            ranked_photos AS (
+                SELECT
+                    vl.*,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY vl.location_name
+                        ORDER BY
+                            CASE WHEN vl.photo_time IS NULL THEN 1 ELSE 0 END,
+                            vl.photo_time DESC,
+                            vl.upload_time DESC,
+                            vl.photo_id ASC
+                    ) AS photo_rank
+                FROM valid_locations vl
+                WHERE vl.location_name IN (SELECT location_name FROM top_cities)
+            )
+            SELECT
+                tc.location_name,
+                rp.photo_id,
+                tc.photo_count,
+                os.item_count,
+                os.photo_count AS total_photo_count
+            FROM overall_stats os
+            LEFT JOIN top_cities tc ON true
+            LEFT JOIN ranked_photos rp
+              ON rp.location_name = tc.location_name
+             AND rp.photo_rank = 1
+            ORDER BY tc.photo_count DESC, tc.location_name ASC
+            """
+        )
     rows = db.execute(query, {
         "owner_id": str(owner_id),
         "representative_limit": representative_limit,
@@ -658,24 +725,21 @@ def _smart_classification_section(db: Session, owner_id: UUID, representative_li
         # then touch photo_tag_relations heap only for the top_tags slice.
         query = text(
             """
-            WITH vis_photos(id) AS MATERIALIZED (
-                SELECT id FROM photos
-                WHERE owner_id = :owner_id
-                  AND is_deleted = 0
-                  AND is_hidden = 0
-                  AND vault_id IS NULL
-            ),
-            valid_relations AS MATERIALIZED (
+            WITH valid_relations AS MATERIALIZED (
                 SELECT
                     ptr.tag_id,
                     ptr.photo_id
                 FROM photo_tags pt
                 CROSS JOIN photo_tag_relations ptr
                   ON ptr.tag_id = pt.id AND ptr.is_deleted = false
-                CROSS JOIN vis_photos vp
-                  ON vp.id = ptr.photo_id
+                CROSS JOIN photos p
+                  ON p.id = ptr.photo_id
                 WHERE pt.owner_id = :owner_id
                   AND pt.is_deleted = 0
+                  AND p.owner_id = :owner_id
+                  AND p.is_deleted = 0
+                  AND p.is_hidden = 0
+                  AND p.vault_id IS NULL
             ),
             tag_stats AS (
                 SELECT tag_id, COUNT(DISTINCT photo_id) AS photo_count
@@ -702,9 +766,13 @@ def _smart_classification_section(db: Session, owner_id: UUID, representative_li
                 LIMIT :representative_limit OFFSET :representative_skip
             ),
             explicit_covers AS (
-                SELECT tt.tag_id, vp.id AS photo_id
+                SELECT tt.tag_id, p.id AS photo_id
                 FROM top_tags tt
-                JOIN vis_photos vp ON vp.id = tt.cover_id
+                JOIN photos p ON p.id = tt.cover_id
+                WHERE p.owner_id = :owner_id
+                  AND p.is_deleted = 0
+                  AND p.is_hidden = 0
+                  AND p.vault_id IS NULL
             ),
             ranked_relations AS (
                 SELECT
@@ -718,9 +786,13 @@ def _smart_classification_section(db: Session, owner_id: UUID, representative_li
                 LEFT JOIN explicit_covers ec ON ec.tag_id = tt.tag_id
                 CROSS JOIN photo_tag_relations ptr
                   ON ptr.tag_id = tt.tag_id AND ptr.is_deleted = false
-                CROSS JOIN vis_photos vp
-                  ON vp.id = ptr.photo_id
+                CROSS JOIN photos p
+                  ON p.id = ptr.photo_id
                 WHERE ec.photo_id IS NULL
+                  AND p.owner_id = :owner_id
+                  AND p.is_deleted = 0
+                  AND p.is_hidden = 0
+                  AND p.vault_id IS NULL
             ),
             fallback_covers AS (
                 SELECT rr.tag_id, rr.photo_id
