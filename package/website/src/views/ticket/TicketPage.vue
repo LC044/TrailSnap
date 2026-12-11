@@ -210,7 +210,7 @@
     <!-- ================= 3. STICKY LIQUID-GLASS COMMAND DECK ================= -->
     <div
       v-if="store.items.length > 0 || filterCount > 0 || search"
-      class="command-deck sticky top-2 z-30 mb-5 rounded-2xl border border-gray-200/85 bg-white/85 p-1.5 shadow-[0_8px_24px_rgb(15_23_42/0.05)] backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#161b24]/88 dark:shadow-[0_10px_28px_rgb(0_0_0/0.35)]"
+      class="command-deck sticky top-2 z-30 mb-5 rounded-2xl border border-gray-200/85 bg-white/85 p-1.5 shadow-[0_8px_24px_rgb(15_23_42/0.05)] backdrop-blur-xl dark:border-white/10 dark:bg-gray-800/90 dark:shadow-[0_10px_28px_rgb(0_0_0/0.35)]"
     >
       <div class="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <!-- Left: Transport Category Segmented Pills -->

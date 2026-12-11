@@ -225,3 +225,32 @@ test('compileLifeOdyssey sorts same-day stops by exact startTime, drops Null-Isl
   })
   assert.equal(sliceCompiled.superlatives.homeBaseCity, '西安')
 })
+
+test('LifeOdysseyView keeps mobile HUD compact, avoids duplicate time triggers, streamlines bottom player, and prevents highlighted label overlap', () => {
+  const { parse, compileTemplate } = require('vue/compiler-sfc')
+  const source = fs.readFileSync(path.join(srcRoot, 'views/album/location/LifeOdysseyView.vue'), 'utf8')
+  const { descriptor, errors } = parse(source)
+  assert.deepEqual(errors, [])
+  const tpl = compileTemplate({ source: descriptor.template.content, filename: 'LifeOdysseyView.vue', id: 'odyssey-test' })
+  assert.deepEqual(tpl.errors, [])
+  const transpiled = ts.transpileModule(descriptor.scriptSetup.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+    reportDiagnostics: true,
+  })
+  assert.deepEqual(transpiled.diagnostics, [])
+
+  // 1. Mobile defaults HUD to compact 2-line capsule while keeping scale switcher & 街道图 directly accessible
+  assert.match(source, /const isMobileViewport = useMediaQuery\('\(max-width: 767px\)'\)/)
+  assert.match(source, /const hudCollapsed = ref\(typeof window !== 'undefined' \? window\.innerWidth < 768 : false\)/)
+  assert.match(source, /v-if="standalone \|\| !isMobileViewport" ref="timeMenuRef"/)
+
+  // 2. Mobile bottom player decouples waveform & right zoom tower from desktop localStorage defaults
+  assert.match(source, /const mobileShowWaveform = ref\(false\)/)
+  assert.match(source, /const mobileShowZoom = ref\(false\)/)
+  assert.match(source, /<template v-if="isMobileViewport">/)
+  assert.match(source, /aria-label="轨迹视图设置"/)
+
+  // 3. Canvas city labels check collision even for highlighted stops (flipping above dot or skipping on overlap)
+  assert.match(source, /if \(overlapsPlaced\(box\)\)/)
+  assert.doesNotMatch(source, /if \(!isHighlight && placedBoxes\.some/)
+})
