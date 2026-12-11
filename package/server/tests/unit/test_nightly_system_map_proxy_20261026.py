@@ -40,7 +40,7 @@ def _request(query_string=b"", headers=None, path="/api/system/map-proxy/map-tok
 
 
 def _map_token(payload=None):
-    from jose import jwt
+    import jwt
 
     from app.core.system_config import system_config
 

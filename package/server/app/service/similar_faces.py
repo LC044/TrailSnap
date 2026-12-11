@@ -7,7 +7,8 @@ from uuid import UUID
 
 import numpy as np
 from fastapi import HTTPException
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError as JWTError
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 

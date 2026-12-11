@@ -64,7 +64,7 @@ def test_complete_installer_runs_ai_and_preserves_data_on_reinstall():
         security=json.loads((root/'userdata/data/system_config.json').read_text(encoding='utf-8'))['security']
         with sqlite3.connect(root/'userdata/data/trailsnap.sqlite') as db:
             owner=db.execute('SELECT id FROM users LIMIT 1').fetchone()[0]
-        from jose import jwt
+        import jwt
         token=jwt.encode({'sub':str(uuid.UUID(owner)),'exp':int(time.time())+900},
                          security['secret_key'],algorithm=security.get('algorithm','HS256'))
         def get(path):

@@ -29,7 +29,7 @@ tauri-plugin-updater = "2"
 tar = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 tokio = { version = "1", features = ["net", "sync", "time", "macros", "process", "fs", "io-util"] }
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 base64 = "0.22"
 minisign-verify = "0.2"

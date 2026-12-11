@@ -288,7 +288,7 @@ def test_media_user_accepts_a_bearer_header(face_sqlite_session, tmp_path, monke
 def test_media_user_accepts_a_scoped_ticket(face_sqlite_session, tmp_path):
     from datetime import datetime, timedelta, timezone as dt_timezone
 
-    from jose import jwt
+    import jwt
 
     db = face_sqlite_session
     owner, _, _ = _seed(db, tmp_path)
@@ -303,7 +303,7 @@ def test_media_user_accepts_a_scoped_ticket(face_sqlite_session, tmp_path):
 def test_media_user_rejects_a_ticket_for_another_path_or_mode(face_sqlite_session, tmp_path):
     from datetime import datetime, timedelta, timezone as dt_timezone
 
-    from jose import jwt
+    import jwt
 
     db = face_sqlite_session
     owner, _, _ = _seed(db, tmp_path)
@@ -322,7 +322,7 @@ def test_media_user_rejects_a_ticket_for_another_path_or_mode(face_sqlite_sessio
 def test_media_user_rejects_an_inactive_user(face_sqlite_session, tmp_path):
     from datetime import datetime, timedelta, timezone as dt_timezone
 
-    from jose import jwt
+    import jwt
 
     db = face_sqlite_session
     owner, _, _ = _seed(db, tmp_path)

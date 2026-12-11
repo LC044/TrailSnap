@@ -248,7 +248,8 @@ pub fn unpack_program(
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
         let path = entry.enclosed_name().ok_or("更新包路径越界")?;
-        if entry.name().contains('\\') || entry.name().contains(':') {
+        let entry_name = entry.name().map_err(|e| e.to_string())?;
+        if entry_name.contains('\\') || entry_name.contains(':') {
             return Err("更新包路径无效".into());
         }
         portable::relative_path(&path)?;

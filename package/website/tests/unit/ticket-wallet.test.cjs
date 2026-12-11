@@ -147,3 +147,56 @@ test('ticket editor never falls back to stale timetables when history is unavail
   assert.deepEqual((await ticketService.trainSchedules('G1','2026-10-03')).list,[]);
   assert.deepEqual(calls,['/api/railway/history/trains']);
 });
+
+test('ticket command deck and odyssey hero generate valid Tailwind dark background utilities', async () => {
+  const postcss = require('postcss')
+  const tailwindcss = require('tailwindcss')
+  const configPath = path.resolve(__dirname, '../../tailwind.config.js')
+  const ticketDir = path.resolve(__dirname, '../../src/views/ticket')
+  const pageSource = fs.readFileSync(path.join(ticketDir, 'TicketPage.vue'), 'utf8')
+  const heroSource = fs.readFileSync(path.join(ticketDir, 'components/TicketOdysseyHero.vue'), 'utf8')
+
+  const commandDeckMatch = pageSource.match(/class="command-deck[^"]*"/)
+  assert.ok(commandDeckMatch, 'command-deck class attribute should exist')
+  assert.match(commandDeckMatch[0], /\bdark:bg-gray-800\/90\b/)
+
+  const heroMatch = heroSource.match(/class="odyssey-hero hero-punch-mask[^"]*"/)
+  assert.ok(heroMatch, 'odyssey-hero class attribute should exist')
+  assert.match(heroMatch[0], /\bbg-white\/90\b/)
+  assert.match(heroMatch[0], /\bdark:bg-gray-800\/90\b/)
+
+  // Guard against unbracketed non-standard /NN Tailwind v3 opacity steps in ticket views
+  const validSteps = new Set(['0','5','10','15','20','25','30','35','40','45','50','55','60','65','70','75','80','85','90','95','100'])
+  const invalidTokens = []
+  function scan(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) scan(full)
+      else if (entry.name.endsWith('.vue')) {
+        const content = fs.readFileSync(full, 'utf8')
+        const re = /(?:^|[\s"'`])((?:[a-z0-9-]+:)*(?:bg|text|border|ring|from|via|to|shadow|divide|placeholder)-[^\s"'`<>]+\/(\d+))(?=[\s"'`]|$)/g
+        let m
+        while ((m = re.exec(content))) {
+          if (!validSteps.has(m[2])) invalidTokens.push(`${entry.name}: ${m[1]}`)
+        }
+      }
+    }
+  }
+  scan(ticketDir)
+  assert.deepEqual(invalidTokens, [])
+
+  // Compile Tailwind utilities for command-deck & odyssey-hero and confirm dark background rule is emitted
+  const configCode = ts.transpileModule(fs.readFileSync(configPath, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const configMod = { exports: {} }
+  new Function('require', 'module', 'exports', configCode)(require, configMod, configMod.exports)
+  const baseConfig = configMod.exports.default || configMod.exports
+  const css = await postcss([
+    tailwindcss({
+      ...baseConfig,
+      content: [{ raw: `${commandDeckMatch[0]} ${heroMatch[0]}`, extension: 'html' }],
+    }),
+  ]).process('@tailwind utilities;', { from: undefined })
+  assert.match(css.css, /\.dark\\:bg-gray-800\\\/90:is\(\.dark \*?\)\s*\{[^}]*background-color:\s*rgb\(27 32 40 \/ 0\.9\)/)
+});

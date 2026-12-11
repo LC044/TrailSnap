@@ -219,32 +219,14 @@
       <!-- ============ TOP-LEFT CUMULATIVE LIFE ODOMETER HUD (COLLAPSIBLE & HIDEABLE) ============ -->
       <section
         v-if="!pureImmersion && uiPanels.hud"
-        class="odyssey-glass absolute left-3 z-20 flex flex-col rounded-2xl transition-all duration-200 md:left-5"
+        class="odyssey-glass absolute inset-x-3 z-20 flex flex-col rounded-2xl transition-all duration-200 md:right-auto md:left-5"
         :class="[
-          standalone ? 'top-14 md:top-16' : 'top-14 lg:top-4',
-          hudCollapsed ? 'px-3 py-2' : 'odyssey-hud-plaque gap-2.5 p-3 md:p-3.5',
+          standalone ? 'top-14 md:top-16' : 'top-[calc(var(--ts-safe-area-top,0px)+3.5rem)] lg:top-4',
+          hudCollapsed ? 'gap-1.5 px-3 py-2 md:w-[340px]' : 'odyssey-hud-plaque gap-2.5 p-3 md:p-3.5',
         ]"
         aria-label="人生累积足迹仪表盘"
       >
-        <!-- Compact Single-Line Pill State when HUD is Collapsed -->
-        <div v-if="hudCollapsed" class="flex items-center gap-2.5 text-xs">
-          <span class="font-mono font-extrabold tabular-nums">{{ activeStop?.dateLabel || '—' }}</span>
-          <span class="h-3 w-px bg-gray-400/30" />
-          <span class="font-semibold tabular-nums">{{ formatCompactKm(liveStats.distanceKm) }}</span>
-          <span class="opacity-70 tabular-nums">{{ liveStats.cities }} 城</span>
-          <button
-            type="button"
-            class="ml-1 grid h-5 w-5 place-items-center rounded-full hover:bg-gray-400/20"
-            title="展开统计详情与筛选"
-            aria-label="展开统计卡片"
-            @click="hudCollapsed = false"
-          >
-            <ChevronDown class="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <template v-else>
-        <!-- Macro vs Micro Scale Mode Bar: 人生累积 ⇄ 分段旅程 (+ 街道底图) -->
+        <!-- Macro vs Micro Scale Mode Bar: 人生累积 ⇄ 分段旅程 (+ 街道底图) — always accessible -->
         <div class="flex items-center justify-between gap-1.5">
           <div class="flex items-center gap-0.5 rounded-full bg-gray-400/15 p-0.5 text-[11px] font-semibold">
             <button
@@ -286,18 +268,63 @@
               <MapIcon class="h-3 w-3 text-primary-500" />
               <span>街道图</span>
             </button>
-            <!-- Collapse HUD to single-line capsule -->
             <button
               type="button"
-              class="grid h-6 w-6 shrink-0 place-items-center rounded-full opacity-65 transition-colors hover:bg-gray-400/20 hover:opacity-100"
-              title="折叠为极简单行胶囊"
-              aria-label="折叠统计面板"
-              @click="hudCollapsed = true"
+              class="grid h-6 w-6 shrink-0 place-items-center rounded-full opacity-70 transition-colors hover:bg-gray-400/20 hover:opacity-100"
+              :title="hudCollapsed ? '展开统计详情与筛选' : '收起统计详情'"
+              :aria-label="hudCollapsed ? '展开统计卡片' : '折叠统计面板'"
+              :aria-expanded="!hudCollapsed"
+              @click="hudCollapsed = !hudCollapsed"
             >
-              <ChevronUp class="h-3.5 w-3.5" />
+              <ChevronDown v-if="hudCollapsed" class="h-3.5 w-3.5" />
+              <ChevronUp v-else class="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
+
+        <!-- Compact Summary Row when HUD is Collapsed (Default on Mobile to keep map stage clean) -->
+        <div v-if="hudCollapsed" class="min-w-0">
+          <div v-if="trajectoryScale === 'journey' && focusedJourney" class="flex items-center justify-between gap-1">
+            <button
+              type="button"
+              class="grid h-5 w-5 shrink-0 place-items-center rounded-full hover:bg-gray-400/20 disabled:opacity-30"
+              :disabled="focusedJourney.index <= 0"
+              aria-label="上一段旅程"
+              @click="selectJourneyByIndex(focusedJourney.index - 1)"
+            >
+              <ChevronLeft class="h-3.5 w-3.5" />
+            </button>
+            <div class="flex min-w-0 flex-1 items-center justify-center gap-1.5 text-xs">
+              <span class="truncate font-bold">{{ focusedJourney.title }}</span>
+              <span class="shrink-0 font-mono text-[11px] tabular-nums opacity-75">
+                {{ focusedJourney.index + 1 }}/{{ odyssey.journeys.length }} · {{ formatCompactKm(focusedJourney.distanceKm) }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="grid h-5 w-5 shrink-0 place-items-center rounded-full hover:bg-gray-400/20 disabled:opacity-30"
+              :disabled="focusedJourney.index >= odyssey.journeys.length - 1"
+              aria-label="下一段旅程"
+              @click="selectJourneyByIndex(focusedJourney.index + 1)"
+            >
+              <ChevronRight class="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div v-else class="flex items-center justify-between gap-2 text-xs">
+            <div class="flex min-w-0 items-center gap-1.5">
+              <span class="font-mono font-extrabold tabular-nums">{{ activeStop?.dateLabel || '—' }}</span>
+              <span v-if="activeStop" class="truncate font-semibold text-primary-500">{{ activeStop.shortCity }}</span>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5 text-[11px] font-medium tabular-nums opacity-80">
+              <span>{{ formatCompactKm(liveStats.distanceKm) }}</span>
+              <span>·</span>
+              <span>{{ liveStats.cities }}城</span>
+              <span v-if="odyssey.stops.length">· {{ currentStopNumber }}/{{ odyssey.stops.length }}站</span>
+            </div>
+          </div>
+        </div>
+
+        <template v-else>
 
         <!-- Dataset / Persona & Time Range Switcher Row -->
         <div class="flex items-center justify-between gap-1.5">
@@ -375,7 +402,7 @@
             </Transition>
           </div>
 
-          <!-- Right: Scope Toggle (全球 / 仅国内) + Interactive Time-Range Selector -->
+          <!-- Right: Scope Toggle (全球 / 仅国内) + Interactive Time-Range Selector (hidden on embedded mobile where LocationList top dock already owns time filtering) -->
           <div class="flex shrink-0 items-center gap-1">
             <button
               type="button"
@@ -388,7 +415,7 @@
               <span>{{ geoScope === 'global' ? '全球' : '仅国内' }}</span>
             </button>
 
-          <div ref="timeMenuRef" class="relative shrink-0">
+          <div v-if="standalone || !isMobileViewport" ref="timeMenuRef" class="relative shrink-0">
             <div class="flex items-center">
               <button
                 type="button"
@@ -671,9 +698,9 @@
 
       <!-- ============ FLOATING RIGHT ZOOM & CAMERA CONTROLS ============ -->
       <div
-        v-if="!pureImmersion && uiPanels.zoomControls"
+        v-if="!pureImmersion && effectiveZoomControls"
         class="odyssey-glass absolute right-3 z-20 flex flex-col gap-1 rounded-2xl p-1 transition-all md:right-5"
-        :class="uiPanels.pulseWaveform ? 'bottom-44 md:bottom-48' : 'bottom-28 md:bottom-24'"
+        :class="effectivePulseWaveform ? 'bottom-44 md:bottom-48' : 'bottom-24 md:bottom-24'"
         aria-label="地图视角缩放控制"
       >
         <button type="button" class="icon-pill" title="放大视角" aria-label="放大视角" @click="zoomBy(1.32)">
@@ -783,6 +810,287 @@
           class="pulse-dock odyssey-glass pointer-events-auto flex w-full flex-col gap-2 rounded-2xl px-3 py-2.5 md:px-4 md:py-3"
           aria-label="人生远行脉搏与累积时间轴"
         >
+        <!-- MOBILE STREAMLINED PLAYER (< 768px): Single row + slim scrubber, zero wrapping or cluttered pills -->
+        <template v-if="isMobileViewport">
+          <!-- Slim Touch Scrubber (Default on mobile) OR Optional Expanded Waveform -->
+          <div v-if="!effectivePulseWaveform" class="flex items-center gap-2.5">
+            <div
+              class="relative flex h-5 flex-1 cursor-pointer items-center touch-none"
+              role="slider"
+              tabindex="0"
+              aria-label="拖动回溯或推进人生累积时间线"
+              :aria-valuemin="1"
+              :aria-valuemax="odyssey.stops.length"
+              :aria-valuenow="currentStopNumber"
+              @pointerdown="onSlimScrubberPointerDown"
+              @keydown.left.prevent="stepBy(-1)"
+              @keydown.right.prevent="stepBy(1)"
+            >
+              <div class="relative h-1.5 w-full overflow-hidden rounded-full bg-gray-400/25">
+                <div
+                  class="h-full rounded-full bg-gradient-to-r from-primary-500 via-amber-400 to-primary-400"
+                  :style="{ width: `${scrubberProgressPct}%` }"
+                />
+              </div>
+              <span
+                class="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 block h-3 w-3 rounded-full border-2 border-white bg-amber-400 shadow"
+                :style="{ left: `${scrubberProgressPct}%` }"
+              />
+            </div>
+            <button
+              v-if="playhead < maxPlayhead"
+              type="button"
+              class="shrink-0 rounded-full bg-primary-500/15 px-2 py-0.5 text-[11px] font-semibold text-primary-500 transition-colors active:bg-primary-500/25"
+              @click="jumpToFullCumulative"
+            >
+              展至今日
+            </button>
+          </div>
+
+          <template v-else>
+            <div
+              ref="scrubberEl"
+              class="pulse-waveform relative flex h-10 w-full cursor-pointer items-end gap-[2px] pt-1.5 touch-none"
+              role="slider"
+              tabindex="0"
+              aria-label="拖动回溯或推进人生累积时间线"
+              :aria-valuemin="1"
+              :aria-valuemax="odyssey.stops.length"
+              :aria-valuenow="currentStopNumber"
+              @pointerdown="onScrubberPointerDown"
+              @keydown.left.prevent="stepBy(-1)"
+              @keydown.right.prevent="stepBy(1)"
+            >
+              <div class="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] overflow-hidden rounded-full bg-gray-400/20">
+                <div
+                  class="h-full rounded-full bg-gradient-to-r from-primary-500 via-amber-400 to-primary-400"
+                  :style="{ width: `${scrubberProgressPct}%` }"
+                />
+              </div>
+              <div
+                v-for="bar in pulseBars"
+                :key="`m-${bar.stop.id}`"
+                class="pulse-bar-slot group relative flex h-full flex-1 items-end justify-center pb-[4px]"
+              >
+                <span
+                  class="pulse-bar w-full max-w-[8px] rounded-t-full transition-opacity duration-150"
+                  :class="{
+                    'is-reached': bar.stop.index <= activeStopIndex,
+                    'is-current': bar.stop.index === activeStopIndex,
+                    'is-discovery': bar.stop.isFirstDiscovery && !bar.stop.isHomeBase,
+                    'is-home': bar.stop.isHomeBase,
+                  }"
+                  :style="{ height: `${bar.heightPct}%` }"
+                />
+              </div>
+              <div
+                class="playhead-handle pointer-events-none absolute bottom-[-2px] z-10 -translate-x-1/2"
+                :style="{ left: `${scrubberProgressPct}%` }"
+              >
+                <span class="block h-3.5 w-3.5 rounded-full border-2 border-white bg-amber-400 shadow-md" />
+              </div>
+            </div>
+
+            <div v-if="odyssey.eras.length > 0" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <button
+                v-for="era in odyssey.eras"
+                :key="`m-era-${era.index}`"
+                type="button"
+                class="era-ribbon flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-left text-[11px] transition-all"
+                :class="{ 'is-active': currentEra?.index === era.index }"
+                :style="{ '--era-color': era.colorAccent }"
+                @click="jumpToEra(era)"
+              >
+                <i class="era-dot shrink-0" />
+                <span class="max-w-[132px] truncate font-semibold">{{ era.title }}</span>
+              </button>
+            </div>
+          </template>
+
+          <!-- Single-Row Mobile Controls (Never wraps!) -->
+          <div class="flex items-center justify-between gap-1.5">
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                class="play-orb flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-md transition-transform active:scale-95"
+                :aria-label="isPlaying ? '暂停放映' : '播放累积人生轨迹'"
+                @click="togglePlay"
+              >
+                <Pause v-if="isPlaying" class="h-3.5 w-3.5" />
+                <Play v-else class="ml-0.5 h-3.5 w-3.5 fill-current" />
+              </button>
+              <button
+                type="button"
+                class="step-icon-btn"
+                :disabled="playhead <= 0"
+                aria-label="上一站"
+                @click="stepBy(-1)"
+              >
+                <SkipBack class="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                class="step-icon-btn"
+                :disabled="playhead >= maxPlayhead"
+                aria-label="下一站"
+                @click="stepBy(1)"
+              >
+                <SkipForward class="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                class="control-chip tabular-nums"
+                title="切换放映速度"
+                @click="cycleSpeed"
+              >
+                {{ playbackSpeed }}×
+              </button>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                class="control-chip"
+                :class="{ 'is-active': mobileDrawerOpen }"
+                @click="mobileDrawerOpen = true"
+              >
+                <BookOpen class="h-3 w-3 text-primary-500" />
+                <span>编年志</span>
+              </button>
+
+              <!-- Consolidated Mobile View / Lens / Action Popover -->
+              <div ref="mobileSettingsMenuRef" class="relative">
+                <button
+                  type="button"
+                  class="step-icon-btn"
+                  :class="{ 'bg-primary-500/15 text-primary-500': mobileSettingsOpen || cameraFollow || visualLens !== 'odyssey' || geoScope === 'domestic' }"
+                  aria-label="轨迹视图设置"
+                  :aria-expanded="mobileSettingsOpen"
+                  @click="mobileSettingsOpen = !mobileSettingsOpen"
+                >
+                  <SlidersHorizontal class="h-3.5 w-3.5" />
+                </button>
+
+                <Transition name="odyssey-pop">
+                  <div
+                    v-if="mobileSettingsOpen"
+                    class="odyssey-glass absolute bottom-full right-0 z-50 mb-2.5 w-64 rounded-2xl p-3 shadow-2xl"
+                  >
+                    <div class="mb-1.5 text-[11px] font-bold tracking-wider uppercase opacity-65">轨迹风格</div>
+                    <div class="grid grid-cols-3 gap-1 rounded-xl bg-gray-400/15 p-0.5 text-[11px] font-semibold">
+                      <button
+                        v-for="item in lensOptions"
+                        :key="`m-lens-${item.id}`"
+                        type="button"
+                        class="rounded-[10px] py-1 text-center transition-all"
+                        :class="visualLens === item.id ? 'bg-primary-500 text-white shadow-sm' : 'opacity-75'"
+                        @click="visualLens = item.id"
+                      >
+                        {{ item.label }}
+                      </button>
+                    </div>
+
+                    <div class="mt-2.5 grid grid-cols-2 gap-1.5 text-xs font-semibold">
+                      <button
+                        type="button"
+                        class="flex items-center justify-center gap-1.5 rounded-xl py-1.5 transition-colors"
+                        :class="cameraFollow ? 'bg-primary-500/18 text-primary-500' : 'bg-gray-400/12'"
+                        @click="toggleCameraFollow"
+                      >
+                        <Video class="h-3.5 w-3.5" />
+                        <span>{{ cameraFollow ? '追光跟拍' : '全局视野' }}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="flex items-center justify-center gap-1.5 rounded-xl py-1.5 transition-colors"
+                        :class="geoScope === 'domestic' ? 'bg-amber-500/20 text-amber-500 dark:text-amber-300' : 'bg-gray-400/12'"
+                        @click="toggleGeoScope"
+                      >
+                        <Globe2 class="h-3.5 w-3.5" />
+                        <span>{{ geoScope === 'global' ? '全球范围' : '仅看国内' }}</span>
+                      </button>
+                    </div>
+
+                    <div class="mt-2.5 space-y-0.5 border-t border-gray-400/20 pt-2">
+                      <button
+                        type="button"
+                        class="flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-left text-xs transition-colors hover:bg-gray-400/15"
+                        :aria-pressed="mobileShowWaveform"
+                        @click="mobileShowWaveform = !mobileShowWaveform"
+                      >
+                        <span>时间脉搏与章节带</span>
+                        <span
+                          class="inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors"
+                          :class="mobileShowWaveform ? 'bg-primary-500 justify-end' : 'bg-gray-400/35 justify-start'"
+                        >
+                          <i class="block h-3 w-3 rounded-full bg-white shadow-sm" />
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        class="flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-left text-xs transition-colors hover:bg-gray-400/15"
+                        :aria-pressed="uiPanels.cityLabels"
+                        @click="uiPanels.cityLabels = !uiPanels.cityLabels"
+                      >
+                        <span>地图城市文字标注</span>
+                        <span
+                          class="inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors"
+                          :class="uiPanels.cityLabels ? 'bg-primary-500 justify-end' : 'bg-gray-400/35 justify-start'"
+                        >
+                          <i class="block h-3 w-3 rounded-full bg-white shadow-sm" />
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        class="flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-left text-xs transition-colors hover:bg-gray-400/15"
+                        :aria-pressed="mobileShowZoom"
+                        @click="mobileShowZoom = !mobileShowZoom"
+                      >
+                        <span>右下缩放按钮</span>
+                        <span
+                          class="inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors"
+                          :class="mobileShowZoom ? 'bg-primary-500 justify-end' : 'bg-gray-400/35 justify-start'"
+                        >
+                          <i class="block h-3 w-3 rounded-full bg-white shadow-sm" />
+                        </span>
+                      </button>
+                    </div>
+
+                    <div class="mt-2 grid grid-cols-3 gap-1.5 border-t border-gray-400/20 pt-2 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        class="flex items-center justify-center gap-1 rounded-xl bg-gray-400/12 py-1.5 transition-colors active:bg-gray-400/25"
+                        @click="fitAllStops(true); mobileSettingsOpen = false"
+                      >
+                        <LocateFixed class="h-3 w-3" />
+                        <span>复位</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="flex items-center justify-center gap-1 rounded-xl bg-gray-400/12 py-1.5 transition-colors active:bg-gray-400/25"
+                        @click="mobileSettingsOpen = false; exportOdysseyPoster()"
+                      >
+                        <Download class="h-3 w-3" />
+                        <span>海报</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="flex items-center justify-center gap-1 rounded-xl bg-primary-500/15 py-1.5 text-primary-500 transition-colors active:bg-primary-500/25"
+                        @click="mobileSettingsOpen = false; pureImmersion = true"
+                      >
+                        <EyeOff class="h-3 w-3" />
+                        <span>纯享</span>
+                      </button>
+                    </div>
+                  </div>
+                </Transition>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- DESKTOP FULL TRANSPORT & PULSE WAVEFORM DOCK (>= 768px) -->
+        <template v-else>
         <!-- Top Transport Control Row -->
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -1075,6 +1383,7 @@
             </span>
           </button>
         </div>
+        </template>
         </section>
       </div>
     </div>
@@ -1360,7 +1669,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { onClickOutside, useStorage } from '@vueuse/core'
+import { onClickOutside, useMediaQuery, useStorage } from '@vueuse/core'
 import {
   ArrowLeft,
   BookOpen,
@@ -1454,12 +1763,17 @@ const personaMenuRef = ref<HTMLElement | null>(null)
 const timeMenuRef = ref<HTMLElement | null>(null)
 const viewMenuRef = ref<HTMLElement | null>(null)
 const embeddedViewMenuRef = ref<HTMLElement | null>(null)
+const mobileSettingsMenuRef = ref<HTMLElement | null>(null)
 
+const isMobileViewport = useMediaQuery('(max-width: 767px)')
 const showPersonaMenu = ref(false)
 const showTimeMenu = ref(false)
 const showViewMenu = ref(false)
+const mobileSettingsOpen = ref(false)
+const mobileShowWaveform = ref(false)
+const mobileShowZoom = ref(false)
 const pureImmersion = ref(false)
-const hudCollapsed = ref(false)
+const hudCollapsed = ref(typeof window !== 'undefined' ? window.innerWidth < 768 : false)
 // Keep right chronicle drawer closed by default so the map stage opens spacious and uncluttered!
 const showDesktopDrawer = useStorage('trailsnap:odyssey:drawer', false)
 const uiPanels = useStorage('trailsnap:odyssey:panels', {
@@ -1469,6 +1783,12 @@ const uiPanels = useStorage('trailsnap:odyssey:panels', {
   cityLabels: true,
   zoomControls: true,
 })
+const effectivePulseWaveform = computed(() =>
+  isMobileViewport.value ? mobileShowWaveform.value : uiPanels.value.pulseWaveform,
+)
+const effectiveZoomControls = computed(() =>
+  isMobileViewport.value ? mobileShowZoom.value : uiPanels.value.zoomControls,
+)
 const mobileDrawerOpen = ref(false)
 const visualLens = ref<VisualLens>('odyssey')
 const chronicleFilter = ref<ChronicleFilter>('all')
@@ -1539,6 +1859,17 @@ onClickOutside(embeddedViewMenuRef, (event) => {
   const target = event.target as HTMLElement | null
   if (viewMenuRef.value?.contains(target)) return
   showViewMenu.value = false
+})
+
+onClickOutside(mobileSettingsMenuRef, () => {
+  mobileSettingsOpen.value = false
+})
+
+watch(isMobileViewport, (mobile) => {
+  if (mobile) {
+    hudCollapsed.value = true
+    showViewMenu.value = false
+  }
 })
 
 watch(showDesktopDrawer, (val) => {
@@ -2168,7 +2499,7 @@ function onScrubberPointerDown(e: PointerEvent) {
 }
 
 function onSlimScrubberPointerDown(e: PointerEvent) {
-  bindScrubberDrag(slimScrubberEl.value, e)
+  bindScrubberDrag((e.currentTarget as HTMLElement | null) ?? slimScrubberEl.value, e)
 }
 
 /* ==================== 60FPS CARTOGRAPHIC PROJECTION & CANVAS ENGINE ==================== */
@@ -3135,11 +3466,19 @@ function renderFrame(now: number) {
       : (item.visits > 1 && isHighlight ? `${item.city} ×${item.visits}` : item.city)
     const tw = ctx.measureText(text).width
     const lx = item.x - tw * 0.5
-    const ly = item.y + item.radius + 13
-    const box = { x1: lx - 6, y1: ly - 11, x2: lx + tw + 6, y2: ly + 5 }
+    const overlapsPlaced = (candidate: { x1: number; y1: number; x2: number; y2: number }) =>
+      placedBoxes.some(b => !(candidate.x2 < b.x1 || candidate.x1 > b.x2 || candidate.y2 < b.y1 || candidate.y1 > b.y2))
+    let ly = item.y + item.radius + 13
+    let box = { x1: lx - 6, y1: ly - 11, x2: lx + tw + 6, y2: ly + 5 }
 
-    if (!isHighlight && placedBoxes.some(b => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2))) {
-      continue
+    if (overlapsPlaced(box)) {
+      if (!isHighlight) continue
+      // Try placing above the marker dot when two highlighted stops (e.g. Home Base + adjacent district) sit close together
+      const aboveLy = item.y - item.radius - 6
+      const aboveBox = { x1: lx - 6, y1: aboveLy - 11, x2: lx + tw + 6, y2: aboveLy + 5 }
+      if (aboveLy < 36 || overlapsPlaced(aboveBox)) continue
+      ly = aboveLy
+      box = aboveBox
     }
     placedBoxes.push(box)
 
@@ -3407,8 +3746,10 @@ onBeforeUnmount(() => {
   50% { box-shadow: 0 0 0 6px rgba(251, 191, 36, 0); }
 }
 
-.odyssey-hud-plaque {
-  width: min(378px, calc(100vw - 24px));
+@media (min-width: 768px) {
+  .odyssey-hud-plaque {
+    width: 378px;
+  }
 }
 
 .scope-toggle-pill {
@@ -3687,6 +4028,7 @@ onBeforeUnmount(() => {
 }
 
 .era-ribbon {
+  min-width: 96px;
   background: rgba(148, 163, 184, 0.1);
   border: 1px solid transparent;
 }

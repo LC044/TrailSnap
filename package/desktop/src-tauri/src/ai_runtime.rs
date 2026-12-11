@@ -274,7 +274,8 @@ fn unpack(archive: &Path, staging: &Path, backend: &str) -> Result<(), String> {
     let mut paths = std::collections::HashSet::new();
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
-        let name = entry.name().trim_end_matches('/');
+        let raw_name = entry.name().map_err(|e| e.to_string())?;
+        let name = raw_name.trim_end_matches('/');
         portable::relative_path(Path::new(name))?;
         if name.split('/').any(|part| part.ends_with(['.', ' '])) || name.contains('\\') || !paths.insert(name.to_lowercase()) || entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
             return Err("加速包包含无效路径或链接".into());

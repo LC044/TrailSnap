@@ -4,7 +4,7 @@
     aria-label="行旅票夹总览"
   >
     <div
-      class="odyssey-hero hero-punch-mask relative overflow-hidden rounded-[24px] border border-gray-200/80 bg-white/92 backdrop-blur-xl transition-colors duration-300 dark:border-white/[0.08] dark:bg-[#151a23]/92"
+      class="odyssey-hero hero-punch-mask relative overflow-hidden rounded-[24px] border border-gray-200/80 bg-white/90 backdrop-blur-xl transition-colors duration-300 dark:border-white/10 dark:bg-gray-800/90"
     >
       <!-- Ambient Aurora & Coordinate Grid Backdrop (Clean, zero collision with top-right button) -->
       <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">

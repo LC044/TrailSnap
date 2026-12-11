@@ -87,12 +87,14 @@ export const chapterApi = {
     await request.delete(`/api/chapters/${id}`, { params: { version } })
   },
   async yearLinks(years: number[]) {
+    const validYears = [...new Set(years.filter(year => Number.isInteger(year) && year >= 1900 && year <= 2200))]
+    if (!validYears.length) return {}
     const chunks: number[][] = []
-    for (let index = 0; index < years.length; index += 30) chunks.push(years.slice(index, index + 30))
+    for (let index = 0; index < validYears.length; index += 30) chunks.push(validYears.slice(index, index + 30))
     const pages = await Promise.all(chunks.map(async chunk => {
       const params = new URLSearchParams()
       chunk.forEach(year => params.append('years', String(year)))
-      const response = await request.get<Record<string, Array<{ id: string; title: string }>>>('/api/chapters/year-links', { params })
+      const response = await request.get<Record<string, Array<{ id: string; title: string }>>>('/api/chapters/year-links', { params, silentError: true })
       return response.data
     }))
     return Object.assign({}, ...pages) as Record<string, Array<{ id: string; title: string }>>

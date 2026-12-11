@@ -3,7 +3,8 @@ from typing import Generator, Optional
 from datetime import datetime
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import jwt, JWTError, ExpiredSignatureError
+import jwt
+from jwt import ExpiredSignatureError, PyJWTError as JWTError
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 from app.core.system_config import system_config

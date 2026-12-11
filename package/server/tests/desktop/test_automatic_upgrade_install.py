@@ -130,7 +130,7 @@ def test_real_install_auto_migrates_repairs_and_cleans_after_normal_start(broken
         response = urllib.request.urlopen(f'http://127.0.0.1:{port}/api/medias/{photo}/file?original=1', timeout=30)
         assert response.status == 200
         assert hashlib.sha256(response.read()).hexdigest() == expected
-        from jose import jwt
+        import jwt
         token = jwt.encode({'sub': owner, 'exp': int(time.time()) + 3600},
                            original_settings['security']['secret_key'],
                            algorithm=original_settings['security'].get('algorithm', 'HS256'))
