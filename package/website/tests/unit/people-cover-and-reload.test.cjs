@@ -122,3 +122,14 @@ test('AC-02: PeopleList only shows skeleton before soloLoaded and performs silen
   const silentCalls = listSource.match(/fetchIdentities\(\{\s*silent:\s*true\s*\}\)/g) || []
   assert.ok(silentCalls.length >= 7, `expected all post-action refreshes to use silent mode, got ${silentCalls.length}`)
 })
+
+test('AC-03: PeopleList header aligns with journal-index-header and liquid-glass segmented toggle', () => {
+  const listSource = fs.readFileSync(path.join(root, 'views/album/people/PeopleList.vue'), 'utf8')
+
+  assert.match(listSource, /class="journal-index-header people-toolbar/)
+  assert.match(listSource, /class="people-view-toggle ts-liquid-glass"/)
+  assert.match(listSource, /data-testid="people-view-toggle"/)
+  assert.match(listSource, /class="people-view-pill"/)
+  assert.doesNotMatch(listSource, /people-toolbar[^"]*bg-gray-50\/90/)
+  assert.doesNotMatch(listSource, /people-view-toggle[^"]*bg-gray-200/)
+})

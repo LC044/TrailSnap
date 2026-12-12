@@ -1,127 +1,147 @@
 <template>
   <div class="mx-auto w-full max-w-screen-2xl ts-browse-page people-list px-[var(--ts-page-gutter)]">
-    <div
-      class="ts-browse-header people-toolbar mb-6 flex flex-row justify-between items-start sm:items-center gap-4 border-gray-200/70 bg-gray-50/90 dark:border-gray-700/70 dark:bg-gray-900/90"
+    <header
+      class="journal-index-header people-toolbar mb-6 flex items-center justify-between gap-3"
       :class="{ 'is-selection-mode': isMergeMode }"
     >
-      <div class="people-toolbar-leading flex items-center gap-3 flex-wrap">
-        <div class="people-title-group flex items-center gap-3 w-full md:w-auto bg-white/80 dark:bg-gray-900/80 backdrop-blur-md px-3 py-1.5 rounded-full shadow-sm border border-gray-200/50 dark:border-gray-700/50">
-          <h1 class="journal-page-title">
+      <div class="people-toolbar-leading flex min-w-0 items-baseline gap-2.5">
+        <div class="people-title-group flex min-w-0 items-baseline gap-2.5">
+          <h1 class="journal-page-title whitespace-nowrap">
             {{ isMergeMode ? `已选择 ${selectedIds.length} 项` : '人物' }}
           </h1>
+          <span
+            v-if="!isMergeMode && peopleHeaderCountText"
+            class="people-title-count hidden sm:inline-block"
+          >
+            {{ peopleHeaderCountText }}
+          </span>
         </div>
+      </div>
 
-        <!-- 个人 / 合影 切换 -->
+      <div class="people-toolbar-controls ml-auto flex shrink-0 items-center gap-2">
+        <!-- 个人 / 合影 分段式液态玻璃切换器 -->
         <div
-          class="people-view-toggle flex rounded-full bg-gray-200 dark:bg-gray-800 p-1"
+          v-show="!isMergeMode"
+          v-glass-refraction
+          class="people-view-toggle ts-liquid-glass"
           role="tablist"
           aria-label="人物视图切换"
           data-testid="people-view-toggle"
         >
+          <span
+            class="people-view-pill"
+            :style="{ transform: `translate3d(${viewLensIndex * 100}%, 0, 0)` }"
+            aria-hidden="true"
+          />
           <button
             v-for="opt in viewOptions"
             :key="opt.value"
+            type="button"
             role="tab"
             :aria-selected="viewMode === opt.value"
-            class="ts-button ts-button-sm"
-            :class="viewMode === opt.value
-              ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
-              : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'"
+            class="people-view-tab"
+            :class="{ 'is-active': viewMode === opt.value }"
             @click="switchView(opt.value)"
           >
             {{ opt.label }}
           </button>
         </div>
-      </div>
-
-      <div v-if="viewMode === 'solo'" v-glass-refraction="!isMergeMode" class="people-actions flex items-center justify-end" :class="!isMergeMode && 'ts-liquid-glass ts-glass-toolbar'">
-        <el-popover
-          v-if="!isMergeMode" 
-          placement="bottom-end"
-          :width="200"
-          trigger="click"
-        >
-          <template #reference>
-            <button
-              type="button"
-              aria-label="筛选人物"
-              class="people-filter-btn ts-glass-button"
-            >
-              <FilterIcon class="w-5 h-5" />
-            </button>
-          </template>
-          
-          <div class="flex flex-col gap-2">
-            <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 px-1">筛选显示</div>
-            <el-checkbox-group v-model="filterOptions" @change="handleFilterChange" class="flex flex-col gap-2">
-              <el-checkbox label="named">已添加姓名</el-checkbox>
-              <el-checkbox label="unnamed">未添加姓名</el-checkbox>
-              <el-checkbox label="hidden">隐藏人物</el-checkbox>
-            </el-checkbox-group>
-          </div>
-        </el-popover>
 
         <div
-          v-if="isMergeMode"
-          class="people-bulk-actions border-gray-200/75 bg-white/70 dark:border-gray-700/80 dark:bg-gray-800/70"
+          v-if="viewMode === 'solo'"
+          v-glass-refraction="!isMergeMode"
+          class="people-actions flex shrink-0 items-center justify-end"
+          :class="isMergeMode ? 'is-merging' : 'ts-liquid-glass ts-glass-toolbar'"
         >
-          <button 
-            type="button"
-            @click="confirmMerge"
-            :disabled="selectedIds.length < 2"
-            class="people-bulk-btn bg-transparent text-primary-600 hover:bg-gray-100 dark:hover:bg-gray-700 md:bg-primary-600 md:text-white md:hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          <el-popover
+            v-if="!isMergeMode"
+            placement="bottom-end"
+            :width="200"
+            trigger="click"
           >
-            <MergeIcon class="w-4 h-4" />
-            <span>合并<span class="hidden md:inline"> ({{ selectedIds.length }})</span></span>
-          </button>
-          
-          <button 
-            type="button"
-            @click="handleBulkHide"
-            :disabled="selectedIds.length === 0"
-            class="people-bulk-btn bg-transparent text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 md:bg-gray-100 md:dark:bg-gray-800 md:hover:bg-gray-200 md:dark:hover:bg-gray-700 disabled:opacity-50 border border-transparent md:border-gray-200 md:dark:border-gray-700"
-          >
-            <EyeOffIcon class="w-4 h-4" />
-            <span>隐藏</span>
-          </button>
+            <template #reference>
+              <button
+                type="button"
+                aria-label="筛选人物"
+                class="people-filter-btn ts-glass-button"
+                :class="{ 'is-filter-active': hasCustomFilter }"
+              >
+                <FilterIcon class="w-5 h-5" />
+              </button>
+            </template>
 
-          <button 
-            type="button"
-            @click="handleBulkShow"
-            :disabled="selectedIds.length === 0"
-            class="people-bulk-btn bg-transparent text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 md:bg-gray-100 md:dark:bg-gray-800 md:hover:bg-gray-200 md:dark:hover:bg-gray-700 disabled:opacity-50 border border-transparent md:border-gray-200 md:dark:border-gray-700"
-          >
-            <EyeIcon class="w-4 h-4" />
-            <span>显示</span>
-          </button>
+            <div class="flex flex-col gap-2">
+              <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 px-1">筛选显示</div>
+              <el-checkbox-group v-model="filterOptions" @change="handleFilterChange" class="flex flex-col gap-2">
+                <el-checkbox label="named">已添加姓名</el-checkbox>
+                <el-checkbox label="unnamed">未添加姓名</el-checkbox>
+                <el-checkbox label="hidden">隐藏人物</el-checkbox>
+              </el-checkbox-group>
+            </div>
+          </el-popover>
 
-          <button 
-            type="button"
-            @click="handleBulkDelete"
-            :disabled="selectedIds.length === 0"
-            class="people-bulk-btn bg-transparent text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 md:bg-red-50 md:dark:bg-red-900/20 md:hover:bg-red-100 md:dark:hover:bg-red-900/40 disabled:opacity-50 border border-transparent md:border-red-200 md:dark:border-red-800/30"
+          <div
+            v-if="isMergeMode"
+            class="people-bulk-actions border-gray-200/80 bg-white/85 dark:border-gray-700/80 dark:bg-gray-800/85"
           >
-            <TrashIcon class="w-4 h-4" />
-            <span>删除</span>
+            <button
+              type="button"
+              @click="confirmMerge"
+              :disabled="selectedIds.length < 2"
+              class="people-bulk-btn bg-transparent text-primary-600 dark:text-primary-400 hover:bg-gray-100 dark:hover:bg-gray-700 md:bg-primary-600 md:text-white md:dark:text-white md:hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <MergeIcon class="w-4 h-4" />
+              <span>合并<span class="hidden md:inline"> ({{ selectedIds.length }})</span></span>
+            </button>
+
+            <button
+              type="button"
+              @click="handleBulkHide"
+              :disabled="selectedIds.length === 0"
+              class="people-bulk-btn bg-transparent text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 md:bg-gray-100/90 md:dark:bg-gray-800 md:hover:bg-gray-200/80 md:dark:hover:bg-gray-700 disabled:opacity-50 border border-transparent md:border-gray-200/80 md:dark:border-gray-700"
+            >
+              <EyeOffIcon class="w-4 h-4" />
+              <span>隐藏</span>
+            </button>
+
+            <button
+              type="button"
+              @click="handleBulkShow"
+              :disabled="selectedIds.length === 0"
+              class="people-bulk-btn bg-transparent text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 md:bg-gray-100/90 md:dark:bg-gray-800 md:hover:bg-gray-200/80 md:dark:hover:bg-gray-700 disabled:opacity-50 border border-transparent md:border-gray-200/80 md:dark:border-gray-700"
+            >
+              <EyeIcon class="w-4 h-4" />
+              <span>显示</span>
+            </button>
+
+            <button
+              type="button"
+              @click="handleBulkDelete"
+              :disabled="selectedIds.length === 0"
+              class="people-bulk-btn bg-transparent text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 md:bg-red-50 md:dark:bg-red-900/20 md:hover:bg-red-100 md:dark:hover:bg-red-900/40 disabled:opacity-50 border border-transparent md:border-red-200 md:dark:border-red-800/30"
+            >
+              <TrashIcon class="w-4 h-4" />
+              <span>删除</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            @click="toggleMergeMode"
+            :aria-label="isMergeMode ? '完成批量操作' : '批量操作人物'"
+            :class="[
+              'people-mode-btn ts-glass-button text-sm font-medium',
+              isMergeMode
+                ? 'is-active-merge text-primary-600 dark:text-primary-400'
+                : ''
+            ]"
+          >
+            <EditIcon class="w-5 h-5" />
+            <span>{{ isMergeMode ? '完成' : '编辑人物' }}</span>
           </button>
         </div>
-        
-        <button 
-          type="button"
-          @click="toggleMergeMode"
-          :aria-label="isMergeMode ? '完成批量操作' : '批量操作人物'"
-          :class="[
-            'people-mode-btn ts-glass-button text-sm font-medium',
-            isMergeMode 
-              ? 'bg-transparent dark:bg-transparent border-transparent text-primary-600 shadow-none'
-              : ''
-          ]"
-        >
-          <EditIcon class="w-5 h-5" />
-          <span>{{ isMergeMode ? '完成' : '编辑人物' }}</span>
-        </button>
       </div>
-    </div>
+    </header>
 
     <!-- 个人：头像网格 -->
     <template v-if="viewMode === 'solo'">
@@ -305,7 +325,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onActivated, nextTick } from 'vue'
+import { computed, ref, onMounted, onActivated, nextTick } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { faceApi, mergeIdentityPatch } from '@/api/face'
 import { privacyApi } from '@/api/privacy'
@@ -362,10 +382,21 @@ const loadSavedViewMode = (): PeopleViewMode => {
   return 'solo'
 }
 const viewMode = ref<PeopleViewMode>(loadSavedViewMode())
+const viewLensIndex = computed(() =>
+  Math.max(0, viewOptions.findIndex(opt => opt.value === viewMode.value))
+)
 const groupAlbums = ref<GroupAlbumItem[]>([])
 const groupLoaded = ref(false)
 const groupDirty = ref(false)
 const soloLoaded = ref(false)
+const peopleHeaderCountText = computed(() => {
+  if (viewMode.value === 'solo') {
+    if (!soloLoaded.value || identities.value.length === 0) return ''
+    return `共 ${identities.value.length.toLocaleString('zh-CN')} 位`
+  }
+  if (!groupLoaded.value || groupAlbums.value.length === 0) return ''
+  return `共 ${groupAlbums.value.length.toLocaleString('zh-CN')} 组`
+})
 let soloFetchSeq = 0
 let groupFetchSeq = 0
 let syncedSoloFacesRev = -1
@@ -449,6 +480,10 @@ try {
 } catch (e) {
   console.error('Failed to load filter options', e)
 }
+const hasCustomFilter = computed(() => {
+  const opts = filterOptions.value
+  return opts.length !== 2 || !opts.includes('named') || !opts.includes('unnamed')
+})
 
 const editDialogVisible = ref(false)
 const currentEditingIdentity = ref<FaceIdentity | null>(null)
@@ -821,22 +856,134 @@ onActivated(() => {
 </script>
 
 <style scoped>
+.people-title-group {
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.people-title-count {
+  color: var(--ts-color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 液态玻璃分段式视图切换器（个人 · 合影），与右侧玻璃胶囊工具栏保持等高与同材质 */
+.people-view-toggle {
+  --glass-tint: var(--ts-glass-control);
+  --people-tab-w: 56px;
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(2, var(--people-tab-w));
+  align-items: center;
+  flex-shrink: 0;
+  height: calc(var(--ts-toolbar-control-size) + var(--ts-toolbar-padding) * 2 + 2px);
+  padding: 3px;
+  border-radius: var(--ts-radius-pill);
+}
+
+.people-view-pill {
+  position: absolute;
+  z-index: 0;
+  inset: 3px auto 3px 3px;
+  width: var(--people-tab-w);
+  border-radius: var(--ts-radius-pill);
+  background: color-mix(in srgb, var(--ts-color-surface) 90%, var(--theme-primary, #0ea5e9) 10%);
+  box-shadow:
+    0 2px 8px rgb(15 23 42 / 0.09),
+    inset 0 0 0 1px rgba(var(--theme-rgb, 14, 165, 233), 0.18),
+    inset 0 1px 0.5px var(--ts-glass-highlight);
+  transition: transform 340ms var(--ts-ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+:global(html.dark) .people-view-pill {
+  background: rgba(var(--theme-rgb, 14, 165, 233), 0.24);
+  box-shadow:
+    0 2px 10px rgb(0 0 0 / 0.35),
+    inset 0 0 0 1px rgba(var(--theme-rgb, 14, 165, 233), 0.32),
+    inset 0 1px 0.5px rgb(255 255 255 / 0.18);
+}
+
+.people-view-tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ts-radius-pill);
+  background: transparent;
+  color: var(--ts-color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 180ms ease;
+}
+
+.people-view-tab:hover {
+  color: var(--ts-color-text);
+}
+
+.people-view-tab.is-active {
+  color: var(--ts-journal-accent-text);
+  font-weight: 700;
+}
+
+.people-view-tab:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.people-filter-btn.is-filter-active {
+  color: var(--ts-journal-accent-text);
+  background: var(--ts-journal-active);
+}
+
+.people-actions.is-merging {
+  gap: 0.5rem;
+}
+
+@media (min-width: 768px) {
+  .people-toolbar.is-selection-mode {
+    flex-wrap: wrap;
+    row-gap: 0.625rem;
+  }
+}
+
+.people-mode-btn.is-active-merge {
+  padding-inline: 14px;
+  border: 1px solid var(--ts-color-border);
+  background: var(--ts-color-surface);
+  box-shadow: var(--ts-shadow-card);
+}
+
+.people-mode-btn.is-active-merge:hover {
+  background: var(--ts-journal-active);
+}
 
 .people-bulk-actions {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
+  padding: 3px;
+  border-width: 1px;
+  border-radius: var(--ts-radius-pill);
+  box-shadow: var(--ts-shadow-card);
 }
 
 .people-bulk-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  border-radius: 0.5rem;
-  padding: 0.375rem 0.75rem;
-  font-size: 0.875rem;
+  min-height: 36px;
+  border-radius: var(--ts-radius-pill);
+  padding: 0.375rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 550;
   line-height: 1.25rem;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   transition: all 180ms ease;
 }
 
@@ -845,20 +992,6 @@ onActivated(() => {
   box-shadow: 0 0 0 2px var(--theme-primary), 0 0 0 4px rgb(255 255 255 / 0.9);
 }
 
-.people-title-group {
-  width: auto;
-  min-width: 0;
-  min-height: var(--ts-control-md);
-  flex-shrink: 0;
-  gap: 2px;
-  padding: 0;
-  border-color: transparent;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-.people-title-group button { padding: 8px; background: transparent !important; }
 /* 移动端普通态保持单行，进入批量态后才展开第二行操作栏。 */
 @media (max-width: 767px) {
   .people-list:not(.people-immersive) {
@@ -872,22 +1005,26 @@ onActivated(() => {
     z-index: 30;
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin: 0 calc(-1 * var(--ts-page-gutter)) 1.5rem;
+    gap: 8px;
+    margin: 0 calc(-1 * var(--ts-page-gutter)) 1.25rem;
     padding: var(--ts-header-padding) var(--ts-page-gutter);
-    border-bottom-width: 1px;
-    box-shadow: 0 8px 24px rgb(15 23 42 / 0.04);
-    backdrop-filter: blur(20px) saturate(165%);
-    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    background: color-mix(in srgb, var(--ts-color-page) 86%, transparent);
+    border-bottom: 1px solid var(--ts-color-divider);
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
   }
 
   .people-toolbar-leading {
     display: flex;
     min-width: 0;
     flex: 1;
-    align-items: center;
+    align-items: baseline;
     gap: 6px;
     flex-wrap: nowrap;
+  }
+
+  .people-toolbar-controls {
+    gap: 6px;
   }
 
   .people-actions {
@@ -898,38 +1035,25 @@ onActivated(() => {
     flex-wrap: nowrap;
   }
 
-
-  .people-back-btn {
-    display: inline-flex;
-    width: var(--ts-control-md);
-    height: var(--ts-control-md);
-    align-items: center;
-    justify-content: center;
-    margin-left: -6px;
-    padding: 0;
-    background: transparent;
-  }
-
   .people-view-toggle {
-    flex-shrink: 0;
-    padding: 3px;
+    --ts-toolbar-control-size: 32px;
+    --people-tab-w: 46px;
   }
 
-  .people-view-toggle button {
-    min-width: 48px;
-    min-height: var(--ts-toolbar-control-size);
-    padding: 0 10px;
+  .people-view-tab {
+    padding: 0 6px;
+    font-size: 12.5px;
+  }
+
+  .people-view-tab::after {
+    content: '';
+    position: absolute;
+    inset: -5px -2px;
   }
 
   .people-filter-btn,
   .people-mode-btn {
     min-height: var(--ts-toolbar-control-size);
-  }
-
-  .people-filter-btn {
-    width: var(--ts-control-md);
-    border-radius: 9999px;
-    background: transparent;
   }
 
   .people-mode-btn {
@@ -954,6 +1078,7 @@ onActivated(() => {
   }
 
   .is-selection-mode .people-toolbar-leading,
+  .is-selection-mode .people-toolbar-controls,
   .is-selection-mode .people-actions {
     display: contents;
   }
@@ -983,7 +1108,7 @@ onActivated(() => {
 
   .people-bulk-actions .people-bulk-btn {
     min-width: 0;
-    min-height: 48px;
+    min-height: 44px;
     justify-content: center;
     border-radius: 12px;
     padding: 0 6px;
@@ -995,6 +1120,10 @@ onActivated(() => {
   }
 
   @media (max-width: 359px) {
+    .people-view-toggle {
+      --people-tab-w: 40px;
+    }
+
     .people-mode-btn {
       width: var(--ts-control-md);
       justify-content: center;
@@ -1044,6 +1173,5 @@ onActivated(() => {
 @media (max-width: 639px) {
   .people-actions:not(:has(.people-bulk-actions)) .people-mode-btn { width: var(--ts-toolbar-control-size); padding: 0; }
   .people-actions:not(:has(.people-bulk-actions)) .people-mode-btn span { display: none; }
-  .people-view-toggle button { min-width: 40px; padding-inline: 6px; }
 }
 </style>
