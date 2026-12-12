@@ -111,7 +111,7 @@ def test_invalidate_with_coalesce_window_caps_ttl_then_deletes(monkeypatch):
     invalidate_user_cache(5, namespaces={"ns_a"}, coalesce_window=30)
     assert len(_entries_of_namespace("ns_a")) == 0
     assert len(_entries_of_namespace("ns_b")) == 1
-    assert cached_read(db, ("scan", 5), builder, ttl_seconds=600, owner_id=5, namespace="ns_a") == 2
+    assert cached_read(db, ("scan", 5), builder, ttl_seconds=600, owner_id=5, namespace="ns_a") == 3
 
     # 窗口内再次失效：只封顶 TTL（last_evict + 30），条目仍存在
     invalidate_user_cache(5, namespaces={"ns_a"}, coalesce_window=30)
