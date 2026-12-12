@@ -235,18 +235,18 @@ test.describe('P1 - 照片流核心功能', () => {
   test('2.1.8 筛选面板 - 按年份筛选后 API 调用带 years 参数', async ({ page, request }, testInfo) => {
     const probe = await requirePhotos(request, testInfo, 1, 50)
     if (!probe.ok) return
-    await page.goto('/photos')
-
-    // 先等可用筛选加载（GET /api/stats/filters 触发 availableFilters）
-    await page.waitForResponse(
-      (res) => res.url().includes('/api/stats/filters') && res.status() === 200,
+    // 在 goto 前挂好监听，避免后端缓存极速返回或按需空闲预热时序导致漏捕 /api/stats/filters
+    const filtersReady = page.waitForResponse(
+      (res) => res.url().includes('/api/stats/filters') && (res.status() === 200 || res.status() === 304),
       { timeout: 15_000 },
     )
+    await page.goto('/photos')
 
-    // 打开筛选面板
+    // 打开筛选面板并等待可用筛选加载完成
     const filterBtn = page.locator('main').getByTitle('筛选').first()
     await expect(filterBtn).toBeVisible({ timeout: 10_000 })
     await filterBtn.click()
+    await filtersReady
 
     // 监听 /api/stats/timeline 调用（toggleFilter 会调 loadPhotos(true) -> fetchTimelineStats）
     let sawFilteredRequest = false

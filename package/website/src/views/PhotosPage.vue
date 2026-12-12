@@ -414,8 +414,49 @@ onBeforeRouteLeave((_to, from) => {
   }
 })
 
+let filterWarmupTimer: ReturnType<typeof setTimeout> | null = null
+let filterWarmupIdleHandle: number | null = null
+
+const clearPendingFilterWarmup = () => {
+  if (filterWarmupTimer !== null) {
+    clearTimeout(filterWarmupTimer)
+    filterWarmupTimer = null
+  }
+  if (filterWarmupIdleHandle !== null) {
+    const cancelIdle = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback
+    if (typeof cancelIdle === 'function') {
+      cancelIdle(filterWarmupIdleHandle)
+    } else {
+      clearTimeout(filterWarmupIdleHandle)
+    }
+    filterWarmupIdleHandle = null
+  }
+}
+
+const scheduleIdleFilterWarmup = () => {
+  clearPendingFilterWarmup()
+  if (revisionStore.isScanBurstActive) return
+  filterWarmupTimer = setTimeout(() => {
+    filterWarmupTimer = null
+    if (!pageActive.value || revisionStore.isScanBurstActive) return
+    const reqIdle = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+    }).requestIdleCallback
+    const run = () => {
+      filterWarmupIdleHandle = null
+      if (!pageActive.value || revisionStore.isScanBurstActive) return
+      if (!photoStore.availableFilters) {
+        void photoStore.fetchAvailableFilters()
+      }
+    }
+    filterWarmupIdleHandle =
+      typeof reqIdle === 'function' ? reqIdle(run, { timeout: 600 }) : window.setTimeout(run, 60)
+  }, 180)
+}
+
 watch(showFilterPanel, (open) => {
   if (open) {
+    clearPendingFilterWarmup()
     void photoStore.fetchAvailableFilters()
   }
 })
@@ -438,9 +479,11 @@ const initData = () => {
   initializeTimePreferences()
   // 从路由查询参数应用筛选条件（如存储中心跳转过来的“截图/视频/实况图”）
   applyQueryFilters()
-  // Initial Load: lazy-load filter options only when filter panel is open or query filters are active
+  // Initial Load: fetch immediately when filter panel/query is active; otherwise warm in idle frame after first paint
   if (showFilterPanel.value || hasActiveFilters.value) {
     void photoStore.fetchAvailableFilters()
+  } else {
+    scheduleIdleFilterWarmup()
   }
   void store.fetchAlbums()
   photoStore.loadPhotos(true)
@@ -486,12 +529,14 @@ onDeactivated(() => {
   pageActive.value = false
   unbindScrollActivityTracker()
   clearPendingAutoRefresh()
+  clearPendingFilterWarmup()
 })
 
 onUnmounted(() => {
   pageActive.value = false
   unbindScrollActivityTracker()
   clearPendingAutoRefresh()
+  clearPendingFilterWarmup()
   // photoStore.resetAll() // 移除销毁时的清空，让 keep-alive 保持数据
 })
 </script>
