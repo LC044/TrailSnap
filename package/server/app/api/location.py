@@ -262,12 +262,13 @@ def get_scenes_list(
     获取所有景区详细信息（包含多边形坐标）。
     """
     from app.core.read_cache import cached_read
+    from app.db.models.scene import Scene as SceneModel
 
     data = cached_read(
         db,
         ("locations_scenes_list", str(current_user.id), skip, limit, start_date, end_date),
         lambda: [
-            scene_schemas.Scene.model_validate(s)
+            scene_schemas.Scene.model_validate(s) if isinstance(s, SceneModel) else s
             for s in scene_crud.get_scenes(db, skip, limit, start_date, end_date, owner_id=current_user.id)
         ],
         ttl_seconds=60.0,

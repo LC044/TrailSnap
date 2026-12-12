@@ -152,11 +152,18 @@ def list_person_timeline_hides(id: UUID, with_id: Optional[UUID] = None,
     rows = db.query(PersonTimelineHide).filter_by(owner_id=current_user.id, person_a_id=first, person_b_id=second).order_by(PersonTimelineHide.start_at.desc()).all()
     if not rows:
         return BaseResponse.success([])
+    base_q = person_timeline.photo_query(db, current_user.id, first, second, include_hidden=True)
+    if len(rows) == 1:
+        row = rows[0]
+        return BaseResponse.success([{
+            "id": str(row.id),
+            "start_at": row.start_at.isoformat(),
+            "end_at": row.end_at.isoformat(),
+            "photo_count": base_q.filter(Photo.photo_time >= row.start_at, Photo.photo_time < row.end_at).count(),
+        }])
     photo_times = sorted(
         t
-        for (t,) in person_timeline.photo_query(db, current_user.id, first, second, include_hidden=True)
-        .with_entities(Photo.photo_time)
-        .all()
+        for (t,) in base_q.with_entities(Photo.photo_time).all()
         if t is not None
     )
     return BaseResponse.success([{

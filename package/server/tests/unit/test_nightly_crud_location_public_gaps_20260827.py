@@ -35,6 +35,7 @@ pytestmark = [pytest.mark.smoke, pytest.mark.module_location]
 
 def _chained(*, terminal=None, all_rows=None):
     q = MagicMock(name="query")
+    q.options.return_value = q
     q.filter.return_value = q
     q.select_from.return_value = q
     q.join.return_value = q

@@ -61,22 +61,28 @@ SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 
 @event.listens_for(SessionLocal, "before_flush")
-def _encode_portable_photo_paths(session, _context, _instances):
+def _track_dirty_domains_before_flush(session, _context, _instances):
+    info = getattr(session, "info", None)
+    if info is None:
+        return
     from app.core.domain_revision import domains_for_table, extract_entity_owner_id, record_dirty_domains
 
-    for item in session.new:
+    for item in getattr(session, "new", ()):
         domains = domains_for_table(getattr(item, "__tablename__", None))
         if domains:
-            record_dirty_domains(session.info, extract_entity_owner_id(item), domains)
-    for item in session.dirty:
+            record_dirty_domains(info, extract_entity_owner_id(item), domains)
+    for item in getattr(session, "dirty", ()):
         domains = domains_for_table(getattr(item, "__tablename__", None))
         if domains and session.is_modified(item, include_collections=False):
-            record_dirty_domains(session.info, extract_entity_owner_id(item), domains)
-    for item in session.deleted:
+            record_dirty_domains(info, extract_entity_owner_id(item), domains)
+    for item in getattr(session, "deleted", ()):
         domains = domains_for_table(getattr(item, "__tablename__", None))
         if domains:
-            record_dirty_domains(session.info, extract_entity_owner_id(item), domains)
+            record_dirty_domains(info, extract_entity_owner_id(item), domains)
 
+
+@event.listens_for(SessionLocal, "before_flush")
+def _encode_portable_photo_paths(session, _context, _instances):
     from app.service.storage_paths import portable_enabled, apply_photo_reference
     if not portable_enabled():
         return
@@ -88,7 +94,10 @@ def _encode_portable_photo_paths(session, _context, _instances):
 
 @event.listens_for(SessionLocal, "after_commit")
 def _invalidate_caches_after_commit(session):
-    dirty_map = session.info.pop("_dirty_domain_owners", None)
+    info = getattr(session, "info", None)
+    if not info:
+        return
+    dirty_map = info.pop("_dirty_domain_owners", None)
     if not dirty_map:
         return
     try:
@@ -100,8 +109,14 @@ def _invalidate_caches_after_commit(session):
 
 
 @event.listens_for(SessionLocal, "after_rollback")
+def _discard_dirty_domains_after_rollback(session):
+    info = getattr(session, "info", None)
+    if info is not None:
+        info.pop("_dirty_domain_owners", None)
+
+
+@event.listens_for(SessionLocal, "after_rollback")
 def _clear_rolled_back_storage_roots(session):
-    session.info.pop("_dirty_domain_owners", None)
     # Root registration shares the photo transaction. Do not reuse a cached FK
     # after a failed upload rolled back the corresponding storage_roots insert.
     from app.service.storage_paths import portable_enabled, _roots
