@@ -74,8 +74,14 @@ export function useVirtualLayout(options: UseVirtualLayoutOptions) {
 
   const sortedTimelineItems = computed<TimelineItem[]>(() => {
     if (!timelineStats.value?.timeline) return []
+    const maxPlausibleYear = new Date().getFullYear() + 1
+    const yearRank = (y: number) => (y <= 0 ? 0 : y > maxPlausibleYear ? 1 : 2)
     return [...timelineStats.value.timeline].sort((a, b) => {
-      if (a.year !== b.year) return b.year - a.year
+      if (a.year !== b.year) {
+        const rDiff = yearRank(b.year) - yearRank(a.year)
+        if (rDiff !== 0) return rDiff
+        return b.year - a.year
+      }
       if (a.month !== b.month) return b.month - a.month
       return b.day - a.day
     })

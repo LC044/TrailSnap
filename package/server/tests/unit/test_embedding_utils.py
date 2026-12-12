@@ -15,7 +15,7 @@ def test_get_embedding_returns_first_vector_and_sets_timeouts():
     with patch.object(embedding.config_manager, "get_user_config", return_value=_config()), patch.object(embedding.requests, "post", return_value=response) as post:
         result = embedding.get_embedding("trail", 7, object())
     assert result == [0.1, 0.2]
-    post.assert_called_once_with("http://ai.local/embedding/text", json={"texts": ["trail"]}, timeout=(5, 30))
+    post.assert_called_once_with("http://ai.local/embedding/text", json={"texts": ["trail"], "cache": True}, timeout=(5, 30))
 
 def test_get_embedding_wraps_non_200_response(caplog):
     response = SimpleNamespace(

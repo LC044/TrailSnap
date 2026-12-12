@@ -246,7 +246,7 @@ def _write_gps_back(db: Session, photo_id: UUID, user_id: UUID, latitude, longit
 def get_photo_metadata(db: Session, photo_id: UUID, user_id: UUID = None):
     query = (
         db.query(PhotoMetadata)
-        .options(joinedload(PhotoMetadata.exif_record))
+        .options(joinedload(PhotoMetadata.exif_record), joinedload(PhotoMetadata.photo))
         .join(Photo)
         .filter(PhotoMetadata.photo_id == photo_id, visible_photo())
     )
@@ -417,36 +417,33 @@ def get_filter_options(db: Session, user_id: UUID):
 
     if is_sqlite_session(db):
         p_tbl = Photo.__table__.c
-        vis_q = select(p_tbl.id, p_tbl.photo_time).where(
-            p_tbl.owner_id == user_id,
-            p_tbl.is_deleted == false(),
-            covering_visible_photo(p_tbl),
-        )
+        uid_str = str(user_id)
         years_set = {
             int(y)
             for (y,) in db.execute(
-                select(func.distinct(func.extract("year", p_tbl.photo_time))).where(
+                select(func.distinct(func.substr(p_tbl.photo_time, 1, 4))).where(
                     p_tbl.owner_id == user_id,
                     p_tbl.is_deleted == false(),
                     covering_visible_photo(p_tbl),
                     p_tbl.photo_time.isnot(None),
                 )
             ).all()
-            if y is not None
+            if y is not None and str(y).strip().lstrip("-").isdigit()
         }
-        vis_cte = (
-            select(p_tbl.id)
-            .where(p_tbl.owner_id == user_id, p_tbl.is_deleted == false(), covering_visible_photo(p_tbl))
-            .cte("vis_filter_photos")
-            .prefix_with("MATERIALIZED", dialect="sqlite")
-        )
-        pm_table = PhotoMetadata.__table__
-        pm_tbl = pm_table.c
+
         mm_rows = db.execute(
-            select(pm_tbl.make, pm_tbl.model)
-            .distinct()
-            .select_from(pm_table.join(vis_cte, vis_cte.c.id == pm_tbl.photo_id))
-            .where((pm_tbl.make.isnot(None)) | (pm_tbl.model.isnot(None)))
+            text("""
+                SELECT DISTINCT pm.make, pm.model
+                FROM photo_metadata pm
+                CROSS JOIN photos p
+                  ON p.id = pm.photo_id
+                WHERE (pm.make IS NOT NULL OR pm.model IS NOT NULL)
+                  AND p.owner_id = :uid
+                  AND p.is_deleted = 0
+                  AND p.is_hidden = 0
+                  AND p.vault_id IS NULL
+            """),
+            {"uid": uid_str},
         ).all()
         makes_set = {r[0] for r in mm_rows if r[0]}
         models_set = {r[1] for r in mm_rows if r[1]}
@@ -464,26 +461,120 @@ def get_filter_options(db: Session, user_id: UUID):
                   AND p.vault_id IS NULL
                 GROUP BY pm.city
             """),
-            {"uid": str(user_id)},
+            {"uid": uid_str},
+        ).all()
+        cities = _sorted_by_usage(city_rows)
+
+        # In typical personal/desktop libraries >99% of photos belong to :uid and are visible;
+        # excluding the tiny complement set avoids 138k+ 6-column B-tree seeks into photos.
+        non_vis_count = int(
+            db.execute(
+                text("""
+                    SELECT COUNT(*) FROM photos
+                    WHERE owner_id IS NULL OR owner_id != :uid OR is_deleted != 0 OR is_hidden != 0 OR vault_id IS NOT NULL
+                """),
+                {"uid": uid_str},
+            ).scalar() or 0
+        )
+        if non_vis_count <= 5000:
+            category_rows = db.execute(
+                text("""
+                    WITH excluded_photos AS MATERIALIZED (
+                        SELECT id FROM photos
+                        WHERE owner_id IS NULL OR owner_id != :uid OR is_deleted != 0 OR is_hidden != 0 OR vault_id IS NOT NULL
+                    )
+                    SELECT pt.tag_name, COUNT(*) AS photo_count
+                    FROM photo_tags pt
+                    CROSS JOIN photo_tag_relations ptr
+                      ON ptr.tag_id = pt.id AND ptr.is_deleted = false
+                    WHERE pt.is_deleted = 0
+                      AND ptr.photo_id NOT IN (SELECT id FROM excluded_photos)
+                    GROUP BY pt.tag_name
+                """),
+                {"uid": uid_str},
+            ).all()
+        else:
+            category_rows = db.execute(
+                text("""
+                    SELECT pt.tag_name, COUNT(*) AS photo_count
+                    FROM photo_tags pt
+                    CROSS JOIN photo_tag_relations ptr
+                      ON ptr.tag_id = pt.id AND ptr.is_deleted = false
+                    CROSS JOIN photos p
+                      ON p.id = ptr.photo_id
+                    WHERE pt.is_deleted = 0
+                      AND (pt.owner_id = :uid OR pt.owner_id IS NULL)
+                      AND p.owner_id = :uid
+                      AND p.is_deleted = 0
+                      AND p.is_hidden = 0
+                      AND p.vault_id IS NULL
+                    GROUP BY pt.tag_name
+                """),
+                {"uid": uid_str},
+            ).all()
+        categories = _sorted_by_usage(category_rows)
+    elif isinstance(db, Session):
+        p_tbl = Photo.__table__.c
+        pm_tbl = PhotoMetadata.__table__.c
+        pt_tbl = PhotoTag.__table__.c
+        ptr_tbl = PhotoTagRelation.__table__.c
+
+        years_set = {
+            int(y)
+            for (y,) in db.execute(
+                select(func.distinct(func.extract("year", p_tbl.photo_time))).where(
+                    p_tbl.owner_id == user_id,
+                    p_tbl.is_deleted == false(),
+                    visible_photo(p_tbl),
+                    p_tbl.photo_time.isnot(None),
+                )
+            ).all()
+            if y is not None
+        }
+
+        mm_rows = db.execute(
+            select(pm_tbl.make, pm_tbl.model)
+            .distinct()
+            .select_from(PhotoMetadata.__table__.join(Photo.__table__, p_tbl.id == pm_tbl.photo_id))
+            .where(
+                (pm_tbl.make.isnot(None)) | (pm_tbl.model.isnot(None)),
+                p_tbl.owner_id == user_id,
+                p_tbl.is_deleted == false(),
+                visible_photo(p_tbl),
+            )
+        ).all()
+        makes_set = {r[0] for r in mm_rows if r[0]}
+        models_set = {r[1] for r in mm_rows if r[1]}
+
+        city_rows = db.execute(
+            select(pm_tbl.city, func.count().label("photo_count"))
+            .select_from(PhotoMetadata.__table__.join(Photo.__table__, p_tbl.id == pm_tbl.photo_id))
+            .where(
+                pm_tbl.city.isnot(None),
+                pm_tbl.city != "",
+                p_tbl.owner_id == user_id,
+                p_tbl.is_deleted == false(),
+                visible_photo(p_tbl),
+            )
+            .group_by(pm_tbl.city)
         ).all()
         cities = _sorted_by_usage(city_rows)
 
         category_rows = db.execute(
-            text("""
-                SELECT pt.tag_name, COUNT(*) AS photo_count
-                FROM photo_tags pt
-                CROSS JOIN photo_tag_relations ptr
-                  ON ptr.tag_id = pt.id AND ptr.is_deleted = false
-                CROSS JOIN photos p
-                  ON p.id = ptr.photo_id
-                WHERE pt.is_deleted = 0
-                  AND p.owner_id = :uid
-                  AND p.is_deleted = 0
-                  AND p.is_hidden = 0
-                  AND p.vault_id IS NULL
-                GROUP BY pt.tag_name
-            """),
-            {"uid": str(user_id)},
+            select(pt_tbl.tag_name, func.count().label("photo_count"))
+            .select_from(
+                PhotoTag.__table__
+                .join(PhotoTagRelation.__table__, ptr_tbl.tag_id == pt_tbl.id)
+                .join(Photo.__table__, p_tbl.id == ptr_tbl.photo_id)
+            )
+            .where(
+                pt_tbl.is_deleted == false(),
+                ptr_tbl.is_deleted == false(),
+                p_tbl.owner_id == user_id,
+                p_tbl.is_deleted == false(),
+                visible_photo(p_tbl),
+            )
+            .group_by(pt_tbl.tag_name)
         ).all()
         categories = _sorted_by_usage(category_rows)
     else:
@@ -548,31 +639,202 @@ def get_filter_options(db: Session, user_id: UUID):
     file_types = [t.value for t in FileType] + ['panorama']
 
     from app.db.models.face import FaceIdentity
-
     from app.crud.face import _identity_photo_counts
-    counts = _identity_photo_counts(db, owner_id=user_id, active_only=True)
-    # Prefer the configured avatar; fall back to another active face if needed.
-    avatars = db.query(
-        Face.face_identity_id, Face.photo_id, Face.face_rect,
-        func.row_number().over(partition_by=Face.face_identity_id, order_by=(
-            case((Face.id == FaceIdentity.default_face_id, 0), else_=1), Face.id
-        )).label('rank'),
-    ).join(Photo, Photo.id == Face.photo_id).join(
-        FaceIdentity, FaceIdentity.id == Face.face_identity_id
-    ).filter(Photo.owner_id == user_id, Photo.is_deleted.is_(False), visible_photo(),
-             Face.is_deleted.is_(False), FaceIdentity.owner_id == user_id,
-             FaceIdentity.is_deleted.is_(False)).subquery()
-    photo_count = func.coalesce(counts.c.count, 0)
-    person_rows = db.query(FaceIdentity.id, FaceIdentity.identity_name,
-                           photo_count.label('photo_count'), avatars.c.photo_id, avatars.c.face_rect).outerjoin(
-        counts, counts.c.face_identity_id == FaceIdentity.id
-    ).outerjoin(avatars, (avatars.c.face_identity_id == FaceIdentity.id) & (avatars.c.rank == 1)).filter(
-        FaceIdentity.owner_id == user_id, FaceIdentity.is_deleted.is_(False),
-    ).order_by(photo_count.desc(), FaceIdentity.identity_name, FaceIdentity.id).all()
-    person_options = [dict(id=str(row.id), name=(row.identity_name or '').strip() or '未命名',
-                           photo_count=row.photo_count,
-                           photo_id=str(row.photo_id) if row.photo_id else None,
-                           face_rect=row.face_rect) for row in person_rows]
+
+    if is_sqlite_session(db):
+        import json as _json
+        uid_str = str(user_id)
+        sqlite_person_rows = db.execute(
+            text("""
+                WITH vis_faces AS (
+                    SELECT f.face_identity_id, COUNT(DISTINCT f.photo_id) AS cnt
+                    FROM faces f
+                    CROSS JOIN photos p ON p.id = f.photo_id
+                    WHERE f.face_identity_id IS NOT NULL
+                      AND f.is_deleted = false
+                      AND p.owner_id = :uid
+                      AND p.is_deleted = 0
+                      AND p.is_hidden = 0
+                      AND p.vault_id IS NULL
+                    GROUP BY f.face_identity_id
+                )
+                SELECT
+                    fi.id AS id,
+                    fi.identity_name AS identity_name,
+                    COALESCE(vf.cnt, 0) AS photo_count,
+                    CASE WHEN dp.id IS NOT NULL THEN df.photo_id ELSE NULL END AS photo_id,
+                    CASE WHEN dp.id IS NOT NULL THEN df.face_rect ELSE NULL END AS face_rect
+                FROM face_identities fi
+                LEFT JOIN vis_faces vf ON vf.face_identity_id = fi.id
+                LEFT JOIN faces df ON df.id = fi.default_face_id AND df.is_deleted = false
+                LEFT JOIN photos dp
+                  ON dp.id = df.photo_id
+                 AND dp.owner_id = :uid
+                 AND dp.is_deleted = 0
+                 AND dp.is_hidden = 0
+                 AND dp.vault_id IS NULL
+                WHERE fi.owner_id = :uid
+                  AND fi.is_deleted = 0
+                ORDER BY photo_count DESC, fi.identity_name ASC, fi.id ASC
+            """),
+            {"uid": uid_str},
+        ).mappings().all()
+
+        missing_avatar_ids = [
+            row["id"]
+            for row in sqlite_person_rows
+            if row["photo_count"] > 0 and row["photo_id"] is None
+        ]
+        fallback_avatars = {}
+        if missing_avatar_ids:
+            placeholders = ", ".join(f":id{i}" for i in range(len(missing_avatar_ids)))
+            params = {"uid": uid_str, **{f"id{i}": mid for i, mid in enumerate(missing_avatar_ids)}}
+            fb_rows = db.execute(
+                text(f"""
+                    SELECT face_identity_id, photo_id, face_rect FROM (
+                        SELECT
+                            f.face_identity_id,
+                            f.photo_id,
+                            f.face_rect,
+                            ROW_NUMBER() OVER (PARTITION BY f.face_identity_id ORDER BY f.id ASC) AS rn
+                        FROM faces f
+                        CROSS JOIN photos p ON p.id = f.photo_id
+                        WHERE f.face_identity_id IN ({placeholders})
+                          AND f.is_deleted = false
+                          AND p.owner_id = :uid
+                          AND p.is_deleted = 0
+                          AND p.is_hidden = 0
+                          AND p.vault_id IS NULL
+                    ) WHERE rn = 1
+                """),
+                params,
+            ).mappings().all()
+            fallback_avatars = {r["face_identity_id"]: (r["photo_id"], r["face_rect"]) for r in fb_rows}
+
+        person_options = []
+        for row in sqlite_person_rows:
+            pid = row["photo_id"]
+            frect = row["face_rect"]
+            if pid is None and row["id"] in fallback_avatars:
+                pid, frect = fallback_avatars[row["id"]]
+            if isinstance(frect, str):
+                try:
+                    frect = _json.loads(frect)
+                except Exception:
+                    pass
+            person_options.append(
+                dict(
+                    id=str(row["id"]),
+                    name=(row["identity_name"] or '').strip() or '未命名',
+                    photo_count=int(row["photo_count"] or 0),
+                    photo_id=str(pid) if pid else None,
+                    face_rect=frect,
+                )
+            )
+    elif isinstance(db, Session):
+        uid_str = str(user_id)
+        pg_person_rows = db.execute(
+            text("""
+                WITH vis_faces AS (
+                    SELECT f.face_identity_id, COUNT(DISTINCT f.photo_id) AS cnt
+                    FROM faces f
+                    JOIN photos p ON p.id = f.photo_id
+                    WHERE f.face_identity_id IS NOT NULL
+                      AND f.is_deleted = false
+                      AND p.owner_id = :uid
+                      AND p.is_deleted = false
+                      AND p.is_public = true
+                    GROUP BY f.face_identity_id
+                )
+                SELECT
+                    fi.id AS id,
+                    fi.identity_name AS identity_name,
+                    COALESCE(vf.cnt, 0) AS photo_count,
+                    CASE WHEN dp.id IS NOT NULL THEN df.photo_id ELSE NULL END AS photo_id,
+                    CASE WHEN dp.id IS NOT NULL THEN df.face_rect ELSE NULL END AS face_rect
+                FROM face_identities fi
+                LEFT JOIN vis_faces vf ON vf.face_identity_id = fi.id
+                LEFT JOIN faces df ON df.id = fi.default_face_id AND df.is_deleted = false
+                LEFT JOIN photos dp
+                  ON dp.id = df.photo_id
+                 AND dp.owner_id = :uid
+                 AND dp.is_deleted = false
+                 AND dp.is_public = true
+                WHERE fi.owner_id = :uid
+                  AND fi.is_deleted = false
+                ORDER BY photo_count DESC, fi.identity_name ASC, fi.id ASC
+            """),
+            {"uid": uid_str},
+        ).mappings().all()
+
+        missing_avatar_ids = [
+            str(row["id"])
+            for row in pg_person_rows
+            if row["photo_count"] > 0 and row["photo_id"] is None
+        ]
+        fallback_avatars = {}
+        if missing_avatar_ids:
+            placeholders = ", ".join(f":id{i}" for i in range(len(missing_avatar_ids)))
+            params = {"uid": uid_str, **{f"id{i}": mid for i, mid in enumerate(missing_avatar_ids)}}
+            fb_rows = db.execute(
+                text(f"""
+                    SELECT DISTINCT ON (f.face_identity_id)
+                        f.face_identity_id,
+                        f.photo_id,
+                        f.face_rect
+                    FROM faces f
+                    JOIN photos p ON p.id = f.photo_id
+                    WHERE f.face_identity_id IN ({placeholders})
+                      AND f.is_deleted = false
+                      AND p.owner_id = :uid
+                      AND p.is_deleted = false
+                      AND p.is_public = true
+                    ORDER BY f.face_identity_id, f.id ASC
+                """),
+                params,
+            ).mappings().all()
+            fallback_avatars = {str(r["face_identity_id"]): (r["photo_id"], r["face_rect"]) for r in fb_rows}
+
+        person_options = []
+        for row in pg_person_rows:
+            pid = row["photo_id"]
+            frect = row["face_rect"]
+            row_id_str = str(row["id"])
+            if pid is None and row_id_str in fallback_avatars:
+                pid, frect = fallback_avatars[row_id_str]
+            person_options.append(
+                dict(
+                    id=row_id_str,
+                    name=(row["identity_name"] or '').strip() or '未命名',
+                    photo_count=int(row["photo_count"] or 0),
+                    photo_id=str(pid) if pid else None,
+                    face_rect=frect,
+                )
+            )
+    else:
+        counts = _identity_photo_counts(db, owner_id=user_id, active_only=True)
+        # Prefer the configured avatar; fall back to another active face if needed.
+        avatars = db.query(
+            Face.face_identity_id, Face.photo_id, Face.face_rect,
+            func.row_number().over(partition_by=Face.face_identity_id, order_by=(
+                case((Face.id == FaceIdentity.default_face_id, 0), else_=1), Face.id
+            )).label('rank'),
+        ).join(Photo, Photo.id == Face.photo_id).join(
+            FaceIdentity, FaceIdentity.id == Face.face_identity_id
+        ).filter(Photo.owner_id == user_id, Photo.is_deleted.is_(False), visible_photo(),
+                 Face.is_deleted.is_(False), FaceIdentity.owner_id == user_id,
+                 FaceIdentity.is_deleted.is_(False)).subquery()
+        photo_count = func.coalesce(counts.c.count, 0)
+        person_rows = db.query(FaceIdentity.id, FaceIdentity.identity_name,
+                               photo_count.label('photo_count'), avatars.c.photo_id, avatars.c.face_rect).outerjoin(
+            counts, counts.c.face_identity_id == FaceIdentity.id
+        ).outerjoin(avatars, (avatars.c.face_identity_id == FaceIdentity.id) & (avatars.c.rank == 1)).filter(
+            FaceIdentity.owner_id == user_id, FaceIdentity.is_deleted.is_(False),
+        ).order_by(photo_count.desc(), FaceIdentity.identity_name, FaceIdentity.id).all()
+        person_options = [dict(id=str(row.id), name=(row.identity_name or '').strip() or '未命名',
+                               photo_count=row.photo_count,
+                               photo_id=str(row.photo_id) if row.photo_id else None,
+                               face_rect=row.face_rect) for row in person_rows]
 
     return {
         "years": sorted(list(years_set), reverse=True),
@@ -992,18 +1254,39 @@ def get_all_photos(
                else datetime(browse_year, browse_month + 1, 1))
         query = query.filter(timeline_col >= start, timeline_col < end)
 
-    # Eager load albums via selectinload on real sessions so LIMIT/ORDER BY
-    # executes directly against photos' B-tree index without a coroutine wrapper.
-    from sqlalchemy.orm import selectinload
+    # Eager load albums/detail relationships only when detail serialization needs them;
+    # standard timeline/photo list responses do not expose albums and benefit from narrow projection.
+    from sqlalchemy.orm import load_only, selectinload
     from app.db.sql import is_sqlite_dialect
     if isinstance(db, Session):
-        load_opts = [selectinload(Photo.albums)]
         if eager_detail:
-            load_opts.extend([
+            query = query.options(
+                selectinload(Photo.albums),
                 selectinload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
                 selectinload(Photo.image_description),
-            ])
-        query = query.options(*load_opts)
+            )
+        else:
+            query = query.options(
+                load_only(
+                    Photo.id,
+                    Photo.owner_id,
+                    Photo.file_type,
+                    Photo.size,
+                    Photo.width,
+                    Photo.height,
+                    Photo.duration,
+                    Photo.filename,
+                    Photo.photo_time,
+                    Photo.upload_time,
+                    Photo.md5,
+                    Photo.panorama_projection,
+                    Photo.panorama_metadata,
+                    Photo.panorama_override,
+                    Photo.is_deleted,
+                    Photo.is_hidden,
+                    Photo.vault_id,
+                )
+            )
     else:
         query = query.options(joinedload(Photo.albums))
     # 排序：name/size/photo_time 在此统一处理（nulls 一律置末）；
@@ -1146,26 +1429,25 @@ def get_timeline_stats(
         from sqlalchemy import false, select as sa_select
         from app.crud.photo_visibility import covering_visible_photo
         p_tbl = Photo.__table__.c
-        cov_stmt = (
+        day_prefix = func.substr(p_tbl.photo_time, 1, 10)
+        raw_days = db.execute(
             sa_select(
-                func.extract('year', p_tbl.photo_time).label('year'),
-                func.extract('month', p_tbl.photo_time).label('month'),
-                func.extract('day', p_tbl.photo_time).label('day'),
+                day_prefix.label('day_str'),
                 func.count(p_tbl.id).label('count'),
             )
             .where(p_tbl.owner_id == user_id, p_tbl.is_deleted == false(), covering_visible_photo(p_tbl))
-            .group_by(
-                func.extract('year', p_tbl.photo_time),
-                func.extract('month', p_tbl.photo_time),
-                func.extract('day', p_tbl.photo_time),
-            )
-            .order_by(
-                func.extract('year', p_tbl.photo_time).desc(),
-                func.extract('month', p_tbl.photo_time).desc(),
-                func.extract('day', p_tbl.photo_time).desc(),
-            )
-        )
-        timeline_query = db.execute(cov_stmt).all()
+            .group_by(day_prefix)
+            .order_by(day_prefix.desc())
+        ).all()
+        timeline_query = []
+        for d_str, cnt in raw_days:
+            if not d_str:
+                timeline_query.append((None, None, None, cnt))
+            else:
+                try:
+                    timeline_query.append((int(d_str[0:4]), int(d_str[5:7]), int(d_str[8:10]), cnt))
+                except (ValueError, TypeError, IndexError):
+                    continue
     else:
         # 按年-月-日分组
         # 使用 extract 保证跨数据库兼容性
@@ -1560,6 +1842,20 @@ def count_recycle_bin_photos(db: Session, user_id: UUID) -> int:
     actually in the bin without walking every page. Exposing the count lets the
     UI offer "select all N" / "empty bin" without pre-loading every row.
     """
+    from app.db.sql import is_sqlite_session
+    if isinstance(db, Session) and is_sqlite_session(db):
+        from sqlalchemy import select as sa_select, true as sa_true
+        from app.crud.photo_visibility import covering_visible_photo
+        p_tbl = Photo.__table__.c
+        stmt = sa_select(func.count(p_tbl.id)).where(
+            p_tbl.owner_id == user_id,
+            p_tbl.is_deleted == sa_true(),
+        )
+        if db.info.get("public_gallery_read"):
+            stmt = stmt.where(covering_visible_photo(p_tbl))
+        elif db.info.get("public_gallery"):
+            stmt = stmt.where(p_tbl.vault_id.is_(None))
+        return int(db.execute(stmt).scalar() or 0)
     return (
         db.query(func.count(Photo.id))
         .filter(Photo.owner_id == user_id, Photo.is_deleted == True)
@@ -1860,20 +2156,34 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
             func.extract('year', Photo.photo_time) != year,
         ]
 
-    photo_query = db.query(Photo).options(
-        joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
-        joinedload(Photo.image_description),
-        # 不能用 joinedload ImageVector，因为我们只想要 embedding 并且上面外连接了，
-        # 为了避免 hash 问题，我们直接用外连接然后在后面查询中只选 Photo。
-        # 实际上在 Photo 对象上没有直接映射 image_vector，如果有，可以直接加载。
-        # 我们修改查询：只选择 Photo 对象，但是保留 outerjoin 以便排序
-    ).outerjoin(ImageDescription).outerjoin(ImageVector).filter(
-        Photo.owner_id == user_id,
-        Photo.is_deleted == False, visible_photo(),
-        *date_filter,
-        Photo.image_type != ImageType.SCREENSHOT,
-        Photo.file_type != FileType.video
-    )
+    is_sqlite_matched = isinstance(db, Session) and db.bind is not None and db.bind.dialect.name == "sqlite"
+    if is_sqlite_matched:
+        # Phase 1 already filtered owner_id, is_deleted, visibility, and media types;
+        # querying strictly by primary key IN list prevents SQLite from falling back to a 78k timeline scan.
+        photo_query = (
+            db.query(Photo)
+            .options(
+                joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
+                joinedload(Photo.image_description),
+            )
+            .outerjoin(ImageDescription)
+            .filter(*date_filter)
+        )
+    else:
+        photo_query = db.query(Photo).options(
+            joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
+            joinedload(Photo.image_description),
+            # 不能用 joinedload ImageVector，因为我们只想要 embedding 并且上面外连接了，
+            # 为了避免 hash 问题，我们直接用外连接然后在后面查询中只选 Photo。
+            # 实际上在 Photo 对象上没有直接映射 image_vector，如果有，可以直接加载。
+            # 我们修改查询：只选择 Photo 对象，但是保留 outerjoin 以便排序
+        ).outerjoin(ImageDescription).outerjoin(ImageVector).filter(
+            Photo.owner_id == user_id,
+            Photo.is_deleted == False, visible_photo(),
+            *date_filter,
+            Photo.image_type != ImageType.SCREENSHOT,
+            Photo.file_type != FileType.video
+        )
     
     # 重新应用排序
     positive_vector = get_search_vectors(db, user_id, keys=('positive_sentiment',)).get('positive_sentiment')

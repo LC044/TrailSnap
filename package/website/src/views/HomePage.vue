@@ -479,6 +479,7 @@ import { locationService, type OverviewStats } from '@/api/location'
 import { photoApi } from '@/api/photo'
 import { injectTheme } from '@/composables/useTheme'
 import { mapPhotoToImage } from '@/stores/photoStore'
+import { useDataRevisionStore } from '@/stores/dataRevisionStore'
 import { useUiStore } from '@/stores/uiStore'
 import { useUploadStore } from '@/stores/uploadCenterStore'
 import { FileType, type AlbumImage, type Photo } from '@/types/album'
@@ -504,6 +505,7 @@ defineOptions({ name: 'HomePage' })
 
 const uploadStore = useUploadStore()
 const uiStore = useUiStore()
+const revisionStore = useDataRevisionStore()
 const { isDarkMode, currentSkin, setMode } = injectTheme()
 const showDisplayDiagnostics = import.meta.env.DEV && new URLSearchParams(window.location.search).get('displayDiagnostics') === '1'
 const showStorageDialog = ref(false)
@@ -956,26 +958,61 @@ function toggleInsights() {
   }
 }
 
+let homeFetchedAt = 0
+let syncedPhotosRev = -1
+let syncedLocationsRev = -1
+let syncedTodayKey = ''
+const HOME_CACHE_TTL_MS = 60 * 1000
+
+function refreshHomeData(force = false) {
+  const now = Date.now()
+  const currentToday = todayKey.value
+  const currentPhotosRev = revisionStore.revisions.photos
+  const currentLocationsRev = Math.max(
+    revisionStore.revisions.locations,
+    revisionStore.revisions.photos,
+  )
+
+  const withinFallbackTtl = revisionStore.sseConnected || (now - homeFetchedAt < HOME_CACHE_TTL_MS)
+  const sameDay = syncedTodayKey === currentToday
+  const photosFresh = !force && homeFetchedAt > 0 && sameDay && syncedPhotosRev === currentPhotosRev && withinFallbackTtl
+  const locationsFresh = !force && homeFetchedAt > 0 && sameDay && syncedLocationsRev === currentLocationsRev && withinFallbackTtl
+
+  if (photosFresh && locationsFresh) {
+    return
+  }
+
+  homeFetchedAt = now
+  syncedTodayKey = currentToday
+  if (!photosFresh) {
+    syncedPhotosRev = currentPhotosRev
+    void loadMedia()
+    void fetchOverview()
+  }
+  if (!locationsFresh) {
+    syncedLocationsRev = currentLocationsRev
+    void fetchFootprint()
+  }
+}
+
 onMounted(() => {
   if (!pageActive.value) {
     pageActive.value = true
-    void loadMedia()
-    void fetchFootprint()
-    void fetchOverview()
+    refreshHomeData()
   }
 })
 
 onActivated(() => {
   pageActive.value = true
-  void loadMedia()
-  void fetchFootprint()
-  void fetchOverview()
+  refreshHomeData()
 })
 onDeactivated(() => { pageActive.value = false })
 watch(() => uploadStore.running, (running, wasRunning) => {
-  if (pageActive.value && wasRunning && !running && uploadStore.completed) {
-    void loadMedia()
-    void fetchOverview()
+  if (wasRunning && !running && uploadStore.completed) {
+    homeFetchedAt = 0
+    if (pageActive.value) {
+      refreshHomeData(true)
+    }
   }
 })
 </script>

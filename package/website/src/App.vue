@@ -26,6 +26,12 @@ import { useAlbumStore } from '@/stores/albumStore';
 import { useTicketWalletStore } from '@/stores/ticketWalletStore';
 import { useTicketStore } from '@/stores/ticketStore';
 import { usePhotoStore, usePhotosPageStore } from '@/stores/photoStore';
+import {
+  ENRICHMENT_PHOTO_TASKS,
+  STRUCTURAL_PHOTO_TASKS,
+  useDataRevisionStore,
+} from '@/stores/dataRevisionStore';
+import { invalidateLocationMetadata } from '@/utils/locationMetadataCache';
 import { useGalleryBackup } from '@/composables/useGalleryBackup';
 import { isMobileApp } from '@/config/server';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -72,23 +78,16 @@ const notifyStore = useNotificationStore();
 const albumStore = useAlbumStore();
 const photoStore = usePhotoStore();
 const photosPageStore = usePhotosPageStore();
+const revisionStore = useDataRevisionStore();
 const token = computed(() => userStore.token);
 const walletStore = useTicketWalletStore();
-watch(token, () => walletStore.reset());
+watch(token, () => {
+  walletStore.reset();
+  revisionStore.reset();
+});
 watch(() => walletStore.revision, () => { useTicketStore().lastFetchTime = 0; });
 const galleryBackup = useGalleryBackup();
 const sseEnabled = ref(false);
-const PHOTO_DATA_TASKS = new Set([
-  'SCAN_FOLDER',
-  'PROCESS_BASIC',
-  'EXTRACT_METADATA',
-  'REBUILD_METADATA',
-  'ORGANIZE_PHOTOS',
-  'BATCH_RENAME',
-  'BATCH_TIME_FROM_FILENAME',
-  'CLASSIFY_IMAGE',
-  'CLASSIFY_IMAGE_CLIP',
-]);
 
 watch(
   token,
@@ -112,30 +111,113 @@ if (isMobileApp()) {
   });
 }
 
-useNotificationSSE({
-  token,
-  enabled: sseEnabled,
-  onEvent: (event, data) => {
+function processNotificationEvents(items: Array<{ event: string; data: any }>) {
+  revisionStore.observeTaskEvents(items);
+
+  let structuralType: string | null = null;
+  const scannedAlbumIds = new Set<string>();
+  let hasAlbumScan = false;
+  let hasFilterEnrichment = false;
+  let hasLocationEnrichment = false;
+  let hasTicketChange = false;
+
+  for (const { event, data } of items) {
+    if (event === 'hello') {
+      if (data?.revisions) {
+        revisionStore.applyServerRevisions(data.revisions);
+      }
+      notifyStore.handleEvent(event, data);
+      continue;
+    }
+    if (event === 'domain.rev') {
+      if (data?.revisions) {
+        revisionStore.applyServerRevisions(data.revisions);
+      }
+      const changedDomains: string[] = Array.isArray(data?.domains) ? data.domains : [];
+      if (changedDomains.includes('locations')) {
+        hasLocationEnrichment = true;
+      }
+      if (changedDomains.includes('tickets')) {
+        hasTicketChange = true;
+      }
+      if (data?.source === 'rest' && changedDomains.includes('photos')) {
+        structuralType = structuralType || 'REST_MUTATION';
+      }
+      continue;
+    }
+
     notifyStore.handleEvent(event, data);
+
     const taskCompleted =
       event.startsWith('task.') &&
       String(data?.status || '').toLowerCase() === 'completed';
+    if (!taskCompleted) continue;
 
-    if (taskCompleted && PHOTO_DATA_TASKS.has(data?.type)) {
-      photoStore.markDataStale(data?.type);
-      photosPageStore.markDataStale(data?.type);
-    }
-
-    if (taskCompleted && data?.type === 'SCAN_ALBUM') {
+    const taskType = String(data?.type || '');
+    if (taskType === 'SCAN_ALBUM') {
+      hasAlbumScan = true;
       const albumId = data?.payload?.album_id;
-      void albumStore.fetchAlbums();
-      if (albumId) {
-        photoStore.markDataStale(data?.type, albumId);
-        photosPageStore.markDataStale(data?.type);
+      if (albumId) scannedAlbumIds.add(String(albumId));
+    } else if (STRUCTURAL_PHOTO_TASKS.has(taskType)) {
+      structuralType = taskType;
+      hasLocationEnrichment = true;
+    } else if (ENRICHMENT_PHOTO_TASKS.has(taskType)) {
+      hasFilterEnrichment = true;
+      if (taskType === 'EXTRACT_METADATA' || taskType === 'REBUILD_METADATA') {
+        hasLocationEnrichment = true;
+      }
+      if (taskType === 'RECOGNIZE_TICKET' || taskType === 'ASSOCIATE_JOURNEYS') {
+        hasTicketChange = true;
       }
     }
+  }
+
+  if (hasLocationEnrichment) {
+    invalidateLocationMetadata();
+  }
+  if (hasTicketChange) {
+    walletStore.invalidate();
+  }
+  if (hasFilterEnrichment && !structuralType) {
+    // Enrichment tasks only invalidate filter option TTL; they must NOT rebuild timeline grids.
+    photoStore.invalidateFiltersCache?.();
+    photosPageStore.invalidateFiltersCache?.();
+  }
+  if (structuralType) {
+    photoStore.markDataStale(structuralType);
+    photosPageStore.markDataStale(structuralType);
+  }
+  if (hasAlbumScan) {
+    if (!revisionStore.isScanBurstActive) {
+      void albumStore.fetchAlbums({ force: true });
+    }
+    for (const albumId of scannedAlbumIds) {
+      photoStore.markDataStale('SCAN_ALBUM', albumId);
+    }
+    if (scannedAlbumIds.size > 0) {
+      photosPageStore.markDataStale('SCAN_ALBUM');
+    }
+  }
+}
+
+const sseState = useNotificationSSE({
+  token,
+  enabled: sseEnabled,
+  onEvent: (event, data) => {
+    processNotificationEvents([{ event, data }]);
+  },
+  onBatch: (events) => {
+    processNotificationEvents(events);
   },
 });
+
+watch(
+  sseState.connected,
+  (isConnected) => {
+    revisionStore.setSseConnected(isConnected);
+  },
+  { immediate: true },
+);
 
 </script>
 

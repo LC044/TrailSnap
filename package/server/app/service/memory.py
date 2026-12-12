@@ -176,10 +176,38 @@ def serialize(db: Session, memory: Memory, *, detail: bool = False,
     return data
 
 
-def _visible_memory():
+def _visible_memory(owner_id: UUID | str | None = None):
     # Use Core tables so public ORM criteria cannot remove the evidence we check.
     photos = Photo.__table__
     links = MemoryPhoto.__table__
+    people = MemoryPerson.__table__
+    identities = FaceIdentity.__table__
+
+    if owner_id is not None:
+        # Uncorrelated owner-scoped anti-semi-joins evaluate ONCE per query via
+        # covering index ix_photos_owner_visible_id instead of running 3 correlated
+        # subqueries per Memory row (and add zero extra SQL statements).
+        non_public_photo = photos.c.is_hidden.is_(True) | photos.c.vault_id.is_not(None)
+        private_photos_subq = select(photos.c.id).where(
+            photos.c.owner_id == owner_id,
+            non_public_photo,
+        )
+        private_mem_via_photo = (
+            select(links.c.memory_id)
+            .join(photos, photos.c.id == links.c.photo_id)
+            .where(non_public_photo)
+        )
+        private_mem_via_person = (
+            select(people.c.memory_id)
+            .join(identities, identities.c.id == people.c.face_identity_id)
+            .where(identities.c.is_hidden.is_(True))
+        )
+        return (
+            ~Memory.id.in_(private_mem_via_photo)
+            & or_(Memory.cover_photo_id.is_(None), ~Memory.cover_photo_id.in_(private_photos_subq))
+            & ~Memory.id.in_(private_mem_via_person)
+        )
+
     private_evidence = (
         select(links.c.id).join(photos, photos.c.id == links.c.photo_id)
         .where(links.c.memory_id == Memory.id, ~visible_photo(photos.c))
@@ -190,8 +218,6 @@ def _visible_memory():
         select(photos.c.id).where(photos.c.id == Memory.cover_photo_id, ~visible_photo(photos.c))
         .correlate(Memory).exists()
     )
-    people = MemoryPerson.__table__
-    identities = FaceIdentity.__table__
     private_person = (
         select(people.c.id).join(identities, identities.c.id == people.c.face_identity_id)
         .where(people.c.memory_id == Memory.id, identities.c.is_hidden.is_(True))
@@ -207,7 +233,8 @@ def list_owned(
     skip: int = 0,
     limit: int = 20,
 ) -> tuple[list[Memory], int]:
-    query = db.query(Memory).filter(Memory.owner_id == owner_id, Memory.status == status, _visible_memory())
+    vis_rule = _visible_memory(owner_id)
+    query = db.query(Memory).filter(Memory.owner_id == owner_id, Memory.status == status, vis_rule)
     total = query.with_entities(func.count(Memory.id)).scalar()
     rows = (
         query.options(
@@ -223,9 +250,10 @@ def list_owned(
 def count_owned(db: Session, owner_id: UUID | str) -> dict[str, int]:
     statuses = (MemoryStatus.CANDIDATE, MemoryStatus.CONFIRMED, MemoryStatus.IGNORED)
     counts = {status.value: 0 for status in statuses}
+    vis_rule = _visible_memory(owner_id)
     counts.update({status.value: total for status, total in db.query(
         Memory.status, func.count(Memory.id)
-    ).filter(Memory.owner_id == owner_id, Memory.status.in_(statuses), _visible_memory()).group_by(Memory.status).all()})
+    ).filter(Memory.owner_id == owner_id, Memory.status.in_(statuses), vis_rule).group_by(Memory.status).all()})
     return counts
 
 
@@ -262,7 +290,7 @@ def get_detail(db: Session, memory_id: UUID | str, owner_id: UUID | str) -> Memo
             joinedload(Memory.people).joinedload(MemoryPerson.identity),
             joinedload(Memory.places), joinedload(Memory.tickets), joinedload(Memory.evidence),
         )
-        .filter(Memory.id == memory_id, Memory.owner_id == owner_id, Memory.status != MemoryStatus.DELETED, _visible_memory())
+        .filter(Memory.id == memory_id, Memory.owner_id == owner_id, Memory.status != MemoryStatus.DELETED, _visible_memory(owner_id))
         .first()
     )
     if not row:

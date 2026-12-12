@@ -105,15 +105,16 @@ def owned_photo(db: Session, owner_id: UUID, photo_id: UUID | None) -> Photo | N
                                  Photo.is_deleted.is_(False)).first()
 
 
-def source_path(photo: Photo | None, mode: str) -> tuple[str | None, str | None]:
+def source_path(photo: Photo | None, mode: str, *, _resolved_fp: str | None = None) -> tuple[str | None, str | None]:
     if photo is None:
         return None, "素材已删除或不可访问"
-    if not photo.file_path or not os.path.isfile(photo.file_path):
+    file_path = _resolved_fp if _resolved_fp is not None else photo.file_path
+    if not file_path or not os.path.isfile(file_path):
         return None, "源文件暂时不可读取，请检查图库连接"
     if mode == "motion":
         if photo.file_type == FileType.live_photo:
             from app.service.storage import get_live_photo_vide
-            path = get_live_photo_vide(photo.file_path)
+            path = get_live_photo_vide(file_path)
             if not path or not os.path.isfile(path):
                 return None, "动态文件不可用，可更换为静态照片"
             return path, None
@@ -121,14 +122,27 @@ def source_path(photo: Photo | None, mode: str) -> tuple[str | None, str | None]
             return None, "这张照片没有动态片段"
     elif photo.file_type == FileType.video:
         return None, "视频需要选择动态片段"
-    return photo.file_path, None
+    return file_path, None
 
 
-def serialize_photo(photo: Photo) -> dict:
-    path, error = source_path(photo, "motion" if photo.file_type == FileType.video else "still")
+def serialize_photo(photo: Photo, *, _resolved_fp: str | None = None, _probe_cache: dict | None = None) -> dict:
+    fp = _resolved_fp if _resolved_fp is not None else photo.file_path
+    default_mode = "motion" if photo.file_type == FileType.video else "still"
+    if _probe_cache is not None and default_mode in _probe_cache:
+        path, error = _probe_cache[default_mode]
+    else:
+        path, error = source_path(photo, default_mode, _resolved_fp=fp)
+        if _probe_cache is not None:
+            _probe_cache[default_mode] = (path, error)
     motion_available = False
     if photo.file_type in (FileType.video, FileType.live_photo):
-        motion_available = source_path(photo, "motion")[1] is None
+        if _probe_cache is not None and "motion" in _probe_cache:
+            motion_res = _probe_cache["motion"]
+        else:
+            motion_res = source_path(photo, "motion", _resolved_fp=fp)
+            if _probe_cache is not None:
+                _probe_cache["motion"] = motion_res
+        motion_available = motion_res[1] is None
     return {"id": str(photo.id), "photo_time": photo.photo_time.isoformat() if photo.photo_time else None,
             "file_type": photo.file_type.value, "duration": photo.duration or 0,
             "available": path is not None, "reason": error, "has_motion": motion_available}
@@ -139,14 +153,19 @@ def serialize_frame(db: Session, row: DailyFrame, calendar: DailyFrameCalendar,
     photo = photo if loaded else owned_photo(db, row.owner_id, row.photo_id)
     if photo is not None and (photo.owner_id != row.owner_id or photo.is_deleted):
         photo = None
-    _, reason = source_path(photo, row.mode)
+    resolved_fp = photo.file_path if photo is not None else None
+    probe_cache: dict[str, tuple[str | None, str | None]] = {}
+    res = source_path(photo, row.mode, _resolved_fp=resolved_fp)
+    if photo is not None:
+        probe_cache[row.mode] = res
+    _, reason = res
     available = not row.removed and reason is None
     return {"day": row.day.isoformat(), "photo_id": str(row.photo_id) if photo else None,
             "mode": row.mode, "start_seconds": row.start_seconds, "caption": row.caption,
             "version": row.version, "removed": row.removed, "available": available,
             "reason": reason if not row.removed else None,
             "date_changed": bool(photo and photo_day(photo, calendar) != row.day),
-            "photo": serialize_photo(photo) if photo else None}
+            "photo": serialize_photo(photo, _resolved_fp=resolved_fp, _probe_cache=probe_cache) if photo else None}
 
 
 def frame(db: Session, owner_id: UUID, day: date) -> dict:

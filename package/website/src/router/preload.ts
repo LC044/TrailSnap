@@ -7,6 +7,7 @@ interface NetworkConnection extends EventTarget {
 }
 
 export function canPreloadPages(): boolean {
+  if ((globalThis as any).__tsIsScanBurstActive?.()) return false
   const connection = (navigator as Navigator & { connection?: NetworkConnection }).connection
   if (!navigator.onLine || !connection || connection.saveData) return false
   if (connection.effectiveType && connection.effectiveType !== '4g') return false

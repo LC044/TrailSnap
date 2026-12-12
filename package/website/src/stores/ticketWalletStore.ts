@@ -8,6 +8,8 @@ export const useTicketWalletStore = defineStore("ticket-wallet", () => {
   const loading = ref(false);
   const error = ref("");
   const revision = ref(0);
+  const hasLoaded = ref(false);
+  const stale = ref(false);
   const stats = ref<
     Record<string, { distance_km: number; duration_minutes: number }>
   >({});
@@ -70,6 +72,8 @@ export const useTicketWalletStore = defineStore("ticket-wallet", () => {
           }
         }
         items.value = all;
+        hasLoaded.value = true;
+        stale.value = false;
         void loadStats(all, current);
       } catch {
         if (current === generation) error.value = "票据加载失败，请重试";
@@ -101,6 +105,8 @@ export const useTicketWalletStore = defineStore("ticket-wallet", () => {
     stats.value = {};
     loading.value = false;
     error.value = "";
+    hasLoaded.value = false;
+    stale.value = false;
     browse.value.filters = {
       type: "all",
       start: "",
@@ -115,7 +121,16 @@ export const useTicketWalletStore = defineStore("ticket-wallet", () => {
     browse.value.visibleLimit = 50;
     scrollPositions.clear();
   }
+  function invalidate() {
+    stale.value = true;
+    revision.value++;
+  }
+  async function ensureLoaded() {
+    if (hasLoaded.value && !stale.value && !error.value) return;
+    await fetch();
+  }
   async function changed() {
+    stale.value = true;
     revision.value++;
     if (pending) await pending;
     await fetch();
@@ -125,10 +140,14 @@ export const useTicketWalletStore = defineStore("ticket-wallet", () => {
     loading,
     error,
     revision,
+    hasLoaded,
+    stale,
     stats,
     browse,
     scrollPositions,
     fetch,
+    ensureLoaded,
+    invalidate,
     changed,
     reset,
   };

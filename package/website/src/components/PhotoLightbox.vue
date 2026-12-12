@@ -896,27 +896,60 @@ const nextImage = computed(() => {
 const adjacentPreviewSrc = (item: AlbumImage | null) => item?.preview || item?.thumbnail || item?.url || ''
 
 // 轨道只挂 n±1，连续快划时 n±2 还得现拉，仍会闪一下空白。
-// 这里额外把 n±2 预解码进浏览器缓存，命中的是与 adjacentPreviewSrc 同一个 URL。
+// 这里在当前帧稳定（120ms 防抖）且不处于扫描风暴时把 n±1/n±2 预解码进浏览器缓存，
+// 快速连按方向键时自动取消中间帧的未完成预取，把全部带宽优先留给当前图。
 const prefetchedSrc = new Set<string>()
+const activePreloadElements: HTMLImageElement[] = []
+let neighborPrefetchTimer: ReturnType<typeof setTimeout> | null = null
+
+const cancelPendingNeighborPrefetches = () => {
+    if (neighborPrefetchTimer !== null) {
+        clearTimeout(neighborPrefetchTimer)
+        neighborPrefetchTimer = null
+    }
+    while (activePreloadElements.length > 0) {
+        const el = activePreloadElements.pop()
+        if (el && !el.complete) {
+            el.src = ''
+        }
+    }
+}
+
 const prefetchImage = (item: AlbumImage | null | undefined) => {
     if (!item) return
     const src = adjacentPreviewSrc(item)
     if (!src || prefetchedSrc.has(src)) return
     // 长会话里避免无上限增长；照片墙可能有上万张
     if (prefetchedSrc.size > 200) prefetchedSrc.clear()
-    prefetchedSrc.add(src)
     const img = new Image()
     img.decoding = 'async'
+    img.onload = () => {
+        prefetchedSrc.add(src)
+        const idx = activePreloadElements.indexOf(img)
+        if (idx >= 0) activePreloadElements.splice(idx, 1)
+    }
+    img.onerror = () => {
+        const idx = activePreloadElements.indexOf(img)
+        if (idx >= 0) activePreloadElements.splice(idx, 1)
+    }
+    activePreloadElements.push(img)
     img.src = src
 }
 
 watch([resolvedCurrentIndex, () => props.visible], () => {
+    cancelPendingNeighborPrefetches()
     if (!props.visible) return
     const index = resolvedCurrentIndex.value
     if (index < 0) return
-    for (const offset of [1, -1, 2, -2]) {
-        prefetchImage(props.images[index + offset])
-    }
+    neighborPrefetchTimer = setTimeout(() => {
+        neighborPrefetchTimer = null
+        if (!props.visible || resolvedCurrentIndex.value !== index) return
+        const burstActive = Boolean((globalThis as any).__tsIsScanBurstActive?.())
+        const offsets = burstActive ? [1, -1] : [1, -1, 2, -2]
+        for (const offset of offsets) {
+            prefetchImage(props.images[index + offset])
+        }
+    }, 120)
 }, { immediate: true })
 
 const thumbnailWindow = computed(() => {
@@ -1367,6 +1400,7 @@ onUnmounted(() => {
     window.removeEventListener('popstate', handleHistoryPopState)
     removeLightboxHistoryEntry()
     disposePlayer()
+    cancelPendingNeighborPrefetches()
     stopDrag()
     stopTouch()
     if (shortcutHintTimer) {

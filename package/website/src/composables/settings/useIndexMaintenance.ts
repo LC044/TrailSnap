@@ -1,7 +1,7 @@
 import { ref, onMounted, onUnmounted } from 'vue';
 import { settingsApi } from '@/api/settings';
 import { ElMessage } from 'element-plus';
-export function useIndexMaintenance() {
+export function useIndexMaintenance(autoLoad = true) {
   const indexStatus = ref({ running: false, progress: 0, added: 0, deleted: 0, errors: 0, message: '', current_task: '' });
   const logs = ref<any[]>([]);
   let pollTimer: number | null = null;
@@ -34,7 +34,9 @@ export function useIndexMaintenance() {
     }
     catch (e) { }
   };
-  onMounted(pollStatus);
+  if (autoLoad) {
+    onMounted(pollStatus);
+  }
   onUnmounted(() => { if (pollTimer)
     clearTimeout(pollTimer); });
   return { indexStatus, logs, rebuildIndex, fetchStatus, pollStatus, fetchLogs };

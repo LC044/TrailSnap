@@ -45,7 +45,7 @@
           to="/photos"
           :class="tabClass(displayedTabIndex === 1)"
           aria-label="照片"
-          @pointerdown="previewTab(1)"
+          @pointerdown="onNavPointerDown('/photos'); previewTab(1)"
           @click="previewTab(1)"
         >
           <ImageIcon class="w-5 h-5 shrink-0" />
@@ -69,7 +69,7 @@
           to="/album"
           :class="tabClass(displayedTabIndex === 3)"
           aria-label="相册"
-          @pointerdown="previewTab(3)"
+          @pointerdown="onNavPointerDown('/album'); previewTab(3)"
           @click="previewTab(3)"
         >
           <Images class="w-5 h-5 shrink-0" />
@@ -252,6 +252,7 @@
               v-for="item in section.items"
               :key="item.href"
               :to="item.href"
+              @pointerdown="onNavPointerDown(item.href)"
               @click.prevent="navigateFromMore(item.href)"
               class="more-sheet-link flex min-h-[64px] flex-col items-center justify-center gap-1.5 rounded-2xl px-0.5 py-2 font-medium transition-all"
               :class="isCurrentPath(item.href) ? 'is-current' : ''"
@@ -311,6 +312,7 @@ import {
 } from 'lucide-vue-next'
 import { injectNavItems, getNavIcon, getThumbnailUrl } from '@/composables/useNavItems'
 import { injectTheme, type ThemeMode, type ThemeSkin } from '@/composables/useTheme'
+import { useNavPrefetch } from '@/composables/useNavPrefetch'
 import NotificationBell from '@/components/NotificationBell.vue'
 import { useUiStore } from '@/stores/uiStore'
 import { useUserStore } from '@/stores/user'
@@ -323,6 +325,7 @@ const router = useRouter()
 const uiStore = useUiStore()
 const userStore = useUserStore()
 const { isDarkMode, currentSkin, currentTheme, themeColors, setMode, setSkin, setTheme } = injectTheme()
+const { onNavPointerDown } = useNavPrefetch()
 
 const { items: navItemsList } = injectNavItems()
 

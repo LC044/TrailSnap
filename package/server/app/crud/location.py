@@ -581,12 +581,36 @@ def get_locations(db: Session, owner_id: UUID, level: str = 'city', skip: int = 
         cover_group.in_(group_keys),
     )
 
+    from sqlalchemy.orm import load_only
+
     ranked_covers = ranked_query.subquery()
-    covers = db.query(Photo, ranked_covers.c.location_key).join(
-        ranked_covers, Photo.id == ranked_covers.c.photo_id
-    ).filter(
-        ranked_covers.c.rank == 1
-    ).all()
+    covers = (
+        db.query(Photo, ranked_covers.c.location_key)
+        .options(
+            load_only(
+                Photo.id,
+                Photo.owner_id,
+                Photo.file_type,
+                Photo.size,
+                Photo.width,
+                Photo.height,
+                Photo.duration,
+                Photo.filename,
+                Photo.photo_time,
+                Photo.upload_time,
+                Photo.md5,
+                Photo.panorama_projection,
+                Photo.panorama_metadata,
+                Photo.panorama_override,
+                Photo.is_deleted,
+                Photo.is_hidden,
+                Photo.vault_id,
+            )
+        )
+        .join(ranked_covers, Photo.id == ranked_covers.c.photo_id)
+        .filter(ranked_covers.c.rank == 1)
+        .all()
+    )
 
     cover_map = {location_key: photo for photo, location_key in covers}
 

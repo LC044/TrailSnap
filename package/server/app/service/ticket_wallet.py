@@ -3,8 +3,8 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session, load_only
 
 from app.db.models.album import Album, AlbumPhoto
 from app.db.models.memory import Memory, MemoryStatus, MemoryTicket, MemoryPhoto
@@ -110,42 +110,152 @@ def summary(row, kind):
     }
 
 
-def list_tickets(db: Session, owner_id, *, album_id=None, memory_id=None, start=None, end=None):
-    """All owned summaries, with relationships fetched in batches, never per ticket."""
+def _attach_links(db: Session, owner_id, items: dict[tuple[str, str], dict]) -> None:
+    if not items:
+        return
+    ticket_ids = list({tid for _, tid in items})
+    album_q = (
+        db.query(AlbumTicket.ticket_type, AlbumTicket.ticket_id, Album.id, Album.name)
+        .join(Album, Album.id == AlbumTicket.album_id)
+        .filter(Album.owner_id == owner_id)
+    )
+    memory_q = (
+        db.query(
+            MemoryTicket.ticket_type,
+            MemoryTicket.ticket_id,
+            MemoryTicket.is_confirmed,
+            Memory.id,
+            Memory.title,
+        )
+        .join(Memory, Memory.id == MemoryTicket.memory_id)
+        .filter(Memory.owner_id == owner_id, Memory.status == MemoryStatus.CONFIRMED)
+    )
+    if len(ticket_ids) <= 400:
+        album_q = album_q.filter(AlbumTicket.ticket_id.in_(ticket_ids))
+        memory_q = memory_q.filter(MemoryTicket.ticket_id.in_(ticket_ids))
+
+    for t_type, t_id, alb_id, alb_name in album_q.all():
+        item = items.get((t_type, t_id))
+        if item is not None:
+            item["albums"].append({"id": str(alb_id), "title": alb_name, "kind": "album"})
+
+    for t_type, t_id, is_conf, mem_id, mem_title in memory_q.all():
+        item = items.get((t_type, t_id))
+        if item is not None:
+            target = "memories" if is_conf else "candidates"
+            item[target].append(
+                {
+                    "id": str(mem_id),
+                    "title": mem_title,
+                    "kind": "memory",
+                    "reason": "时间相近" if not is_conf else None,
+                }
+            )
+
+
+def _ticket_queries(db: Session, owner_id, *, album_id=None, memory_id=None, start=None, end=None):
     context_refs = None
     if album_id:
         album = owned_context(db, owner_id, "album", album_id)
-        context_refs = {(link.ticket_type, link.ticket_id) for link in db.query(AlbumTicket).filter(AlbumTicket.album_id == album.id)}
+        context_refs = {
+            (t_type, t_id)
+            for t_type, t_id in db.query(AlbumTicket.ticket_type, AlbumTicket.ticket_id).filter(
+                AlbumTicket.album_id == album.id
+            )
+        }
     if memory_id:
         memory = owned_context(db, owner_id, "memory", memory_id)
-        refs = {(link.ticket_type, link.ticket_id) for link in db.query(MemoryTicket).filter(MemoryTicket.memory_id == memory.id)}
+        refs = {
+            (t_type, t_id)
+            for t_type, t_id in db.query(MemoryTicket.ticket_type, MemoryTicket.ticket_id).filter(
+                MemoryTicket.memory_id == memory.id
+            )
+        }
         context_refs = refs if context_refs is None else context_refs & refs
-    items = {}
+
+    queries = {}
     for kind, model in MODELS.items():
+        if context_refs is not None:
+            ids = [ticket_id for ticket_kind, ticket_id in context_refs if ticket_kind == kind]
+            if not ids:
+                queries[kind] = None
+                continue
+        else:
+            ids = None
         query = db.query(model).filter(model.owner_id == owner_id)
         if start:
             query = query.filter(model.date_time >= start)
         if end:
             query = query.filter(model.date_time < end)
-        if context_refs is not None:
-            ids = [ticket_id for ticket_kind, ticket_id in context_refs if ticket_kind == kind]
+        if ids is not None:
             query = query.filter(model.id.in_(ids))
-        for row in query:
+        queries[kind] = query
+    return queries
+
+
+def list_tickets_page(
+    db: Session,
+    owner_id,
+    *,
+    album_id=None,
+    memory_id=None,
+    start=None,
+    end=None,
+    skip: int = 0,
+    limit: int | None = None,
+) -> tuple[list[dict], int]:
+    """Paginated owned ticket summaries with narrow relationship hydration."""
+    queries = _ticket_queries(
+        db, owner_id, album_id=album_id, memory_id=memory_id, start=start, end=end
+    )
+    if limit is not None:
+        total = 0
+        window = skip + limit
+        candidates = []
+        for kind, model in MODELS.items():
+            q = queries[kind]
+            if q is None:
+                continue
+            cnt = int(q.with_entities(func.count(model.id)).scalar() or 0)
+            total += cnt
+            if cnt == 0 or skip >= total and kind == "flight" and not candidates:
+                pass
+            if cnt > 0 and window > 0:
+                for row in q.order_by(model.date_time.desc(), model.id.desc()).limit(window).all():
+                    candidates.append(summary(row, kind))
+        candidates.sort(key=lambda item: (item["date_time"] or "", item["key"]), reverse=True)
+        page_slice = candidates[skip : skip + limit]
+        items = {(item["type"], item["id"]): item for item in page_slice}
+        _attach_links(db, owner_id, items)
+        return page_slice, total
+
+    items = {}
+    for kind, model in MODELS.items():
+        q = queries[kind]
+        if q is None:
+            continue
+        for row in q.order_by(model.date_time.desc(), model.id.desc()).all():
             items[(kind, row.id)] = summary(row, kind)
-    album_links = db.query(AlbumTicket, Album).join(Album, Album.id == AlbumTicket.album_id).filter(Album.owner_id == owner_id).all()
-    for link, album in album_links:
-        item = items.get((link.ticket_type, link.ticket_id))
-        if item:
-            item["albums"].append({"id": str(album.id), "title": album.name, "kind": "album"})
-    memory_links = db.query(MemoryTicket, Memory).join(Memory, Memory.id == MemoryTicket.memory_id).filter(
-        Memory.owner_id == owner_id, Memory.status == MemoryStatus.CONFIRMED,
-    ).all()
-    for link, memory in memory_links:
-        item = items.get((link.ticket_type, link.ticket_id))
-        if item:
-            target = "memories" if link.is_confirmed else "candidates"
-            item[target].append({"id": str(memory.id), "title": memory.title, "kind": "memory", "reason": "时间相近" if not link.is_confirmed else None})
-    return sorted(items.values(), key=lambda item: (item["date_time"] or "", item["key"]), reverse=True)
+    _attach_links(db, owner_id, items)
+    ordered = sorted(items.values(), key=lambda item: (item["date_time"] or "", item["key"]), reverse=True)
+    return ordered, len(ordered)
+
+
+def list_tickets(db: Session, owner_id, *, album_id=None, memory_id=None, start=None, end=None):
+    """All owned summaries, with relationships fetched in batches, never per ticket."""
+    ordered, _ = list_tickets_page(
+        db, owner_id, album_id=album_id, memory_id=memory_id, start=start, end=end
+    )
+    return ordered
+
+
+def get_ticket_detail(db: Session, owner_id, kind: str, ticket_id: str) -> dict:
+    """Hydrate a single owned ticket with its album/memory links and related photos."""
+    row = owned_ticket(db, owner_id, kind, ticket_id)
+    item = summary(row, kind)
+    _attach_links(db, owner_id, {(kind, row.id): item})
+    item["photos"] = related_photos(db, owner_id, kind, ticket_id, _verified=True)
+    return item
 
 
 def set_link(db, owner_id, kind, ticket_id, context_kind, context_id, linked):
@@ -184,8 +294,9 @@ def delete_ticket(db, owner_id, kind, ticket_id):
     db.flush()
 
 
-def related_photos(db, owner_id, kind, ticket_id):
-    owned_ticket(db, owner_id, kind, ticket_id)
+def related_photos(db, owner_id, kind, ticket_id, *, _verified: bool = False):
+    if not _verified:
+        owned_ticket(db, owner_id, kind, ticket_id)
     albums = db.query(AlbumTicket.album_id).join(Album, Album.id == AlbumTicket.album_id).filter(
         Album.owner_id == owner_id, AlbumTicket.ticket_type == kind, AlbumTicket.ticket_id == ticket_id,
     )
@@ -195,5 +306,16 @@ def related_photos(db, owner_id, kind, ticket_id):
     )
     album_photos = db.query(AlbumPhoto.photo_id).filter(AlbumPhoto.album_id.in_(albums))
     memory_photos = db.query(MemoryPhoto.photo_id).filter(MemoryPhoto.memory_id.in_(memories))
-    photos = db.query(Photo).filter(Photo.owner_id == owner_id, Photo.is_deleted.is_(False), or_(Photo.id.in_(album_photos), Photo.id.in_(memory_photos))).order_by(Photo.photo_time.desc(), Photo.id).limit(12).all()
+    photos = (
+        db.query(Photo)
+        .options(load_only(Photo.id, Photo.filename))
+        .filter(
+            Photo.owner_id == owner_id,
+            Photo.is_deleted.is_(False),
+            or_(Photo.id.in_(album_photos), Photo.id.in_(memory_photos)),
+        )
+        .order_by(Photo.photo_time.desc(), Photo.id)
+        .limit(12)
+        .all()
+    )
     return [{"id": str(photo.id), "filename": photo.filename} for photo in photos]

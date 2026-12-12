@@ -60,27 +60,33 @@ def cache_path():
     return Path(os.getenv('RAILWAY_HISTORY_DB') or Path(DATA_DIR) / 'railway-history.sqlite')
 
 
+_SCHEMA_INITIALIZED_PATHS: set[str] = set()
+
+
 class HistoryCache:
     def __init__(self, file=None):
         self.file = Path(file) if file is not None else cache_path()
         self.file.parent.mkdir(parents=True, exist_ok=True)
         self._read_conn = None
         self._read_cache = None
-        with self.connect() as db:
-            db.executescript('''
-                CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS entity (key TEXT PRIMARY KEY, body TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS station_name (name TEXT NOT NULL, code TEXT NOT NULL,
-                    PRIMARY KEY(name, code));
-                CREATE TABLE IF NOT EXISTS train_version (code TEXT NOT NULL, hash TEXT NOT NULL,
-                    body TEXT NOT NULL, PRIMARY KEY(code, hash));
-                CREATE TABLE IF NOT EXISTS observation (code TEXT NOT NULL, day TEXT NOT NULL, hash TEXT NOT NULL,
-                    PRIMARY KEY(code, day, hash));
-                CREATE INDEX IF NOT EXISTS observation_code_day ON observation(code, day);
-                CREATE TABLE IF NOT EXISTS local_coordinates (code TEXT PRIMARY KEY,
-                    latitude REAL NOT NULL, longitude REAL NOT NULL, source TEXT,
-                    system TEXT, updated_at TEXT);
-            ''')
+        file_key = str(self.file.resolve())
+        if file_key not in _SCHEMA_INITIALIZED_PATHS or not self.file.exists():
+            with self.connect() as db:
+                db.executescript('''
+                    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS entity (key TEXT PRIMARY KEY, body TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS station_name (name TEXT NOT NULL, code TEXT NOT NULL,
+                        PRIMARY KEY(name, code));
+                    CREATE TABLE IF NOT EXISTS train_version (code TEXT NOT NULL, hash TEXT NOT NULL,
+                        body TEXT NOT NULL, PRIMARY KEY(code, hash));
+                    CREATE TABLE IF NOT EXISTS observation (code TEXT NOT NULL, day TEXT NOT NULL, hash TEXT NOT NULL,
+                        PRIMARY KEY(code, day, hash));
+                    CREATE INDEX IF NOT EXISTS observation_code_day ON observation(code, day);
+                    CREATE TABLE IF NOT EXISTS local_coordinates (code TEXT PRIMARY KEY,
+                        latitude REAL NOT NULL, longitude REAL NOT NULL, source TEXT,
+                        system TEXT, updated_at TEXT);
+                ''')
+            _SCHEMA_INITIALIZED_PATHS.add(file_key)
 
     @contextmanager
     def read_session(self):
@@ -353,6 +359,17 @@ class HistoryCache:
         cache_key = (first, second, day)
         if cache is not None and cache_key in cache:
             return cache[cache_key]
+        st_first = self._station(first)
+        st_second = self._station(second)
+        single_epoch = (
+            len((st_first or {}).get('versions') or ()) <= 1
+            and len((st_second or {}).get('versions') or ()) <= 1
+        )
+        invariant_key = (first, second, None) if single_epoch else None
+        if cache is not None and invariant_key is not None and invariant_key in cache:
+            result = cache[invariant_key]
+            cache[cache_key] = result
+            return result
         from railway.coordinates import valid_coordinates
         def coord(station):
             if not station:
@@ -360,13 +377,15 @@ class HistoryCache:
             versions = station.get('versions') or []
             if not versions:
                 return self.local_coordinates(station['telecode'])
-            if day:
+            if len(versions) == 1:
+                selected = versions[0]
+            elif day:
                 selected = min(versions, key=lambda v: (min(abs((date.fromisoformat(day)-date.fromisoformat(v[k])).days) for k in ('first','last')), v['first']))
             else:
                 selected = versions[-1]
             gps = selected['data'].get('gps') or {}
             return valid_coordinates(gps.get('latitude'), gps.get('longitude', gps.get('longitute'))) or self.local_coordinates(station['telecode'])
-        a, b = coord(self._station(first)) or self.local_coordinates(first), coord(self._station(second)) or self.local_coordinates(second)
+        a, b = coord(st_first) or self.local_coordinates(first), coord(st_second) or self.local_coordinates(second)
         if a is None or b is None:
             result = None
         else:
@@ -375,6 +394,8 @@ class HistoryCache:
             result = round(2*6371.0088*math.asin(math.sqrt(min(1,max(0,h))))*1.2, 1)
         if cache is not None:
             cache[cache_key] = result
+            if invariant_key is not None:
+                cache[invariant_key] = result
         return result
 
     def resolve(self, train_code, day, departure=None, arrival=None):

@@ -26,6 +26,44 @@ const TRANSIENT_CODES = new Set(['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT']);
 let lastConnectionMessage = '';
 let lastConnectionMessageAt = -Infinity;
 
+interface CachedEtagEntry {
+  etag: string;
+  data: any;
+  headers: any;
+}
+
+const MAX_ETAG_CACHE_ENTRIES = 128;
+const etagResponseCache = new Map<string, CachedEtagEntry>();
+
+function buildEtagCacheKey(config: InternalAxiosRequestConfig, token: string | null): string | null {
+  const method = (config.method || 'get').toLowerCase();
+  if (method !== 'get') return null;
+  if (config.responseType && config.responseType !== 'json') return null;
+  const rawUri = service.getUri(config);
+  if (!rawUri || rawUri.includes('/events')) return null;
+  return `${config.baseURL || ''}|${token || ''}|${rawUri}`;
+}
+
+function readResponseEtag(headers: any): string | null {
+  if (!headers) return null;
+  if (typeof headers.get === 'function') {
+    const val = headers.get('etag') || headers.get('ETag');
+    if (typeof val === 'string' && val) return val;
+  }
+  const direct = headers.etag || headers.ETag;
+  return typeof direct === 'string' && direct ? direct : null;
+}
+
+function setEtagCacheEntry(key: string, entry: CachedEtagEntry): void {
+  if (etagResponseCache.has(key)) {
+    etagResponseCache.delete(key);
+  } else if (etagResponseCache.size >= MAX_ETAG_CACHE_ENTRIES) {
+    const oldest = etagResponseCache.keys().next().value;
+    if (oldest !== undefined) etagResponseCache.delete(oldest);
+  }
+  etagResponseCache.set(key, entry);
+}
+
 function isTransientError(error: AxiosError): boolean {
   return error.response
     ? TRANSIENT_STATUSES.has(error.response.status)
@@ -97,6 +135,18 @@ service.interceptors.request.use(
     // 添加自定义请求头（同样处理可选性）
     headers['X-Api-Version'] = 'v1';
 
+    const etagKey = buildEtagCacheKey(config, userStore.token || null);
+    if (etagKey && !(config as any)._skipEtagCache) {
+      const cached = etagResponseCache.get(etagKey);
+      (config as any)._etagCacheKey = etagKey;
+      if (cached && !headers['If-None-Match'] && !headers['if-none-match']) {
+        headers['If-None-Match'] = cached.etag;
+        const baseValidate = config.validateStatus;
+        config.validateStatus = (status: number) =>
+          status === 304 || (baseValidate ? baseValidate(status) : status >= 200 && status < 300);
+      }
+    }
+
     return config; // 返回类型自动匹配 InternalAxiosRequestConfig
   },
   (error: AxiosError) => {
@@ -107,12 +157,39 @@ service.interceptors.request.use(
 
 // ------------------- 响应拦截器（无需修改，保持原样）-------------------
 service.interceptors.response.use(
-  (response: AxiosResponse) => {
+  async (response: AxiosResponse) => {
+    const etagKey = (response.config as any)?._etagCacheKey as string | undefined;
+    if (response.status === 304) {
+      const cached = etagKey ? etagResponseCache.get(etagKey) : undefined;
+      if (cached) {
+        response.data = cached.data;
+      } else {
+        // Safety fallback if 304 ever arrived after local cache eviction
+        const retryCfg = { ...response.config, _skipEtagCache: true } as any;
+        if (retryCfg.headers) {
+          delete retryCfg.headers['If-None-Match'];
+          delete retryCfg.headers['if-none-match'];
+        }
+        return service.request(retryCfg);
+      }
+    }
     const res = response.data;
     const succeeded = !(res && typeof res === 'object' && 'code' in res) || res.code === 0 || res.code === 200;
     if (succeeded) {
+      if (response.status === 200 && etagKey) {
+        const etag = readResponseEtag(response.headers);
+        if (etag) {
+          setEtagCacheEntry(etagKey, {
+            etag,
+            data: res,
+            headers: response.headers,
+          });
+        }
+      }
       if (!['get', 'head', 'options'].includes((response.config.method || 'get').toLowerCase())) {
+        etagResponseCache.clear();
         invalidateLocationMetadata();
+        (globalThis as any).__tsNotifyMutationUrl?.(response.config.url);
       } else if (response.config.url?.split('?')[0] === '/api/tasks/grouped-status') {
         observeLocationTasks(`${getServerUrl()}:${useUserStore().token}`, Array.isArray(res) ? res : res?.data);
       }

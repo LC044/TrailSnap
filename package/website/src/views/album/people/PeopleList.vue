@@ -327,6 +327,7 @@ import {
 import IdentityEditDialog from '@/components/IdentityEditDialog.vue'
 import FaceRescanDialog from '@/components/FaceRescanDialog.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
+import { useDataRevisionStore } from '@/stores/dataRevisionStore'
 import { thumbnailUrl } from '@/utils/mediaUrl'
 
 defineOptions({ name: 'PeopleList' })
@@ -334,6 +335,7 @@ defineOptions({ name: 'PeopleList' })
 
 const router = useRouter()
 const privacy = usePrivacyStore()
+const revisionStore = useDataRevisionStore()
 const movingPerson = ref(false)
 const route = useRoute()
 const soloLoading = ref(true)
@@ -366,6 +368,10 @@ const groupDirty = ref(false)
 const soloLoaded = ref(false)
 let soloFetchSeq = 0
 let groupFetchSeq = 0
+let syncedSoloFacesRev = -1
+let syncedGroupFacesRev = -1
+const currentFacesDomainRevision = () =>
+  Math.max(revisionStore.revisions.faces, revisionStore.revisions.photos)
 
 const switchView = (mode: PeopleViewMode, persist = true) => {
   if (viewMode.value === mode) return
@@ -402,6 +408,7 @@ const fetchGroupAlbums = async ({ silent = false }: { silent?: boolean } = {}) =
     groupAlbums.value = list
     groupLoaded.value = true
     groupDirty.value = false
+    syncedGroupFacesRev = currentFacesDomainRevision()
   } catch (e) {
     if (seq !== groupFetchSeq) return
     console.error(e)
@@ -488,6 +495,7 @@ const fetchIdentities = async ({ silent = false }: { silent?: boolean } = {}) =>
     if (seq !== soloFetchSeq) return
     identities.value = list
     soloLoaded.value = true
+    syncedSoloFacesRev = currentFacesDomainRevision()
   } catch (e) {
     if (seq !== soloFetchSeq) return
     console.error(e)
@@ -781,9 +789,12 @@ onBeforeRouteLeave(() => {
 // 详情页里的改名、隐藏、合并、换封面要反映到缓存的列表上：后台静默刷新，
 // 不切换到骨架屏，避免列表高度塌缩后丢失滚动位置。
 const refreshQuietly = async () => {
+  const targetRev = currentFacesDomainRevision()
   if (viewMode.value === 'group') {
-    if (groupLoaded.value) await fetchGroupAlbums({ silent: true })
-  } else if (soloLoaded.value) {
+    if (groupLoaded.value && (groupDirty.value || syncedGroupFacesRev !== targetRev || !revisionStore.sseConnected)) {
+      await fetchGroupAlbums({ silent: true })
+    }
+  } else if (soloLoaded.value && (syncedSoloFacesRev !== targetRev || !revisionStore.sseConnected)) {
     await fetchIdentities({ silent: true })
   }
 }

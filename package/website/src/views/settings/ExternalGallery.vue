@@ -519,10 +519,13 @@ const reloadAll = async () => {
   await Promise.all(tasks)
 }
 
+let initialMountDone = false
+
 watch(selectedUserId, () => {
   manualValid.value = false
   manualMsg.value = ''
   manualPath.value = ''
+  if (!initialMountDone) return
   reloadAll()
   refreshRemovals()
 })
@@ -809,5 +812,6 @@ onMounted(async () => {
     }
   }
   await Promise.all([reloadAll(), refreshRemovals()])
+  initialMountDone = true
 })
 </script>

@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -20,18 +21,25 @@ from app.schemas.dashboard import (
 )
 from app.utils.color import CURRENT_COLOR_ANALYSIS_VERSION, classify_saved_palette, saved_palette_metrics
 
+_PALETTE_STUB = [{"hex": "#000000", "ratio": 1.0}]
 
-def _representative_day_color(photo_ids: list, color_map: dict, photo_meta: dict):
-    """Choose a distinctive real photo, with one vote per half-hour burst."""
+
+def _select_day_winner_entry(photo_ids: list, color_map: dict, photo_meta: dict):
+    """Select the winning daily candidate tuple without requiring palette swatch extraction yet."""
     candidates = []
     for photo_id in photo_ids:
-        record = color_map.get(str(photo_id))
+        pid_str = str(photo_id)
+        record = color_map.get(pid_str)
         if not record or not record.dominant_colors:
             continue
         hint = record.emotion_hint
         brightness = record.brightness
         saturation = record.saturation
-        is_legacy_muted = hint == 'muted' and getattr(record, 'analysis_version', 1) < CURRENT_COLOR_ANALYSIS_VERSION
+        is_legacy_muted = (
+            hint == 'muted'
+            and getattr(record, 'analysis_version', 1) < CURRENT_COLOR_ANALYSIS_VERSION
+            and record.dominant_colors is not _PALETTE_STUB
+        )
         metrics = saved_palette_metrics(record.dominant_colors) if is_legacy_muted else None
         if metrics:
             corrected = classify_saved_palette(record.dominant_colors, brightness, saturation)
@@ -40,7 +48,12 @@ def _representative_day_color(photo_ids: list, color_map: dict, photo_meta: dict
                 brightness, saturation = metrics[:2]
         brightness = brightness if brightness is not None else 0.5
         saturation = saturation if saturation is not None else 0.0
-        shot_time, image_type = photo_meta.get(str(photo_id), (None, None))
+        shot_time, image_type = photo_meta.get(pid_str, (None, None))
+        if isinstance(shot_time, str):
+            try:
+                shot_time = datetime.fromisoformat(shot_time)
+            except ValueError:
+                shot_time = None
         salience = saturation * (0.6 + 0.4 * brightness) + 0.1 * (1 - abs(brightness - 0.55))
         bucket = shot_time.replace(minute=(shot_time.minute // 30) * 30, second=0, microsecond=0) if shot_time else photo_id
         candidates.append((photo_id, record, hint, brightness, saturation, salience, bucket, image_type))
@@ -59,11 +72,20 @@ def _representative_day_color(photo_ids: list, color_map: dict, photo_meta: dict
     hint_counts = {}
     for candidate in independent:
         hint_counts[candidate[2]] = hint_counts.get(candidate[2], 0) + 1
-    selected = max(independent, key=lambda c: (0.75 * c[5] + 0.25 * hint_counts[c[2]] / len(independent), str(c[0])))
+    return max(independent, key=lambda c: (0.75 * c[5] + 0.25 * hint_counts[c[2]] / len(independent), str(c[0])))
 
-    # A neutral background can be the largest palette entry. Prefer a nearby
-    # chromatic swatch from this same photo when its area is still meaningful.
+
+def _finalize_winner_color(selected: tuple):
+    """Extract the most chromatic prominent swatch from a selected daily winner."""
     colors = selected[1].dominant_colors
+    if isinstance(colors, str):
+        import json
+        try:
+            colors = json.loads(colors)
+        except Exception:
+            colors = None
+    if not colors:
+        return None, selected[2], round(selected[3], 3), round(selected[4], 3)
     swatches = [c for c in colors if isinstance(c, dict) and isinstance(c.get('hex'), str)]
     if not swatches:
         color = colors[0] if isinstance(colors[0], str) else None
@@ -80,6 +102,14 @@ def _representative_day_color(photo_ids: list, color_map: dict, photo_meta: dict
         color = max(eligible, key=chroma)['hex']
     return color, selected[2], round(selected[3], 3), round(selected[4], 3)
 
+
+def _representative_day_color(photo_ids: list, color_map: dict, photo_meta: dict):
+    """Choose a distinctive real photo, with one vote per half-hour burst."""
+    selected = _select_day_winner_entry(photo_ids, color_map, photo_meta)
+    if selected is None:
+        return None
+    return _finalize_winner_color(selected)
+
 def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
     from sqlalchemy import case, false, select, text
     from app.crud.photo_visibility import covering_visible_photo
@@ -92,16 +122,20 @@ def get_dashboard_stats(db: Session, owner_id: UUID) -> DashboardResponse:
         # 1 & 3. Merge 5 Photo-table scans (total, today_new, size, image count, video count) into 1 pass.
         if is_sqlite_session(db):
             p_tbl = Photo.__table__.c
-            agg_stmt = select(
-                func.count().label("total_media"),
-                func.sum(case((p_tbl.upload_time >= today_start, 1), else_=0)).label("today_new"),
-                func.coalesce(func.sum(p_tbl.size), 0).label("total_size"),
-                func.sum(case((p_tbl.file_type == FileType.image.value, 1), else_=0)).label("photos_count"),
-                func.sum(case((p_tbl.file_type.in_([FileType.video.value, FileType.live_photo.value]), 1), else_=0)).label("videos_count"),
-            ).where(
-                p_tbl.owner_id == owner_id,
-                p_tbl.is_deleted == false(),
-                covering_visible_photo(p_tbl),
+            agg_stmt = (
+                select(
+                    func.count().label("total_media"),
+                    func.sum(case((p_tbl.upload_time >= today_start, 1), else_=0)).label("today_new"),
+                    func.coalesce(func.sum(p_tbl.size), 0).label("total_size"),
+                    func.sum(case((p_tbl.file_type == FileType.image.value, 1), else_=0)).label("photos_count"),
+                    func.sum(case((p_tbl.file_type.in_([FileType.video.value, FileType.live_photo.value]), 1), else_=0)).label("videos_count"),
+                )
+                .with_hint(Photo.__table__, "INDEXED BY ix_photos_dashboard_summary", dialect_name="sqlite")
+                .where(
+                    p_tbl.owner_id == owner_id,
+                    p_tbl.is_deleted == false(),
+                    covering_visible_photo(p_tbl),
+                )
             )
             agg_row = db.execute(agg_stmt).one()
         else:
@@ -403,8 +437,12 @@ def get_heatmap_stats(db: Session, owner_id: UUID, year: int | None = None) -> H
 
 def get_emotion_calendar_stats(db: Session, owner_id: UUID, year: int | None = None) -> EmotionCalendarResponse:
     """Get emotion calendar data - per-day dominant colors and emotion hints."""
+    from types import SimpleNamespace
+    from sqlalchemy import false, select
+    from app.crud.photo_visibility import covering_visible_photo
     from app.db.models.photo_color import PhotoColor
     from app.db.models.tag import PhotoTag, PhotoTagRelation
+    from app.db.sql import is_sqlite_session
 
     today = datetime.now().date()
 
@@ -416,10 +454,237 @@ def get_emotion_calendar_stats(db: Session, owner_id: UUID, year: int | None = N
         start_date = today - timedelta(days=364)
         end_date = today
 
+    start_dt = datetime.combine(start_date, datetime.min.time())
+    end_dt = datetime.combine(end_date, datetime.max.time())
     time_filter = (
-        Photo.photo_time >= datetime.combine(start_date, datetime.min.time()),
-        Photo.photo_time <= datetime.combine(end_date, datetime.max.time()),
+        Photo.photo_time >= start_dt,
+        Photo.photo_time <= end_dt,
     )
+
+    if isinstance(db, Session):
+        from sqlalchemy import Text, cast
+
+        # Fast two-phase path for both SQLite and PostgreSQL:
+        # 1) Single narrow projection over photos LEFT JOIN photo_colors WITHOUT decoding 44k dominant_colors JSON arrays.
+        # 2) Pick the <=365 daily winning photo IDs (plus any legacy muted rows needing palette reclassification),
+        #    and load dominant_colors JSON ONLY for those IDs.
+        # 3) Aggregate YOLO category tags per day in SQL instead of transferring 30k+ tag rows into Python.
+        sqlite = is_sqlite_session(db)
+        p_table = Photo.__table__
+        pc_table = PhotoColor.__table__
+        p_tbl = p_table.c
+        pc_tbl = pc_table.c
+        public_pred = covering_visible_photo(p_tbl) if sqlite else visible_photo(p_tbl)
+        vis_clause = (
+            public_pred
+            if db.info.get("public_gallery_read", True)
+            else (p_tbl.vault_id.is_(None) if db.info.get("public_gallery") else True)
+        )
+        day_str_expr = (
+            func.substr(p_tbl.photo_time, 1, 10)
+            if sqlite
+            else func.to_char(p_tbl.photo_time, "YYYY-MM-DD")
+        )
+        palette_len_expr = (
+            func.length(pc_tbl.dominant_colors)
+            if sqlite
+            else func.length(cast(pc_tbl.dominant_colors, Text))
+        )
+
+        photo_by_date: dict[str, list] = {}
+        photo_meta: dict[str, tuple] = {}
+        date_counts_map: dict[str, int] = {}
+        color_map: dict[str, Any] = {}
+        legacy_muted_ids: list = []
+        reanalysis_remaining = 0
+
+        try:
+            joined_stmt = (
+                select(
+                    day_str_expr.label("photo_date"),
+                    p_tbl.id.label("photo_id"),
+                    p_tbl.photo_time.label("shot_time"),
+                    p_tbl.image_type.label("image_type"),
+                    pc_tbl.photo_id.label("pc_photo_id"),
+                    pc_tbl.emotion_hint.label("emotion_hint"),
+                    pc_tbl.brightness.label("brightness"),
+                    pc_tbl.saturation.label("saturation"),
+                    pc_tbl.analysis_version.label("analysis_version"),
+                    palette_len_expr.label("palette_len"),
+                )
+                .select_from(p_table.outerjoin(pc_table, pc_tbl.photo_id == p_tbl.id))
+                .where(
+                    p_tbl.owner_id == owner_id,
+                    p_tbl.is_deleted == false(),
+                    vis_clause,
+                    p_tbl.photo_time.isnot(None),
+                    p_tbl.photo_time >= start_dt,
+                    p_tbl.photo_time <= end_dt,
+                )
+            )
+            rows = db.execute(joined_stmt).all()
+        except Exception as e:
+            db.rollback()
+            import logging
+            logging.getLogger(__name__).warning(f"PhotoColor joined query failed: {e}")
+            rows = [
+                (*r, None, None, None, None, None, 0)
+                for r in db.execute(
+                    select(
+                        day_str_expr.label("photo_date"),
+                        p_tbl.id.label("photo_id"),
+                        p_tbl.photo_time.label("shot_time"),
+                        p_tbl.image_type.label("image_type"),
+                    ).where(
+                        p_tbl.owner_id == owner_id,
+                        p_tbl.is_deleted == false(),
+                        vis_clause,
+                        p_tbl.photo_time.isnot(None),
+                        p_tbl.photo_time >= start_dt,
+                        p_tbl.photo_time <= end_dt,
+                    )
+                ).all()
+            ]
+
+        for d_str, pid, shot_time, img_type, pc_pid, hint, bright, sat, ver, pal_len in rows:
+            if not d_str:
+                continue
+            date_counts_map[d_str] = date_counts_map.get(d_str, 0) + 1
+            photo_by_date.setdefault(d_str, []).append(pid)
+            pid_str = str(pid)
+            photo_meta[pid_str] = (shot_time, img_type)
+            if pc_pid is not None:
+                ver_int = 1 if ver is None else int(ver)
+                if ver_int < CURRENT_COLOR_ANALYSIS_VERSION:
+                    reanalysis_remaining += 1
+                if pal_len and pal_len > 2:
+                    # Placeholder non-empty palette until winning photo IDs are resolved.
+                    stub = SimpleNamespace(
+                        photo_id=pid,
+                        dominant_colors=_PALETTE_STUB,
+                        emotion_hint=hint,
+                        brightness=bright,
+                        saturation=sat,
+                        analysis_version=ver_int,
+                    )
+                    color_map[pid_str] = stub
+                    if hint == "muted" and ver_int < CURRENT_COLOR_ANALYSIS_VERSION:
+                        legacy_muted_ids.append(pid)
+
+        if legacy_muted_ids:
+            for chunk_start in range(0, len(legacy_muted_ids), 500):
+                chunk = legacy_muted_ids[chunk_start:chunk_start + 500]
+                for pid, dom in db.execute(
+                    select(pc_tbl.photo_id, pc_tbl.dominant_colors).where(pc_tbl.photo_id.in_(chunk))
+                ).all():
+                    stub = color_map.get(str(pid))
+                    if stub is not None:
+                        stub.dominant_colors = dom
+
+        # Pre-select winning photo per day using lightweight stub, then load actual dominant_colors for <=366 winners.
+        sorted_dates = sorted(date_counts_map.keys())
+        day_winners: dict[str, tuple] = {}
+        winner_ids: list = []
+        for d_str in sorted_dates:
+            winner = _select_day_winner_entry(photo_by_date.get(d_str, []), color_map, photo_meta)
+            if winner is not None:
+                day_winners[d_str] = winner
+                if winner[1].dominant_colors is _PALETTE_STUB:
+                    winner_ids.append(winner[0])
+
+        if winner_ids:
+            for chunk_start in range(0, len(winner_ids), 500):
+                chunk = winner_ids[chunk_start:chunk_start + 500]
+                for pid, dom in db.execute(
+                    select(pc_tbl.photo_id, pc_tbl.dominant_colors).where(pc_tbl.photo_id.in_(chunk))
+                ).all():
+                    stub = color_map.get(str(pid))
+                    if stub is not None:
+                        stub.dominant_colors = dom
+
+        day_categories: dict[str, list[str]] = {}
+        if rows:
+            try:
+                pt_table = PhotoTag.__table__
+                ptr_table = PhotoTagRelation.__table__
+                pt_tbl = pt_table.c
+                ptr_tbl = ptr_table.c
+                tag_stmt = (
+                    select(
+                        day_str_expr.label("photo_date"),
+                        pt_tbl.tag_name,
+                        func.count().label("cnt"),
+                    )
+                    .select_from(
+                        p_table.join(ptr_table, ptr_tbl.photo_id == p_tbl.id)
+                        .join(pt_table, pt_tbl.id == ptr_tbl.tag_id)
+                    )
+                    .where(
+                        p_tbl.owner_id == owner_id,
+                        p_tbl.is_deleted == false(),
+                        vis_clause,
+                        p_tbl.photo_time.isnot(None),
+                        p_tbl.photo_time >= start_dt,
+                        p_tbl.photo_time <= end_dt,
+                        ptr_tbl.is_deleted == false(),
+                        pt_tbl.is_deleted == false(),
+                        pt_tbl.type == "yolo",
+                    )
+                    .group_by(day_str_expr, pt_tbl.tag_name)
+                )
+                for d_str, t_name, _ in db.execute(tag_stmt).all():
+                    if d_str and t_name:
+                        cats = day_categories.setdefault(d_str, [])
+                        if len(cats) < 3:
+                            cats.append(t_name)
+            except Exception as e:
+                db.rollback()
+                import logging
+                logging.getLogger(__name__).warning(f"Tag query failed: {e}")
+
+        total_photos = 0
+        data = []
+        for d_str in sorted_dates:
+            cnt = date_counts_map[d_str]
+            total_photos += cnt
+            dominant_color = None
+            avg_brightness = None
+            avg_saturation = None
+            emotion_hint = None
+            winner = day_winners.get(d_str)
+            if winner is not None and winner[1].dominant_colors and winner[1].dominant_colors is not _PALETTE_STUB:
+                dominant_color, emotion_hint, avg_brightness, avg_saturation = _finalize_winner_color(winner)
+            data.append(
+                EmotionCalendarItem(
+                    date=d_str,
+                    photo_count=cnt,
+                    dominant_color=dominant_color,
+                    brightness=avg_brightness,
+                    saturation=avg_saturation,
+                    top_categories=day_categories.get(d_str, []),
+                    emotion_hint=emotion_hint,
+                )
+            )
+
+        years_rows = db.execute(
+            select(func.distinct(func.extract("year", p_tbl.photo_time)))
+            .where(
+                p_tbl.owner_id == owner_id,
+                p_tbl.is_deleted == false(),
+                vis_clause,
+                p_tbl.photo_time.isnot(None),
+            )
+            .order_by(desc(func.extract("year", p_tbl.photo_time)))
+        ).all()
+        available_years = [int(y) for (y,) in years_rows if y]
+
+        return EmotionCalendarResponse(
+            total_photos=total_photos,
+            total_days=len(sorted_dates),
+            data=data,
+            available_years=available_years,
+            reanalysis_remaining=reanalysis_remaining,
+        )
 
     date_expr = date_only(db, Photo.photo_time)
 

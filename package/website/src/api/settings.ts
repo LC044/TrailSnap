@@ -29,12 +29,24 @@ export type LLMUsageReport = {
   models: (LLMUsageCounts & { source: string; connection_id: string; model: string })[]
 }
 
+let _settingsCache: { at: number; data: any } | null = null
+let _settingsInflight: Promise<any> | null = null
+let _sysConfigCache: { at: number; data: any } | null = null
+let _sysConfigInflight: Promise<any> | null = null
+const SETTINGS_DEDUP_TTL_MS = 5000
+
+export function invalidateSettingsApiCache() {
+  _settingsCache = null
+  _sysConfigCache = null
+}
+
 export const settingsApi = {
   async getStorageRoot() {
     const { data } = await request.get('/api/settings/storage-root')
     return data
   },
   async updateStorageRoot(storageRoot: string) {
+    invalidateSettingsApiCache()
     const { data } = await request.put('/api/settings/storage-root', { storage_root: storageRoot })
     return data
   },
@@ -59,10 +71,12 @@ export const settingsApi = {
     return data
   },
   async addDirectory(path: string, user_id?: string) {
+    invalidateSettingsApiCache()
     const { data } = await request.post('/api/settings/directories', { path, user_id })
     return data
   },
   async removeDirectory(path: string, user_id?: string) {
+    invalidateSettingsApiCache()
     const { data } = await request.delete<{ task_id: string }>('/api/settings/directories', { data: { path, user_id } })
     return data
   },
@@ -86,12 +100,22 @@ export const settingsApi = {
     return data
   },
   async batchAddDirectories(paths: string[], user_id?: string) {
+    invalidateSettingsApiCache()
     const { data } = await request.post('/api/settings/directories/batch', { paths, user_id })
     return data
   },
-  async getSettings() {
-    const { data } = await request.get('/api/settings/')
-    return data
+  async getSettings(options?: { force?: boolean }) {
+    if (!options?.force && _settingsCache && Date.now() - _settingsCache.at < SETTINGS_DEDUP_TTL_MS) {
+      return _settingsCache.data
+    }
+    if (_settingsInflight) return _settingsInflight
+    _settingsInflight = request.get('/api/settings/').then(({ data }) => {
+      _settingsCache = { at: Date.now(), data }
+      return data
+    }).finally(() => {
+      _settingsInflight = null
+    })
+    return _settingsInflight
   },
   async getLLMUsage(days: number, signal?: AbortSignal): Promise<LLMUsageReport> {
     const { data } = await request.get<{ data: LLMUsageReport }>('/api/settings/llm-usage', {
@@ -107,15 +131,26 @@ export const settingsApi = {
     const { data } = await request.post('/api/settings/map/test-key', { api_key: apiKey, provider })
     return data
   },
-  async getSystemConfig() {
-    const { data } = await request.get('/api/system/config')
-    return data
+  async getSystemConfig(options?: { force?: boolean }) {
+    if (!options?.force && _sysConfigCache && Date.now() - _sysConfigCache.at < SETTINGS_DEDUP_TTL_MS) {
+      return _sysConfigCache.data
+    }
+    if (_sysConfigInflight) return _sysConfigInflight
+    _sysConfigInflight = request.get('/api/system/config').then(({ data }) => {
+      _sysConfigCache = { at: Date.now(), data }
+      return data
+    }).finally(() => {
+      _sysConfigInflight = null
+    })
+    return _sysConfigInflight
   },
   async updateSystemConfig(config: any) {
+    invalidateSettingsApiCache()
     const { data } = await request.put('/api/system/config', config)
     return data
   },
   async updateSettings(config: any) {
+    invalidateSettingsApiCache()
     const { data } = await request.put('/api/settings/', config)
     return data
   },
@@ -124,6 +159,7 @@ export const settingsApi = {
     return data
   },
   async importSettings(config: any) {
+    invalidateSettingsApiCache()
     const { data } = await request.post('/api/settings/import', config)
     return data
   },

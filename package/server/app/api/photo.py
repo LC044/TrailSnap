@@ -355,10 +355,21 @@ def read_all_photos(
 
 
 def _serialize_photo_timeline(photo, time_field: str) -> dict:
-    payload = schemas.Photo.model_validate(photo, from_attributes=True).model_dump(exclude={"photo_time", "upload_time"})
-    payload["time"] = photo.upload_time if time_field == "upload_time" else photo.photo_time
-    payload["has_photo_time"] = photo.photo_time is not None
-    return payload
+    return {
+        "id": photo.id,
+        "owner_id": photo.owner_id,
+        "file_type": photo.file_type,
+        "size": photo.size,
+        "width": photo.width,
+        "height": photo.height,
+        "duration": photo.duration,
+        "filename": photo.filename,
+        "panorama_projection": photo.panorama_projection,
+        "panorama_metadata": photo.panorama_metadata,
+        "panorama_override": photo.panorama_override,
+        "time": photo.upload_time if time_field == "upload_time" else photo.photo_time,
+        "has_photo_time": photo.photo_time is not None,
+    }
 
 @router.get("/folders", response_model=BaseResponse[Dict[str, Any]])
 def read_photo_folders(

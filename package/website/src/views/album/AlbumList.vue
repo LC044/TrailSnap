@@ -356,9 +356,10 @@ import type { MemoryItem } from '@/types/memory'
 import { thumbnailUrl } from '@/utils/mediaUrl'
 import AdaptiveMenu from '@/components/ui/AdaptiveMenu.vue';
 import ResponsiveDialog from '@/components/ui/ResponsiveDialog.vue'
-import { ref, reactive, onMounted, computed, nextTick, type Component } from 'vue'
+import { ref, reactive, onMounted, onActivated, computed, nextTick, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAlbumStore } from '@/stores/albumStore'
+import { useDataRevisionStore } from '@/stores/dataRevisionStore'
 import type { Album, FaceIdentity, CreateAlbumDto } from '@/types/album'
 import { ArrowUp, ArrowDown, ArrowUpRight, BookHeart, SlidersHorizontal, Search, MoreHorizontal, ChevronDown, Plus, Sparkles, Edit2, Trash2, Users, MapPin, FolderHeart, FolderOpen, Tag, Filter, History, SearchCheck, Stethoscope, WandSparkles, ChevronRight, X } from 'lucide-vue-next'
 import { albumService, type SmartAlbumRepresentative, type SmartAlbumSection } from '@/api/album'
@@ -374,7 +375,10 @@ import HorizontalStrip from '@/components/ui/HorizontalStrip.vue'
 
 const router = useRouter()
 const store = useAlbumStore()
+const revisionStore = useDataRevisionStore()
 const uiStore = useUiStore()
+
+defineOptions({ name: 'AlbumList' })
 
 const startTravelAlbum = () => {
   uiStore.openAgentWithPrompt('请加载 travel-album Skill，帮我自动发现最近值得整理的一段旅行。先展示少量旅行候选让我确认日期和地点；确认后挑选代表照片，生成旅行日志、个性化 HTML 和需要我确认的正式相册计划。不要替我执行相册计划。', true)
@@ -409,8 +413,15 @@ const memoryPreviews = ref<MemoryItem[]>([])
 const memoryTotal = ref(0)
 const memoryLoading = ref(false)
 const memoryLoadError = ref(false)
-const loadMemoryPreviews = async (append = false) => {
+let syncedMemoriesRevision = -1
+let memoryFetchedAt = 0
+const loadMemoryPreviews = async (append = false, force = false) => {
   if (memoryLoading.value) return
+  const targetRev = Math.max(revisionStore.revisions.memories, revisionStore.revisions.photos)
+  const withinFallbackTtl = revisionStore.sseConnected || (Date.now() - memoryFetchedAt < 60_000)
+  if (!append && !force && memoryFetchedAt > 0 && syncedMemoriesRevision === targetRev && withinFallbackTtl && !memoryLoadError.value) {
+    return
+  }
   memoryLoading.value = true
   memoryLoadError.value = false
   try {
@@ -418,6 +429,8 @@ const loadMemoryPreviews = async (append = false) => {
     const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : []
     memoryPreviews.value = append ? [...memoryPreviews.value, ...items] : items
     memoryTotal.value = typeof data?.total === 'number' ? data.total : memoryPreviews.value.length
+    syncedMemoriesRevision = targetRev
+    memoryFetchedAt = Date.now()
   } catch { memoryLoadError.value = true }
   finally { memoryLoading.value = false }
 }
@@ -771,13 +784,9 @@ const submitForm = async () => {
       await albumService.createAlbum(payload)
     }
     
-    await store.fetchAlbums()
+    await store.fetchAlbums({ force: true })
     closeModal()
     ElMessage.success(isEditing.value ? '相册更新成功' : '相册创建成功')
-    // 500ms 之后再次查询数据
-    setTimeout(() => {
-      store.fetchAlbums()
-    }, 500)
   } catch (error) {
     console.error("Operation failed", error)
     ElMessage.error("操作失败")
@@ -807,8 +816,20 @@ const confirmDelete = async (album: Album) => {
   }
 }
 
+let albumListActivatedOnce = false
+
 onMounted(() => {
   void store.fetchAlbums().finally(() => { albumCollectionLoading.value = false })
+  void loadSmartOverview()
+  void loadMemoryPreviews()
+})
+
+onActivated(() => {
+  if (!albumListActivatedOnce) {
+    albumListActivatedOnce = true
+    return
+  }
+  void store.fetchAlbums()
   void loadSmartOverview()
   void loadMemoryPreviews()
 })

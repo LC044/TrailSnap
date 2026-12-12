@@ -119,6 +119,7 @@ import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { useAlbumStore } from '@/stores/albumStore'
 import { usePhotosPageStore } from '@/stores/photoStore'
+import { useDataRevisionStore } from '@/stores/dataRevisionStore'
 import { normalizeMediaTypeFilters } from '@/utils/mediaTypeFilters'
 import { Filter, FolderPlus, LockKeyhole } from 'lucide-vue-next'
 import { useMediaQuery, onClickOutside } from '@vueuse/core'
@@ -157,6 +158,7 @@ async function moveSelected(ids: Set<string>, clearSelection: () => void) {
 const route = useRoute()
 const store = useAlbumStore()
 const photoStore = usePhotosPageStore()
+const revisionStore = useDataRevisionStore()
 const userStore = useUserStore()
 const initializeTimePreferences = () => {
   let saved: { view?: string; time?: string } = {}
@@ -170,26 +172,107 @@ initializeTimePreferences()
 const unifiedPhotoPageRef = ref<InstanceType<typeof UnifiedPhotoPage> | null>(null)
 const pageActive = ref(false)
 let autoRefreshTimer: ReturnType<typeof setTimeout> | null = null
+let autoRefreshIdleHandle: number | null = null
 let autoRefreshRunning = false
+let lastAutoRefreshAt = 0
+let lastUserScrollAt = 0
+let boundScrollEl: HTMLElement | Window | null = null
 
-const scheduleAutoRefresh = (delay = 3000) => {
-  if (!pageActive.value || autoRefreshTimer !== null || autoRefreshRunning || !photoStore.dataStale) return
+const NORMAL_AUTO_REFRESH_DELAY_MS = 1_800
+// Silent 18s coalescing window during active folder scans (15–20s range).
+const BURST_AUTO_REFRESH_DELAY_MS = 18_000
+const USER_SCROLL_QUIET_MS = 1_500
+
+const recordUserScroll = () => {
+  lastUserScrollAt = Date.now()
+}
+
+const bindScrollActivityTracker = () => {
+  unbindScrollActivityTracker()
+  const target: HTMLElement | Window = getScrollContainer() ?? window
+  target.addEventListener('scroll', recordUserScroll, { passive: true })
+  boundScrollEl = target
+}
+
+const unbindScrollActivityTracker = () => {
+  if (boundScrollEl) {
+    boundScrollEl.removeEventListener('scroll', recordUserScroll)
+    boundScrollEl = null
+  }
+}
+
+const clearPendingAutoRefresh = () => {
+  if (autoRefreshTimer !== null) {
+    clearTimeout(autoRefreshTimer)
+    autoRefreshTimer = null
+  }
+  if (autoRefreshIdleHandle !== null) {
+    const cancelIdle = (window as any).cancelIdleCallback
+    if (typeof cancelIdle === 'function') cancelIdle(autoRefreshIdleHandle)
+    else clearTimeout(autoRefreshIdleHandle)
+    autoRefreshIdleHandle = null
+  }
+}
+
+const runInIdleFrame = (task: () => void) => {
+  const reqIdle = (window as any).requestIdleCallback
+  if (typeof reqIdle === 'function') {
+    autoRefreshIdleHandle = reqIdle(() => {
+      autoRefreshIdleHandle = null
+      task()
+    }, { timeout: 2000 })
+  } else {
+    autoRefreshIdleHandle = window.setTimeout(() => {
+      autoRefreshIdleHandle = null
+      task()
+    }, 32)
+  }
+}
+
+const computeRefreshDelay = (explicitDelay?: number): number => {
+  if (typeof explicitDelay === 'number') return explicitDelay
+  if (!revisionStore.isScanBurstActive) return NORMAL_AUTO_REFRESH_DELAY_MS
+  const elapsed = Date.now() - lastAutoRefreshAt
+  return Math.max(2_000, BURST_AUTO_REFRESH_DELAY_MS - Math.max(0, elapsed))
+}
+
+const scheduleAutoRefresh = (delay?: number) => {
+  if (!pageActive.value || autoRefreshTimer !== null || autoRefreshIdleHandle !== null || autoRefreshRunning || !photoStore.dataStale) return
+  const waitMs = computeRefreshDelay(delay)
   autoRefreshTimer = setTimeout(() => {
     autoRefreshTimer = null
+    if (!pageActive.value || !photoStore.dataStale) return
+    if (revisionStore.isScanBurstActive) {
+      const elapsed = Date.now() - lastAutoRefreshAt
+      if (lastAutoRefreshAt > 0 && elapsed < BURST_AUTO_REFRESH_DELAY_MS - 500) {
+        scheduleAutoRefresh(BURST_AUTO_REFRESH_DELAY_MS - elapsed)
+        return
+      }
+      runInIdleFrame(() => {
+        void autoRefreshIfCountChanged()
+      })
+      return
+    }
     void autoRefreshIfCountChanged()
-  }, delay)
+  }, waitMs)
 }
 
 const autoRefreshIfCountChanged = async () => {
   if (!pageActive.value || autoRefreshRunning || !photoStore.dataStale) return
-  if (!photoStore.timelineStats || unifiedPhotoPageRef.value?.isPhotoInteractionActive) {
-    scheduleAutoRefresh(1000)
+  const recentlyScrolled = Date.now() - lastUserScrollAt < USER_SCROLL_QUIET_MS
+  if (
+    !photoStore.timelineStats ||
+    unifiedPhotoPageRef.value?.isPhotoInteractionActive ||
+    recentlyScrolled
+  ) {
+    scheduleAutoRefresh(1_500)
     return
   }
   autoRefreshRunning = true
   let shouldRetry = true
   try {
     const changed = await photoStore.hasCurrentContextPhotoCountChanged()
+    lastAutoRefreshAt = Date.now()
     if (changed && pageActive.value) {
       await unifiedPhotoPageRef.value?.refreshDataPreservingPosition()
     }
@@ -204,6 +287,14 @@ const autoRefreshIfCountChanged = async () => {
 
 watch([() => photoStore.dataStale, () => photoStore.dataRevision], ([stale]) => {
   if (stale) scheduleAutoRefresh()
+})
+
+// When a scan burst finishes and quiet period ends, flush any remaining stale delta promptly.
+watch(() => revisionStore.isScanBurstActive, (burstActive, wasBurst) => {
+  if (!burstActive && wasBurst && pageActive.value && photoStore.dataStale && !autoRefreshRunning) {
+    clearPendingAutoRefresh()
+    scheduleAutoRefresh(600)
+  }
 })
 
 // State
@@ -233,8 +324,8 @@ const handleConfirmDelete = async (ids: string[], callback: (success: boolean) =
     // deletePhotos updates the loaded list and timeline incrementally, so the
     // virtual gallery keeps its height and current scroll position.
     void Promise.all([
-      photoStore.fetchAvailableFilters(),
-      store.fetchAlbums(),
+      showFilterPanel.value || hasActiveFilters.value ? photoStore.fetchAvailableFilters({ force: true }) : Promise.resolve(),
+      store.fetchAlbums({ force: true }),
     ])
   } catch (e) {
     console.error(e)
@@ -259,8 +350,10 @@ const refreshPhotoData = async () => {
   try {
     await photoStore.refreshCurrentContext()
     await Promise.all([
-      photoStore.fetchAvailableFilters(),
-      store.fetchAlbums(),
+      showFilterPanel.value || hasActiveFilters.value
+        ? photoStore.fetchAvailableFilters()
+        : Promise.resolve(),
+      revisionStore.isScanBurstActive ? Promise.resolve() : store.fetchAlbums(),
     ])
     return true
   } catch (error) {
@@ -321,32 +414,49 @@ onBeforeRouteLeave((_to, from) => {
   }
 })
 
+watch(showFilterPanel, (open) => {
+  if (open) {
+    void photoStore.fetchAvailableFilters()
+  }
+})
+
 const initData = () => {
   initialized = true
-  lastQueryStr = filterQueryKey()
+  const nextQueryStr = filterQueryKey()
+  const canReuseWarmStore =
+    nextQueryStr === '{}' &&
+    !photoStore.dataStale &&
+    Boolean(photoStore.timelineStats?.timeline?.length) &&
+    photoStore.currentContext.type === 'all' &&
+    !hasActiveFilters.value
+  lastQueryStr = nextQueryStr
+  if (canReuseWarmStore) {
+    void store.fetchAlbums()
+    return
+  }
   photoStore.resetAll()
   initializeTimePreferences()
   // 从路由查询参数应用筛选条件（如存储中心跳转过来的“截图/视频/实况图”）
   applyQueryFilters()
-  // Initial Load
-  photoStore.fetchAvailableFilters()
-  store.fetchAlbums()
+  // Initial Load: lazy-load filter options only when filter panel is open or query filters are active
+  if (showFilterPanel.value || hasActiveFilters.value) {
+    void photoStore.fetchAvailableFilters()
+  }
+  void store.fetchAlbums()
   photoStore.loadPhotos(true)
   savedScrollTop = 0
 }
 
 onActivated(() => {
   pageActive.value = true
+  bindScrollActivityTracker()
   const currentQueryStr = filterQueryKey()
   if (!initialized || currentQueryStr !== lastQueryStr) {
     initData()
-  } else {
-    if (photoStore.dataStale) {
-      scheduleAutoRefresh()
-    } else {
-      photoStore.fetchAvailableFilters()
-      store.fetchAlbums()
-    }
+  } else if (photoStore.dataStale) {
+    scheduleAutoRefresh()
+  } else if (showFilterPanel.value) {
+    void photoStore.fetchAvailableFilters()
   }
 
   // 重新进入缓存页时，主滚动容器由前一个页面共用。恢复位置后主动同步可见范围，
@@ -374,13 +484,14 @@ watch(filterQueryKey, key => {
 
 onDeactivated(() => {
   pageActive.value = false
-  if (autoRefreshTimer !== null) clearTimeout(autoRefreshTimer)
-  autoRefreshTimer = null
+  unbindScrollActivityTracker()
+  clearPendingAutoRefresh()
 })
 
 onUnmounted(() => {
   pageActive.value = false
-  if (autoRefreshTimer !== null) clearTimeout(autoRefreshTimer)
+  unbindScrollActivityTracker()
+  clearPendingAutoRefresh()
   // photoStore.resetAll() // 移除销毁时的清空，让 keep-alive 保持数据
 })
 </script>

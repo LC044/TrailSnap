@@ -409,7 +409,11 @@ def get_identity_with_details(
 
 
 def get_identities_by_photo_id(db: Session, photo_id: UUID, owner_id: Optional[UUID] = None) -> List[FaceIdentitySchema]:
-    # 1. 主查询：单次拿所有 Face + Identity + Photo
+    from sqlalchemy.orm import load_only
+    from app.crud.photo_visibility import covering_visible_photo
+    from app.db.sql import is_sqlite_session
+
+    # 1. 主查询：单次拿所有 Face + Identity + Photo（排除 512 维向量 BLOB）
     query = db.query(Face, FaceIdentity, Photo).join(
         FaceIdentity, Face.face_identity_id == FaceIdentity.id
     ).join(
@@ -419,6 +423,18 @@ def get_identities_by_photo_id(db: Session, photo_id: UUID, owner_id: Optional[U
         Face.is_deleted == False,
         FaceIdentity.is_deleted == False
     )
+    if isinstance(db, Session):
+        query = query.options(
+            load_only(
+                Face.id,
+                Face.photo_id,
+                Face.face_identity_id,
+                Face.face_rect,
+                Face.face_confidence,
+                Face.recognize_confidence,
+            ),
+            load_only(Photo.id, Photo.owner_id, Photo.is_deleted, Photo.is_hidden, Photo.vault_id),
+        )
     if owner_id:
         query = query.filter(Photo.owner_id == owner_id)
 
@@ -427,17 +443,36 @@ def get_identities_by_photo_id(db: Session, photo_id: UUID, owner_id: Optional[U
         return []
 
     # 2. 单次聚合：取所有相关 identity 的总 face 数（替代原 N+1 循环 count）。
-    # 与主查询同口径：排除软删除照片上的人脸（REQ-266）。
+    # 与主查询同口径：排除软删除照片上的人脸（REQ-266）；SQLite 下直接走覆盖索引。
     identity_ids = {identity.id for _, identity, _ in rows}
-    count_rows = db.query(
-        Face.face_identity_id, func.count(Face.id)
-    ).join(
-        Photo, Face.photo_id == Photo.id
-    ).filter(
-        Face.face_identity_id.in_(identity_ids),
-        Face.is_deleted == False,
-        Photo.is_deleted == False, visible_photo()
-    ).group_by(Face.face_identity_id).all()
+    if isinstance(db, Session) and is_sqlite_session(db):
+        f_table = Face.__table__
+        p_table = Photo.__table__
+        f_tbl = f_table.c
+        p_tbl = p_table.c
+        count_stmt = (
+            sa.select(f_tbl.face_identity_id, func.count(f_tbl.id))
+            .select_from(f_table.join(p_table, f_tbl.photo_id == p_tbl.id))
+            .where(
+                f_tbl.face_identity_id.in_(identity_ids),
+                f_tbl.is_deleted == sa.false(),
+                p_tbl.is_deleted == sa.false(),
+                covering_visible_photo(p_tbl),
+            )
+        )
+        if owner_id:
+            count_stmt = count_stmt.where(p_tbl.owner_id == owner_id)
+        count_rows = db.execute(count_stmt.group_by(f_tbl.face_identity_id)).all()
+    else:
+        count_rows = db.query(
+            Face.face_identity_id, func.count(Face.id)
+        ).join(
+            Photo, Face.photo_id == Photo.id
+        ).filter(
+            Face.face_identity_id.in_(identity_ids),
+            Face.is_deleted == False,
+            Photo.is_deleted == False, visible_photo()
+        ).group_by(Face.face_identity_id).all()
     face_counts = {fid: cnt for fid, cnt in count_rows}
 
     # 3. 构结果（O(N) 内存组装，无额外查询）

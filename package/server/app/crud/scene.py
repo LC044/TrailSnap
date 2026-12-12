@@ -85,72 +85,101 @@ def create_scene(db: Session, scene: SceneCreate, owner_id: Optional[UUID] = Non
     return db_scene
 
 def get_scenes(db: Session, skip: int = 0, limit: int = 100, start_date: str = None, end_date: str = None, owner_id: Optional[UUID] = None):
+    from sqlalchemy.orm import load_only
     from app.service.scene_seed import wait_for_scene_seed
 
     wait_for_scene_seed()
-    # Join Photo to filter by owner
-    photo_join_cond = PhotoMetadata.photo_id == Photo.id
-    if owner_id:
-        photo_join_cond = (PhotoMetadata.photo_id == Photo.id) & (Photo.owner_id == owner_id)
-
-    query = db.query(
-        Scene,
-        func.count(Photo.id).label("photo_count")
-    ).outerjoin(
-        PhotoMetadata, Scene.id == PhotoMetadata.scene_id
-    ).outerjoin(
-        Photo, photo_join_cond
+    # Pre-aggregate photo counts per scene_id in one pass (where scene_id IS NOT NULL)
+    # instead of outer-joining 1,500+ seeded Scene polygon rows against 78k+ photo_metadata rows.
+    counts_q = (
+        select(
+            PhotoMetadata.scene_id.label("scene_id"),
+            func.count(Photo.id).label("photo_count"),
+        )
+        .select_from(PhotoMetadata)
+        .join(Photo, Photo.id == PhotoMetadata.photo_id)
+        .where(PhotoMetadata.scene_id.is_not(None))
     )
+    if owner_id:
+        counts_q = counts_q.where(Photo.owner_id == owner_id)
+    if start_date:
+        counts_q = counts_q.where(Photo.photo_time >= start_date)
+    if end_date:
+        counts_q = counts_q.where(Photo.photo_time <= f"{end_date} 23:59:59")
+    counts_subq = counts_q.group_by(PhotoMetadata.scene_id).subquery()
+
+    photo_count_expr = func.coalesce(counts_subq.c.photo_count, 0).label("photo_count")
+    query = db.query(Scene, photo_count_expr)
+    if start_date or end_date:
+        query = query.join(counts_subq, Scene.id == counts_subq.c.scene_id)
+    else:
+        query = query.outerjoin(counts_subq, Scene.id == counts_subq.c.scene_id)
 
     query = query.filter((Scene.owner_id == owner_id) | (Scene.owner_id == None))
+    results = query.order_by(desc(photo_count_expr)).offset(skip).limit(limit).all()
 
-    if start_date:
-        query = query.filter(Photo.photo_time >= start_date)
-    if end_date:
-        query = query.filter(Photo.photo_time <= f"{end_date} 23:59:59")
-
-    results = query.group_by(
-        Scene.id
-    ).order_by(
-        desc("photo_count")
-    ).offset(skip).limit(limit).all()
-    
-    # Batch fetch cover photos
-    scene_ids = [s[0].id for s in results]
-    if not scene_ids:
+    if not results:
         return []
-    
-    # Get covers for these scenes
-    # Rank narrow rows before loading full photos; DISTINCT ON otherwise loads
-    # every matching photo on SQLite instead of one cover per scene.
-    ranked_query = select(
-        Photo.id.label('photo_id'),
-        PhotoMetadata.scene_id,
-        func.row_number().over(
-            partition_by=PhotoMetadata.scene_id,
-            order_by=(Photo.photo_time.desc().nullslast(), Photo.id.desc()),
-        ).label('rank'),
-    ).select_from(Photo).join(
-        PhotoMetadata, Photo.id == PhotoMetadata.photo_id
-    ).filter(
-        Photo.owner_id == owner_id,
-        PhotoMetadata.scene_id.in_(scene_ids)
-    )
 
-    if start_date:
-        ranked_query = ranked_query.filter(Photo.photo_time >= start_date)
-    if end_date:
-        ranked_query = ranked_query.filter(Photo.photo_time <= f"{end_date} 23:59:59")
+    non_empty_scene_ids = [s.id for s, cnt in results if cnt and cnt > 0]
+    cover_map = {}
+    if non_empty_scene_ids:
+        # Rank narrow rows only for scenes that actually have matching photos.
+        ranked_query = (
+            select(
+                Photo.id.label("photo_id"),
+                PhotoMetadata.scene_id,
+                func.row_number()
+                .over(
+                    partition_by=PhotoMetadata.scene_id,
+                    order_by=(Photo.photo_time.desc().nullslast(), Photo.id.desc()),
+                )
+                .label("rank"),
+            )
+            .select_from(Photo)
+            .join(PhotoMetadata, Photo.id == PhotoMetadata.photo_id)
+            .filter(PhotoMetadata.scene_id.in_(non_empty_scene_ids))
+        )
+        if owner_id:
+            ranked_query = ranked_query.filter(Photo.owner_id == owner_id)
+        if start_date:
+            ranked_query = ranked_query.filter(Photo.photo_time >= start_date)
+        if end_date:
+            ranked_query = ranked_query.filter(Photo.photo_time <= f"{end_date} 23:59:59")
 
-    ranked_covers = ranked_query.subquery()
-    covers = db.query(Photo, ranked_covers.c.scene_id).join(
-        ranked_covers, Photo.id == ranked_covers.c.photo_id
-    ).filter(ranked_covers.c.rank == 1).all()
-    cover_map = {sid: photo for photo, sid in covers}
-    
+        ranked_covers = ranked_query.subquery()
+        covers = (
+            db.query(Photo, ranked_covers.c.scene_id)
+            .options(
+                load_only(
+                    Photo.id,
+                    Photo.owner_id,
+                    Photo.file_type,
+                    Photo.size,
+                    Photo.width,
+                    Photo.height,
+                    Photo.duration,
+                    Photo.filename,
+                    Photo.photo_time,
+                    Photo.upload_time,
+                    Photo.md5,
+                    Photo.panorama_projection,
+                    Photo.panorama_metadata,
+                    Photo.panorama_override,
+                    Photo.is_deleted,
+                    Photo.is_hidden,
+                    Photo.vault_id,
+                )
+            )
+            .join(ranked_covers, Photo.id == ranked_covers.c.photo_id)
+            .filter(ranked_covers.c.rank == 1)
+            .all()
+        )
+        cover_map = {sid: photo for photo, sid in covers}
+
     scenes = []
     for scene, count in results:
-        scene.photo_count = count
+        scene.photo_count = int(count or 0)
         scene.cover = cover_map.get(scene.id)
         scenes.append(scene)
     return scenes

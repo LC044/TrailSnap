@@ -6,6 +6,7 @@ import { ref, computed } from 'vue'
 import { useStorage } from '@vueuse/core'
 import { albumService, type SmartAlbumOverview } from '@/api/album'
 import { mapPhotoToImage } from '@/stores/photoStore'
+import { useDataRevisionStore } from '@/stores/dataRevisionStore'
 import type { ApiAlbum, Album, AlbumImage } from '@/types/album'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
@@ -53,34 +54,72 @@ export const useAlbumStore = defineStore('album', () => {
     finally { sectionLoading.value[kind] = false }
   }
   // --- 状态 ---
+  const revisionStore = useDataRevisionStore()
   const apiAlbums = ref<ApiAlbum[]>([])
+  const ALBUMS_CACHE_TTL_MS = 60 * 1000
+  let albumsFetchedAt = 0
+  let syncedAlbumsRevision = -1
+  let albumsRequest: Promise<void> | null = null
+
+  const currentAlbumsDomainRevision = () =>
+      Math.max(revisionStore.revisions.albums, revisionStore.revisions.photos)
+
+  const currentSmartOverviewDomainRevision = () =>
+      Math.max(
+          revisionStore.revisions.albums,
+          revisionStore.revisions.photos,
+          revisionStore.revisions.faces,
+          revisionStore.revisions.locations,
+      )
 
   // 智能相册概览只需要支撑首页展示，短时间内允许使用缓存，避免每次进入相册页都触发聚合查询。
-  const SMART_ALBUM_OVERVIEW_CACHE_TTL_MS = 30 * 1000
+  const SMART_ALBUM_OVERVIEW_CACHE_TTL_MS = 120 * 1000
   const smartAlbumOverview = ref<SmartAlbumOverview | null>(null)
   const smartAlbumOverviewFetchedAt = ref(0)
+  let syncedSmartOverviewRevision = -1
   let smartAlbumOverviewRequest: Promise<SmartAlbumOverview | null> | null = null
   // --- 动作 ---
-  const fetchAlbums = async () => {
+  const fetchAlbums = async (options?: { force?: boolean }) => {
+      const targetRev = currentAlbumsDomainRevision()
+      if (!options?.force && albumsFetchedAt > 0 && syncedAlbumsRevision === targetRev) {
+          if (revisionStore.sseConnected || Date.now() - albumsFetchedAt < ALBUMS_CACHE_TTL_MS) {
+              return
+          }
+      }
+      if (albumsRequest) {
+          return albumsRequest
+      }
+      const req = (async () => {
+          const revAtStart = currentAlbumsDomainRevision()
+          try {
+              const albums: ApiAlbum[] = []
+              let page: ApiAlbum[]
+              do {
+                  const res = await albumService.getAlbums(albums.length, 100)
+                  page = Array.isArray(res) ? res : []
+                  albums.push(...page)
+              } while (page.length === 100)
+              apiAlbums.value = albums;
+              albumsFetchedAt = Date.now()
+              syncedAlbumsRevision = revAtStart
+          } catch (e) {
+              console.error("获取相册失败", e)
+          }
+      })()
+      albumsRequest = req
       try {
-          const albums: ApiAlbum[] = []
-          let page: ApiAlbum[]
-          do {
-              const res = await albumService.getAlbums(albums.length, 100)
-              page = Array.isArray(res) ? res : []
-              albums.push(...page)
-          } while (page.length === 100)
-          apiAlbums.value = albums;
-      } catch (e) {
-          console.error("获取相册失败", e)
+          await req
+      } finally {
+          if (albumsRequest === req) albumsRequest = null
       }
   }
 
   const hasFreshSmartAlbumOverview = () => {
-      return Boolean(
-          smartAlbumOverview.value &&
-          Date.now() - smartAlbumOverviewFetchedAt.value < SMART_ALBUM_OVERVIEW_CACHE_TTL_MS
-      )
+      if (!smartAlbumOverview.value || smartAlbumOverviewFetchedAt.value <= 0) return false
+      const targetRev = currentSmartOverviewDomainRevision()
+      if (syncedSmartOverviewRevision !== targetRev) return false
+      if (revisionStore.sseConnected) return true
+      return Date.now() - smartAlbumOverviewFetchedAt.value < SMART_ALBUM_OVERVIEW_CACHE_TTL_MS
   }
 
   const fetchSmartAlbumOverview = async (options?: { force?: boolean }) => {
@@ -92,10 +131,12 @@ export const useAlbumStore = defineStore('album', () => {
       }
 
       const request = (async () => {
+          const revAtStart = currentSmartOverviewDomainRevision()
           const raw = await albumService.getSmartAlbumOverview()
           const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null
           smartAlbumOverview.value = data
           smartAlbumOverviewFetchedAt.value = Date.now()
+          syncedSmartOverviewRevision = revAtStart
           return data
       })()
       smartAlbumOverviewRequest = request
@@ -135,10 +176,12 @@ export const useAlbumStore = defineStore('album', () => {
 
   const addPhotoToAlbum = async (albumId: string, file: File) => {
       await albumService.uploadPhoto(file, albumId);
+      albumsFetchedAt = 0;
   }
 
   const removePhotoFromAlbum = async (albumId: string, photoId: string) => {
       await albumService.removePhotoFromAlbum(albumId, photoId);
+      albumsFetchedAt = 0;
   }
 
   const removePhotosFromAlbum = async (albumId: string, photoIds: string[]) => {
@@ -147,6 +190,7 @@ export const useAlbumStore = defineStore('album', () => {
           action: 'remove_from_album',
           album_id: albumId
       });
+      albumsFetchedAt = 0;
   }
 
   const addPhotosToAlbum = async (photoIds: string[], action: 'add_to_album', targetAlbumId: string) => {
@@ -155,6 +199,7 @@ export const useAlbumStore = defineStore('album', () => {
       action,
       album_id: targetAlbumId
     })
+    albumsFetchedAt = 0;
   }
 
   // --- 计算属性相册 ---

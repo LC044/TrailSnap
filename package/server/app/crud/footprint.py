@@ -7,9 +7,10 @@ or invent a connection over skipped photos. All coordinates are WGS84 EXIF GPS.
 
 import base64
 import binascii
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
-from math import isfinite
+from math import floor, isfinite
 from uuid import UUID
 
 from sqlalchemy import Integer, String, and_, case, cast, extract, func, or_, select
@@ -75,6 +76,25 @@ def _place_expressions(metadata=PhotoMetadata):
     return key, country, province, city, name
 
 
+def _photo_table_and_filters(db, owner_id: UUID, year: int | None):
+    if db.get_bind().dialect.name == "sqlite":
+        from sqlalchemy import false
+        from app.crud.photo_visibility import covering_visible_photo
+        p_table = Photo.__table__
+        p_col = p_table.c
+        filters = [p_col.owner_id == owner_id, p_col.is_deleted == false()]
+        if db.info.get("public_gallery_read"):
+            filters.append(covering_visible_photo(p_col))
+        elif db.info.get("public_gallery"):
+            filters.append(p_col.vault_id.is_(None))
+        if year is not None:
+            if not 1 <= year <= 9998:
+                raise ValueError("year 必须在 1..9998 之间")
+            filters.extend((p_col.photo_time >= datetime(year, 1, 1), p_col.photo_time < datetime(year + 1, 1, 1)))
+        return p_table, p_col, filters
+    return Photo, Photo, _photo_filters(owner_id, year)
+
+
 def _photo_filters(owner_id: UUID, year: int | None):
     filters = [Photo.owner_id == owner_id, Photo.is_deleted.is_(False)]
     if year is not None:
@@ -101,25 +121,46 @@ def _elapsed_seconds(db, later, earlier):
     return extract("epoch", later - earlier)
 
 
-def _source(db, owner_id, year, start_date: date | None = None, end_date: date | None = None):
+def _source(
+    db,
+    owner_id,
+    year,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    *,
+    include_cover_rank: bool = True,
+):
+    p_from, p_col, p_filters = _photo_table_and_filters(db, owner_id, year)
     metadata = location_summary(db)
     key, country, province, city, name = _place_expressions(metadata)
-    query = select(
-        Photo.id.label("photo_id"), Photo.photo_time.label("taken_at"),
-        metadata.latitude.label("lat"), metadata.longitude.label("lng"),
-        key.label("key"), country.label("country"), province.label("province"),
-        city.label("city"), name.label("name"),
-        func.row_number().over(
-            partition_by=key, order_by=(Photo.photo_time.desc().nullslast(), Photo.id.desc()),
-        ).label("cover_rank"),
-    ).join(metadata, metadata.photo_id == Photo.id).where(
-        *_photo_filters(owner_id, year), *_gps_filters(metadata),
+    cols = [
+        p_col.id.label("photo_id"),
+        p_col.photo_time.label("taken_at"),
+        metadata.latitude.label("lat"),
+        metadata.longitude.label("lng"),
+        key.label("key"),
+        country.label("country"),
+        province.label("province"),
+        city.label("city"),
+        name.label("name"),
+    ]
+    if include_cover_rank:
+        cols.append(
+            func.row_number()
+            .over(
+                partition_by=key,
+                order_by=(p_col.photo_time.desc().nullslast(), p_col.id.desc()),
+            )
+            .label("cover_rank")
+        )
+    query = select(*cols).select_from(p_from).join(metadata, metadata.photo_id == p_col.id).where(
+        *p_filters, *_gps_filters(metadata),
     )
     if start_date is not None:
-        query = query.where(Photo.photo_time >= datetime.combine(start_date, time.min))
+        query = query.where(p_col.photo_time >= datetime.combine(start_date, time.min))
     if end_date is not None:
-        query = query.where(Photo.photo_time < datetime.combine(end_date + timedelta(days=1), time.min))
-    return query.cte("footprint_source")
+        query = query.where(p_col.photo_time < datetime.combine(end_date + timedelta(days=1), time.min))
+    return query.cte("footprint_source").prefix_with("MATERIALIZED", dialect="sqlite")
 
 
 def _visits(db, source):
@@ -200,13 +241,78 @@ def _sample_routes(db: Session, visits, max_points: int, bounds=None) -> tuple[l
     return routes, bool(rows and rows[0]["total_routes"] > max_points)
 
 
+def _point_in_bbox(lat: float, lng: float, bounds) -> bool:
+    west, south, east, north = bounds
+    in_lng = (west <= lng <= east) if west <= east else (lng >= west or lng <= east)
+    return south <= lat <= north and in_lng
+
+
+def _as_dt(val) -> datetime:
+    return val if isinstance(val, datetime) else datetime.fromisoformat(str(val))
+
+
+def _routes_from_visit_rows(visit_rows, max_points: int, bounds=None) -> tuple[list[dict], bool]:
+    """Derive sampled routes directly from already-fetched visit rows without re-scanning photos."""
+    gap_limit = timedelta(seconds=VISIT_GAP_SECONDS)
+    edges = []
+    for idx in range(1, len(visit_rows)):
+        prev = visit_rows[idx - 1]
+        curr = visit_rows[idx]
+        if prev["key"] == curr["key"]:
+            continue
+        prev_end = _as_dt(prev["end_at"])
+        curr_start = _as_dt(curr["start_at"])
+        if curr_start <= prev_end or (curr_start - prev_end) > gap_limit:
+            continue
+        p_lat, p_lng = float(prev["start_lat"]), float(prev["start_lng"])
+        c_lat, c_lng = float(curr["start_lat"]), float(curr["start_lng"])
+        if bounds and not (_point_in_bbox(c_lat, c_lng, bounds) or _point_in_bbox(p_lat, p_lng, bounds)):
+            continue
+        edges.append((curr_start, prev_end, prev, curr, p_lat, p_lng, c_lat, c_lng))
+
+    edges.sort(key=lambda item: item[0])
+    total_routes = len(edges)
+    if total_routes <= max_points:
+        chosen = edges
+    else:
+        denom = total_routes - 1
+        span = max_points - 1.0
+        chosen = []
+        for rank_idx, edge in enumerate(edges, 1):
+            if (
+                rank_idx == 1
+                or rank_idx == total_routes
+                or floor((rank_idx - 1) * span / denom) > floor((rank_idx - 2) * span / denom)
+            ):
+                chosen.append(edge)
+                if len(chosen) >= max_points:
+                    break
+
+    routes = [
+        {
+            "id": "route_" + sha256(f'{prev["key"]}|{curr["key"]}|{curr_start.isoformat()}'.encode()).hexdigest()[:20],
+            "from": [p_lng, p_lat],
+            "to": [c_lng, c_lat],
+            "from_name": prev["name"],
+            "to_name": curr["name"],
+            "start_at": prev["end_at"],
+            "end_at": curr["start_at"],
+            "photo_count": curr["photo_count"],
+        }
+        for curr_start, _prev_end, prev, curr, p_lat, p_lng, c_lat, c_lng in chosen
+    ]
+    return routes, total_routes > max_points
+
+
 def get_map_routes(db: Session, owner_id: UUID, start_date: date | None = None,
                    end_date: date | None = None, max_points: int = 300) -> list[dict]:
     """Return bounded real visit edges across the selected date range."""
     if start_date and end_date and start_date > end_date:
         raise ValueError("开始日期不得晚于结束日期")
-    source = _source(db, owner_id, None, start_date, end_date)
-    routes, _ = _sample_routes(db, _visits(db, source), max_points)
+    source = _source(db, owner_id, None, start_date, end_date, include_cover_rank=False)
+    visit_cte = _visits(db, source)
+    visit_rows = db.execute(select(visit_cte).order_by(visit_cte.c.visit_no)).mappings().all()
+    routes, _ = _routes_from_visit_rows(visit_rows, max_points)
     return routes
 
 
@@ -221,8 +327,7 @@ def get_footprint(db: Session, owner_id: UUID, year: int | None = None,
     bounds = parse_bbox(bbox)
     if not 200 <= max_points <= 2000:
         raise ValueError("max_points 必须在 200..2000 之间")
-    source = _source(db, owner_id, year)
-    visits = _visits(db, source)
+    source = _source(db, owner_id, year, include_cover_rank=True)
     places = select(
         source.c.key, source.c.country, source.c.province, source.c.city,
         func.max(case((source.c.cover_rank == 1, source.c.name))).label("name"),
@@ -232,14 +337,25 @@ def get_footprint(db: Session, owner_id: UUID, year: int | None = None,
         func.count().label("photo_count"),
         func.min(source.c.taken_at).label("first_at"), func.max(source.c.taken_at).label("last_at"),
     ).group_by(source.c.key, source.c.country, source.c.province, source.c.city).cte("footprint_places")
-    visit_counts = select(visits.c.key, func.count().label("visit_count")).group_by(visits.c.key).cte("footprint_visit_counts")
+    p_from_cnt, _, p_filters_cnt = _photo_table_and_filters(db, owner_id, year)
     total_photo_count = int(
-        db.execute(select(func.count()).select_from(Photo).where(*_photo_filters(owner_id, year))).scalar_one() or 0
+        db.execute(select(func.count()).select_from(p_from_cnt).where(*p_filters_cnt)).scalar_one() or 0
     )
-    city_query = select(places, func.coalesce(visit_counts.c.visit_count, 0).label("visit_count")).outerjoin(
-        visit_counts, visit_counts.c.key == places.c.key,
-    )
-    all_place_rows = db.execute(city_query.order_by(places.c.photo_count.desc(), places.c.key)).mappings().all()
+    raw_place_rows = db.execute(select(places).order_by(places.c.photo_count.desc(), places.c.key)).mappings().all()
+
+    # Execute _visits ONCE (without cover_rank window sort) and derive BOTH per-city visit_count
+    # and sampled routes in Python instead of running the 5-level window CTE pipeline twice!
+    if raw_place_rows:
+        visit_source = _source(db, owner_id, year, include_cover_rank=False)
+        visits = _visits(db, visit_source)
+        visit_rows = db.execute(select(visits).order_by(visits.c.visit_no)).mappings().all()
+    else:
+        visit_rows = []
+    visit_count_by_key = Counter(r["key"] for r in visit_rows)
+    all_place_rows = [
+        {**row, "visit_count": int(visit_count_by_key.get(row["key"], 0))}
+        for row in raw_place_rows
+    ]
 
     summary_row = {
         "photo_count": total_photo_count,
@@ -255,12 +371,9 @@ def get_footprint(db: Session, owner_id: UUID, year: int | None = None,
     }
 
     if bounds:
-        west, south, east, north = bounds
         city_rows = [
             row for row in all_place_rows
-            if south <= float(row["lat"]) <= north and (
-                (west <= float(row["lng"]) <= east) if west <= east else (float(row["lng"]) >= west or float(row["lng"]) <= east)
-            )
+            if _point_in_bbox(float(row["lat"]), float(row["lng"]), bounds)
         ]
     else:
         city_rows = all_place_rows
@@ -271,23 +384,24 @@ def get_footprint(db: Session, owner_id: UUID, year: int | None = None,
         "first_at": row["first_at"], "last_at": row["last_at"],
     } for row in city_rows[:max_points]]
 
-    routes, routes_sampled = _sample_routes(db, visits, max_points, bounds)
+    routes, routes_sampled = _routes_from_visit_rows(visit_rows, max_points, bounds)
 
     metadata = location_summary(db)
     key, _, _, city, _ = _place_expressions(metadata)
     # SQLite's strftime parser rounds a value such as 23:59:59.999999 into
     # the following day. Read the ISO year directly so the timeline preserves
     # the same calendar year used by the exclusive date-range filter.
+    p_from_tl, p_col_tl, p_filters_tl = _photo_table_and_filters(db, owner_id, None)
     year_expr = (
-        cast(func.substr(cast(Photo.photo_time, String), 1, 4), Integer)
+        cast(func.substr(cast(p_col_tl.photo_time, String), 1, 4), Integer)
         if db.get_bind().dialect.name == "sqlite"
-        else extract("year", Photo.photo_time)
+        else extract("year", p_col_tl.photo_time)
     )
     timeline_rows = db.execute(select(
-        year_expr.label("year"), func.count(Photo.id).label("photo_count"),
+        year_expr.label("year"), func.count(p_col_tl.id).label("photo_count"),
         func.count(func.distinct(case((and_(*_gps_filters(metadata), city != ""), key)))).label("city_count"),
-    ).select_from(Photo).outerjoin(metadata, metadata.photo_id == Photo.id).where(
-        *_photo_filters(owner_id, None), Photo.photo_time.is_not(None),
+    ).select_from(p_from_tl).outerjoin(metadata, metadata.photo_id == p_col_tl.id).where(
+        *p_filters_tl, p_col_tl.photo_time.is_not(None),
     ).group_by(year_expr).order_by(year_expr)).mappings().all()
     timeline = [{"year": int(row["year"]), "photo_count": row["photo_count"], "city_count": row["city_count"]} for row in timeline_rows]
     return {

@@ -309,7 +309,11 @@ class SqliteVectorSearchCache:
     @staticmethod
     def _scope_sql(user_str: str | None, *, public_only: bool = True) -> tuple[str, str, str, tuple[Any, ...]]:
         if user_str is not None:
-            pub_clause = " AND p.is_public = 1" if public_only else ""
+            # Use base columns (is_hidden = 0 AND vault_id IS NULL) instead of virtual column
+            # p.is_public = 1 so SQLite satisfies count_sql and meta_sql 100% from covering index
+            # ix_photos_owner_visible_id without 78k+ base-table heap page reads.
+            pub_clause = " AND p.is_hidden = 0 AND p.vault_id IS NULL" if public_only else ""
+            pub_select = "1" if public_only else "(CASE WHEN p.vault_id IS NULL AND p.is_hidden = 0 THEN 1 ELSE 0 END)"
             where = (
                 "FROM image_vectors iv "
                 "JOIN photos p ON iv.photo_id = p.id "
@@ -317,8 +321,8 @@ class SqliteVectorSearchCache:
             )
             params: tuple[Any, ...] = (user_str,)
             count_sql = f"SELECT COUNT(*) {where}"
-            meta_sql = f"SELECT iv.photo_id, iv.content_revision, COALESCE(p.is_public, 1) {where}"
-            full_sql = f"SELECT iv.photo_id, iv.content_revision, iv.embedding, COALESCE(p.is_public, 1) {where}"
+            meta_sql = f"SELECT iv.photo_id, iv.content_revision, {pub_select} {where}"
+            full_sql = f"SELECT iv.photo_id, iv.content_revision, iv.embedding, {pub_select} {where}"
         else:
             where = "FROM image_vectors iv"
             params = ()
@@ -910,11 +914,12 @@ class SqliteVectorSearchCache:
         if not ranked:
             return []
 
+        from sqlalchemy.orm import defer
         win_uuids = [uid for uid, _ in ranked]
         vec_map = {}
         for start in range(0, len(win_uuids), SQLITE_IN_BATCH):
             chunk = win_uuids[start : start + SQLITE_IN_BATCH]
-            for obj in db.query(ImageVector).filter(ImageVector.photo_id.in_(chunk)).all():
+            for obj in db.query(ImageVector).options(defer(ImageVector.embedding)).filter(ImageVector.photo_id.in_(chunk)).all():
                 vec_map[obj.photo_id] = obj
 
         return [

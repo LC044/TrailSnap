@@ -85,7 +85,15 @@ def get_years(db: Session = Depends(get_db), current_user: User = Depends(deps.g
     """
     获取包含有效地理位置信息的照片拍摄年份。
     """
-    return crud.get_location_years(db, current_user.id)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("locations_years", str(current_user.id)),
+        lambda: crud.get_location_years(db, current_user.id),
+        ttl_seconds=60.0,
+        owner_id=current_user.id,
+        namespace="location",
+    )
 
 @router.get("", response_model=List[schemas.Location], summary="获取位置列表")
 def get_locations(
@@ -100,7 +108,15 @@ def get_locations(
     """
     获取按城市或省份分组的位置列表，包含每个位置的封面照片和照片数量。
     """
-    return crud.get_locations(db, current_user.id, level, skip, limit, start_date, end_date)
+    from app.core.read_cache import cached_read
+    return cached_read(
+        db,
+        ("locations_list", str(current_user.id), level, skip, limit, start_date, end_date),
+        lambda: crud.get_locations(db, current_user.id, level, skip, limit, start_date, end_date),
+        ttl_seconds=60.0,
+        owner_id=current_user.id,
+        namespace="location",
+    )
 
 @router.get("/distribution", response_model=List[schemas.LocationBase], summary="获取位置分布数据")
 def get_location_distribution(
@@ -245,7 +261,19 @@ def get_scenes_list(
     """
     获取所有景区详细信息（包含多边形坐标）。
     """
-    return BaseResponse.success(data=scene_crud.get_scenes(db, skip, limit, start_date, end_date, owner_id=current_user.id))
+    from app.core.read_cache import cached_read
+
+    data = cached_read(
+        db,
+        ("locations_scenes_list", str(current_user.id), skip, limit, start_date, end_date),
+        lambda: [
+            scene_schemas.Scene.model_validate(s)
+            for s in scene_crud.get_scenes(db, skip, limit, start_date, end_date, owner_id=current_user.id)
+        ],
+        ttl_seconds=60.0,
+        namespace="location",
+    )
+    return BaseResponse.success(data=data)
 
 @router.get("/scenes/{scene_id}", response_model=BaseResponse[scene_schemas.Scene], summary="获取景区详情")
 def get_scene_details(
