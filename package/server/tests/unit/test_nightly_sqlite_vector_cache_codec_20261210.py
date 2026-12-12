@@ -136,7 +136,7 @@ def test_scope_sql_filters_by_owner_and_public_flag():
         "user-1", public_only=True
     )
     assert "p.owner_id = ?" in count_sql
-    assert "p.is_public = 1" in count_sql
+    assert "p.is_hidden = 0 AND p.vault_id IS NULL" in count_sql
     assert "p.is_deleted = 0" in count_sql
     assert "iv.embedding" in full_sql
     assert "iv.content_revision" in meta_sql
@@ -145,7 +145,7 @@ def test_scope_sql_filters_by_owner_and_public_flag():
     count_sql_private, _, _, params_private = SqliteVectorSearchCache._scope_sql(
         "user-1", public_only=False
     )
-    assert "is_public" not in count_sql_private
+    assert "is_hidden" not in count_sql_private
     assert params_private == ("user-1",)
 
     count_sql_all, meta_sql_all, full_sql_all, params_all = SqliteVectorSearchCache._scope_sql(

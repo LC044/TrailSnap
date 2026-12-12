@@ -10,9 +10,17 @@ export const timelineParts = (timestamp: number) => {
   return { year, month, day, dayKey: `${year}-${month}-${day}` }
 }
 
+export function compareTimelineYearsDesc(aYear: number, bYear: number, maxPlausibleYear = new Date().getFullYear() + 1): number {
+  if (aYear === bYear) return 0
+  const rank = (y: number) => (y <= 0 ? 0 : y > maxPlausibleYear ? 1 : 2)
+  const rankDiff = rank(bYear) - rank(aYear)
+  return rankDiff !== 0 ? rankDiff : bYear - aYear
+}
+
 export function overviewBuckets(months: TimelineMonth[], granularity: 'year' | 'month') {
+  const sortedMonths = [...months].sort((a, b) => compareTimelineYearsDesc(a.year, b.year) || (b.month - a.month))
   const buckets = new Map<string, TimelineMonth>()
-  for (const month of months) {
+  for (const month of sortedMonths) {
     const key = granularity === 'year' ? String(month.year) : `${month.year}-${month.month}`
     const previous = buckets.get(key)
     if (previous) previous.count += month.count

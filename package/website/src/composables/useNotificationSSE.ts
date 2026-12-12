@@ -16,6 +16,7 @@ import { tasksApi, type Task } from '@/api/tasks';
 export interface UseNotificationSSEOptions {
   token: Ref<string | null>;
   onEvent: (event: string, data: any) => void;
+  onBatch?: (events: Array<{ event: string; data: any }>) => void;
   enabled?: Ref<boolean>;
 }
 
@@ -135,10 +136,22 @@ export function useNotificationSSE(opts: UseNotificationSSEOptions): UseNotifica
     es.addEventListener('error', onError);
     es.addEventListener('hello', handle as EventListener);
     es.addEventListener('ping', handle as EventListener);
+    es.addEventListener('domain.rev', handle as EventListener);
     es.addEventListener('task.batch', ((raw: MessageEvent) => {
       try {
         const batch = JSON.parse(raw.data);
-        for (const item of batch.events || []) {
+        const items: Array<{ event: string; data: any }> = Array.isArray(batch.events) ? batch.events : [];
+        if (opts.onBatch) {
+          for (const item of items) {
+            const d = item?.data;
+            if (d?.updated_at) lastEventAt.value = d.updated_at;
+            else if (d?.created_at) lastEventAt.value = d.created_at;
+            else if (d?.ts) lastEventAt.value = d.ts;
+          }
+          opts.onBatch(items);
+          return;
+        }
+        for (const item of items) {
           handle({ type: item.event, data: JSON.stringify(item.data) } as MessageEvent);
         }
       } catch { /* ignore malformed batches */ }

@@ -226,6 +226,9 @@
               class="lm-rail-item sidebar-nav-button"
               :class="{ 'is-active': isDesktopNavActive(item), 'sidebar-nav-active': isDesktopNavActive(item) }"
               :aria-current="isDesktopNavActive(item) ? 'page' : undefined"
+              @pointerenter="onNavPointerEnter(item.href)"
+              @pointerleave="onNavPointerLeave"
+              @pointerdown="onNavPointerDown(item.href)"
             >
               <component :is="item.icon" class="h-[18px] w-[18px] shrink-0" />
               <span class="lm-rail-label">{{ item.label }}</span>
@@ -394,6 +397,7 @@ import {
   Bell,
 } from 'lucide-vue-next'
 import { injectTheme } from '@/composables/useTheme'
+import { useNavPrefetch } from '@/composables/useNavPrefetch'
 import { onClickOutside, useDebounceFn, useElementBounding, useWindowSize } from '@vueuse/core'
 import { usePhotoStore } from '@/stores/photoStore'
 import searchService, { type SearchSuggestion } from '@/api/search'
@@ -417,6 +421,7 @@ const userStore = useUserStore()
 const uiStore = useUiStore()
 const notificationStore = useNotificationStore()
 const { isDarkMode, currentSkin, setMode } = injectTheme()
+const { onNavPointerEnter, onNavPointerLeave, onNavPointerDown } = useNavPrefetch()
 const lightSkinLabel = computed(() => (currentSkin.value === 'warm' ? '暖调银盐' : '晨曦纸本'))
 
 const toggleDarkroom = () => {

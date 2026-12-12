@@ -9,7 +9,7 @@
 @Description : 
 """
 
-from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Text, Enum, Numeric, DECIMAL
+from sqlalchemy import Column, Index, Integer, String, ForeignKey, DateTime, Text, Enum, Numeric, DECIMAL
 from sqlalchemy.orm import relationship
 from app.db.types import UUID
 from datetime import datetime
@@ -22,6 +22,9 @@ TicketType = Enum('train', 'flight', 'bus', name='ticket_type')  # 票据类型�
 class TrainTicket(Base):
     """火车票模型"""
     __tablename__ = "train_tickets"
+    __table_args__ = (
+        Index("ix_train_tickets_owner_date", "owner_id", "date_time"),
+    )
 
     # 修改为UUID类型主键
     id = Column(
@@ -57,6 +60,9 @@ class TrainTicket(Base):
 class FlightTicket(Base):
     """飞机票模型"""
     __tablename__ = "flight_tickets"
+    __table_args__ = (
+        Index("ix_flight_tickets_owner_date", "owner_id", "date_time"),
+    )
 
     # 修改为UUID类型主键
     id = Column(

@@ -121,6 +121,8 @@ def read_smart_album_overview(skip: Annotated[int, Query(ge=0)] = 0, limit: Anno
         ("albums_smart_overview", str(current_user.id), skip, limit),
         lambda: crud.get_smart_album_overview(db, owner_id=current_user.id, representative_limit=limit, representative_skip=skip),
         ttl_seconds=30.0,
+        owner_id=current_user.id,
+        namespace="albums",
     )
     return BaseResponse(data=data)
 

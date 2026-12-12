@@ -58,7 +58,7 @@ def test_get_photo_metadata_merges_albums_faces_tags():
     g_meta.assert_called_once_with(db, photo_id=photo_id, user_id=user.id)
     g_photo.assert_called_once_with(db, photo_id=photo_id, include_deleted=True)
     g_albums.assert_called_once_with(db, photo_id=photo_id)
-    g_faces.assert_called_once_with(db, photo_id=photo_id)
+    g_faces.assert_called_once_with(db, photo_id=photo_id, owner_id=user.id)
     g_tags.assert_called_once_with(db, photo_id=photo_id, owner_id=user.id)
 
     assert result.file_path == "D:/Photos/test.jpg"

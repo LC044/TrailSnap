@@ -1010,12 +1010,23 @@ def import_settings(
         
     return {"status": "success", "config": new_config.model_dump()}
 
+_COUNTRIES_CACHE: tuple[float, list] | None = None
+
+
 @router.get('/map/countries')
 def get_map_countries():
+    global _COUNTRIES_CACHE
     if not os.path.exists(COUNTRIES_JSON_FILE):
         return []
-    with open(COUNTRIES_JSON_FILE, 'r') as f:
+    try:
+        mtime = os.path.getmtime(COUNTRIES_JSON_FILE)
+    except OSError:
+        return []
+    if _COUNTRIES_CACHE is not None and _COUNTRIES_CACHE[0] == mtime:
+        return _COUNTRIES_CACHE[1]
+    with open(COUNTRIES_JSON_FILE, 'r', encoding='utf-8') as f:
         countries = json.load(f)
+    _COUNTRIES_CACHE = (mtime, countries)
     return countries
 
 @router.get('/map/downloaded')
@@ -1023,18 +1034,13 @@ def get_downloaded_countries():
     if not os.path.exists(RG_DATA_DIR):
         return []
     files = os.listdir(RG_DATA_DIR)
+    country_map = {c['code']: c['name'] for c in get_map_countries() if isinstance(c, dict) and 'code' in c}
     # Filter for .csv files and map to country codes if possible
     downloaded = []
     for f in files:
         if f.endswith('.csv'):
             code = f[:-4]
-            # Try to find name
-            name = code
-            for c in get_map_countries():
-                if c['code'] == code:
-                    name = c['name']
-                    break
-            downloaded.append({"code": code, "name": name, "filename": f})
+            downloaded.append({"code": code, "name": country_map.get(code, code), "filename": f})
     return downloaded
 
 @router.post('/map/download')

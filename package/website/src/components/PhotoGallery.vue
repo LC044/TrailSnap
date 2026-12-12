@@ -352,6 +352,18 @@
                             <div
                                 v-for="img in getPhotos(day.key).slice(getRange(day.key).start, getRange(day.key).end)"
                                 :key="img.id"
+                                v-memo="$slots['overlay-actions'] ? [{}] : [
+                                  img,
+                                  img.filename,
+                                  img.timestamp,
+                                  resolveCardSrc(img),
+                                  layoutMode,
+                                  rowHeight,
+                                  useSquareMobileThumbnails,
+                                  isSelectionMode,
+                                  localSelectedIds.has(img.id),
+                                  pendingRemoveIds.has(img.id),
+                                ]"
                                 :data-photo-id="img.id"
                                 class="lm-photo relative group overflow-hidden cursor-pointer flex items-center justify-center"
                                 :class="{
@@ -633,6 +645,7 @@ onUnmounted(() => {
     if (resizeObserver) resizeObserver.disconnect()
     if (scrollFrame) cancelAnimationFrame(scrollFrame)
     if (scrollSettleTimer) clearTimeout(scrollSettleTimer)
+    cancelAdjacentMonthPrefetch()
     stopGridPinch()
     cancelSwipeSelect()
     if (suppressGridClickTimer) clearTimeout(suppressGridClickTimer)
@@ -1125,6 +1138,35 @@ const updateVisibleBlocks = () => {
     })) {
         visibleDayRanges.value = newDayRanges
     }
+
+    // Stream additional 1,000-photo pages on demand when scrolling inside an ultra-large month
+    if (props.active && usesStoreDataset.value && store.value?.isMonthPartiallyPaged && !isFastScrollPending) {
+        const galleryStore = store.value
+        const albumId = galleryStore.currentContext?.type === 'album' ? galleryStore.currentContext.id : undefined
+        for (const mBlock of visibleMonths) {
+            if (!galleryStore.isMonthPartiallyPaged(mBlock.year, mBlock.month)) continue
+            let cumulativeBeforeDay = 0
+            let maxNeededInMonth = 0
+            for (let di = 0; di < mBlock.days.length; di++) {
+                const d = mBlock.days[di]
+                const range = newDayRanges.get(d.key)
+                if (range) {
+                    let visibleEndInDay = range.end
+                    if (props.layoutMode === 'waterfall' || props.layoutMode === 'moments') {
+                        const headerH = getDateHeaderHeight(d, mBlock, di)
+                        const photosTopAbs = mBlock.top + d.top + headerH
+                        const frac = Math.max(0, Math.min(1, (endY - photosTopAbs) / Math.max(1, d.height)))
+                        visibleEndInDay = Math.min(d.count, Math.ceil(d.count * frac))
+                    }
+                    maxNeededInMonth = Math.max(maxNeededInMonth, cumulativeBeforeDay + visibleEndInDay)
+                }
+                cumulativeBeforeDay += d.count
+            }
+            if (maxNeededInMonth + 300 > galleryStore.getMonthLoadedCount(mBlock.year, mBlock.month)) {
+                void galleryStore.ensureMonthLoadedUpTo(mBlock.year, mBlock.month, maxNeededInMonth + 300, albumId)
+            }
+        }
+    }
 }
 
 let scrollFrame = 0
@@ -1136,6 +1178,7 @@ const flushSettledVisibleMonths = () => {
     scrollSettleTimer = null
     isFastScrollPending = false
     if (!props.active) return
+    updateVisibleBlocks()
     void checkAndLoadVisibleMonths()
     if (props.layoutMode === 'moments' && props.showMomentCaption) {
         const months = visibleBlocksList.value.map(b => ({ year: b.year, month: b.month }))
@@ -1212,7 +1255,69 @@ onMounted(() => {
 })
 
 // --- Data Fetching Logic ---
+let adjacentPrefetchTimer: ReturnType<typeof setTimeout> | null = null
+let adjacentPrefetchIdle: number | null = null
+const MAX_ADJACENT_PREFETCH_MONTH_PHOTOS = 600
+
+const cancelAdjacentMonthPrefetch = () => {
+    if (adjacentPrefetchTimer !== null) {
+        clearTimeout(adjacentPrefetchTimer)
+        adjacentPrefetchTimer = null
+    }
+    if (adjacentPrefetchIdle !== null) {
+        const cancelIdle = (window as any).cancelIdleCallback
+        if (typeof cancelIdle === 'function') cancelIdle(adjacentPrefetchIdle)
+        else clearTimeout(adjacentPrefetchIdle)
+        adjacentPrefetchIdle = null
+    }
+}
+
+const scheduleAdjacentMonthPrefetch = (albumId?: string) => {
+    cancelAdjacentMonthPrefetch()
+    if (!props.active || !usesStoreDataset.value || isFastScrollPending) return
+    if ((globalThis as any).__tsIsScanBurstActive?.()) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    const conn = typeof navigator !== 'undefined' ? (navigator as any).connection : undefined
+    if (conn?.saveData || (conn?.effectiveType && ['slow-2g', '2g', '3g'].includes(conn.effectiveType))) return
+
+    adjacentPrefetchTimer = setTimeout(() => {
+        adjacentPrefetchTimer = null
+        if (!props.active || !usesStoreDataset.value || isFastScrollPending) return
+        if ((globalThis as any).__tsIsScanBurstActive?.()) return
+        const runPrefetch = () => {
+            adjacentPrefetchIdle = null
+            const galleryStore = store.value
+            if (!props.active || !usesStoreDataset.value || !galleryStore || isFastScrollPending) return
+            const blocks = monthBlocks.value
+            const visible = visibleBlocksList.value
+            if (!blocks.length || !visible.length) return
+            const firstIdx = blocks.findIndex(b => b.key === visible[0].key)
+            const lastIdx = blocks.findIndex(b => b.key === visible[visible.length - 1].key)
+            const candidateIndices = [
+                lastIdx >= 0 ? lastIdx + 1 : -1,
+                firstIdx > 0 ? firstIdx - 1 : -1,
+            ]
+            for (const idx of candidateIndices) {
+                if (idx < 0 || idx >= blocks.length) continue
+                const neighbor = blocks[idx]
+                if (!neighbor || neighbor.count <= 0 || neighbor.count > MAX_ADJACENT_PREFETCH_MONTH_PHOTOS) continue
+                if (!hasPhotosForMonth(`${neighbor.year}-${neighbor.month}`)) {
+                    void galleryStore.loadPhotosByMonth(neighbor.year, neighbor.month, albumId, false, { viewportScoped: true })
+                    break
+                }
+            }
+        }
+        const reqIdle = (window as any).requestIdleCallback
+        if (typeof reqIdle === 'function') {
+            adjacentPrefetchIdle = reqIdle(runPrefetch, { timeout: 1500 })
+        } else {
+            adjacentPrefetchIdle = window.setTimeout(runPrefetch, 200)
+        }
+    }, 350)
+}
+
 const checkAndLoadVisibleMonths = (refresh = false) => {
+    cancelAdjacentMonthPrefetch()
     if (scrollSettleTimer !== null) {
         clearTimeout(scrollSettleTimer)
         scrollSettleTimer = null
@@ -1223,6 +1328,19 @@ const checkAndLoadVisibleMonths = (refresh = false) => {
     const context = galleryStore.currentContext
     const albumId = context.type === 'album' ? context.id : undefined
     const keepKeys = new Set(visibleBlocksList.value.map(b => `${b.year}-${String(b.month).padStart(2, '0')}`))
+    const blocks = monthBlocks.value
+    if (visibleBlocksList.value.length > 0 && blocks.length > 0) {
+        const firstIdx = blocks.findIndex(b => b.key === visibleBlocksList.value[0].key)
+        const lastIdx = blocks.findIndex(b => b.key === visibleBlocksList.value[visibleBlocksList.value.length - 1].key)
+        if (firstIdx > 0) {
+            const prevB = blocks[firstIdx - 1]
+            keepKeys.add(`${prevB.year}-${String(prevB.month).padStart(2, '0')}`)
+        }
+        if (lastIdx >= 0 && lastIdx + 1 < blocks.length) {
+            const nextB = blocks[lastIdx + 1]
+            keepKeys.add(`${nextB.year}-${String(nextB.month).padStart(2, '0')}`)
+        }
+    }
     galleryStore.cancelViewportLoadsOutside?.(keepKeys)
     const tasks = visibleBlocksList.value.map(block => {
         const key = `${block.year}-${block.month}`
@@ -1232,6 +1350,7 @@ const checkAndLoadVisibleMonths = (refresh = false) => {
     })
     return Promise.all(tasks).finally(() => {
         galleryStore.pruneLoadedMonths?.(keepKeys)
+        if (!refresh) scheduleAdjacentMonthPrefetch(albumId)
     })
 }
 

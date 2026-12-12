@@ -208,17 +208,87 @@ const createPhotoStore = (persistFilters = true) => {
   // Task completion only signals that the data may have changed. Check the
   // visible context before rebuilding the gallery, since metadata tasks do
   // not necessarily add or remove photos.
+  let pendingVerifiedStats: {
+      contextKey: string;
+      filterKey: string;
+      stats: TimelineStats;
+  } | null = null;
+
+  const buildMonthSignatureMap = (stats?: TimelineStats): Map<string, string> => {
+      const sigs = new Map<string, string>();
+      if (!stats?.timeline) return sigs;
+      const byMonth = new Map<string, Array<string>>();
+      for (const item of stats.timeline) {
+          const mKey = `${item.year}-${String(item.month).padStart(2, '0')}`;
+          let arr = byMonth.get(mKey);
+          if (!arr) {
+              arr = [];
+              byMonth.set(mKey, arr);
+          }
+          arr.push(`${item.day}:${item.count}`);
+      }
+      const coverByMonth = new Map<string, string>();
+      if (Array.isArray(stats.months)) {
+          for (const m of stats.months) {
+              const mKey = `${m.year}-${String(m.month).padStart(2, '0')}`;
+              coverByMonth.set(mKey, `${m.count}:${m.cover?.id ?? ''}`);
+          }
+      }
+      for (const [mKey, days] of byMonth.entries()) {
+          days.sort();
+          const coverPart = coverByMonth.has(mKey) ? `|${coverByMonth.get(mKey)}` : '';
+          sigs.set(mKey, `${days.join(',')}${coverPart}`);
+      }
+      return sigs;
+  };
+
+  const isSameAlbumImage = (prev: AlbumImage, next: AlbumImage): boolean => (
+      prev.timestamp === next.timestamp &&
+      prev.hasPhotoTime === next.hasPhotoTime &&
+      prev.width === next.width &&
+      prev.height === next.height &&
+      prev.thumbnail === next.thumbnail &&
+      prev.preview === next.preview &&
+      prev.filename === next.filename &&
+      prev.file_type === next.file_type &&
+      prev.duration === next.duration &&
+      prev.panorama_projection === next.panorama_projection &&
+      prev.panorama_override === next.panorama_override
+  );
+
+  const hasUnreadyPlaceholderInList = (list?: AlbumImage[]): boolean =>
+      Boolean(list && list.some(img => img.thumbnail.startsWith('data:')));
+
   const hasCurrentContextPhotoCountChanged = async (): Promise<boolean> => {
       if (currentContext.value.type === 'search' || !timelineStats.value) return false;
       const contextKey = getContextKey();
       const targetRevision = getRequiredRevision();
-      const previousCount = timelineStats.value.total_photos;
+      const prevStats = timelineStats.value;
       const albumId = currentContext.value.type === 'album' ? currentContext.value.id : undefined;
-      const stats = await albumService.getTimelineStats(albumId, cleanFilters());
-      if (getContextKey() !== contextKey) return false;
-      if (stats.total_photos !== previousCount ||
-          JSON.stringify(stats.timeline) !== JSON.stringify(timelineStats.value?.timeline) ||
-          staleTaskTypes.value.some(type => ['PROCESS_BASIC', 'EXTRACT_METADATA', 'REBUILD_METADATA'].includes(type))) return true;
+      const filters = cleanFilters();
+      const filterKey = JSON.stringify(filters);
+      const stats = await albumService.getTimelineStats(albumId, filters);
+      if (getContextKey() !== contextKey || JSON.stringify(cleanFilters()) !== filterKey) return false;
+
+      const prevSigs = buildMonthSignatureMap(prevStats);
+      const nextSigs = buildMonthSignatureMap(stats);
+      let timelineOrCoversChanged = stats.total_photos !== prevStats.total_photos || prevSigs.size !== nextSigs.size;
+      if (!timelineOrCoversChanged) {
+          for (const [mKey, sig] of nextSigs.entries()) {
+              if (prevSigs.get(mKey) !== sig) {
+                  timelineOrCoversChanged = true;
+                  break;
+              }
+          }
+      }
+      const needsThumbnailUpgrade =
+          staleTaskTypes.value.includes('PROCESS_BASIC') &&
+          hasUnreadyPlaceholderInList(images.value);
+
+      if (timelineOrCoversChanged || needsThumbnailUpgrade) {
+          pendingVerifiedStats = { contextKey, filterKey, stats };
+          return true;
+      }
       acknowledgeContextRevision(contextKey, targetRevision);
       return false;
   }
@@ -242,11 +312,32 @@ const createPhotoStore = (persistFilters = true) => {
   // mapPhotoToImage 已在文件顶部导出（避免重复实现导致列表/详情数据不一致）
 
   // --- 动作 ---
-  const fetchAvailableFilters = async () => {
+  const FILTERS_CACHE_TTL_MS = 60 * 1000
+  let filtersFetchedAt = 0
+  let filtersRequest: Promise<void> | null = null
+  const invalidateFiltersCache = () => {
+      filtersFetchedAt = 0
+  }
+  const fetchAvailableFilters = async (options?: { force?: boolean }) => {
+      if (!options?.force && filtersFetchedAt > 0 && Date.now() - filtersFetchedAt < FILTERS_CACHE_TTL_MS) {
+          return
+      }
+      if (filtersRequest) {
+          return filtersRequest
+      }
+      const req = (async () => {
+          try {
+              availableFilters.value = await albumService.getFilterOptions();
+              filtersFetchedAt = Date.now()
+          } catch (e) {
+              console.error("Failed to fetch filter options", e);
+          }
+      })()
+      filtersRequest = req
       try {
-          availableFilters.value = await albumService.getFilterOptions();
-      } catch (e) {
-          console.error("Failed to fetch filter options", e);
+          await req
+      } finally {
+          if (filtersRequest === req) filtersRequest = null
       }
   }
 
@@ -307,6 +398,12 @@ const createPhotoStore = (persistFilters = true) => {
 
   const MAX_CACHED_PHOTOS = 5000;
   const MIN_CACHED_MONTHS = 6;
+  // Cap initial load for ultra-large single import months (e.g. 40k+ photos under upload_time)
+  // while keeping normal months (<= 1,000 photos) in a single request.
+  const ULTRA_LARGE_MONTH_PAGE_SIZE = 1000;
+  const monthLoadedCounts = reactive(new Map<string, number>());
+  const monthTotalCounts = reactive(new Map<string, number>());
+  const pendingMonthExtensions = new Map<string, Promise<void>>();
 
   const formatMonthKey = (year: number, month: number) => `${year}-${String(month).padStart(2, '0')}`;
   const getPhotoMonthKey = (ts: number) => {
@@ -397,6 +494,9 @@ const createPhotoStore = (persistFilters = true) => {
       dayPhotosMap.clear();
       monthDayKeys.clear();
       loadedPhotoIds.clear();
+      monthLoadedCounts.clear();
+      monthTotalCounts.clear();
+      pendingMonthExtensions.clear();
   }
 
   const setMonthPhotos = (dateKey: string, monthImages: AlbumImage[]) => {
@@ -457,6 +557,8 @@ const createPhotoStore = (persistFilters = true) => {
           if (keepDateKeys?.has(dateKey) || inFlightDates.has(dateKey)) continue;
           totalCached -= list.length;
           deleteMonthFromIndex(dateKey);
+          monthLoadedCounts.delete(dateKey);
+          monthTotalCounts.delete(dateKey);
           loadedDates.delete(dateKey);
           evictedAny = true;
       }
@@ -478,6 +580,95 @@ const createPhotoStore = (persistFilters = true) => {
 
   const hasLoadedPhoto = (id: string) => loadedPhotoIds.has(id);
 
+  const isMonthPartiallyPaged = (year: number, month: number): boolean => {
+      const dateKey = formatMonthKey(year, month);
+      const loaded = monthLoadedCounts.get(dateKey);
+      const total = monthTotalCounts.get(dateKey);
+      return loaded !== undefined && total !== undefined && loaded < total;
+  }
+
+  const getMonthLoadedCount = (year: number, month: number): number => {
+      const dateKey = formatMonthKey(year, month);
+      return monthLoadedCounts.get(dateKey) ?? (monthPhotosMap.get(dateKey)?.length || 0);
+  }
+
+  const ensureMonthLoadedUpTo = (
+      year: number,
+      month: number,
+      neededCount: number,
+      albumId?: string,
+  ): Promise<void> => {
+      const dateKey = formatMonthKey(year, month);
+      const loaded = monthLoadedCounts.get(dateKey);
+      const total = monthTotalCounts.get(dateKey);
+      if (loaded === undefined || total === undefined || loaded >= total || neededCount <= loaded) {
+          return Promise.resolve();
+      }
+      const existingPending = pendingMonthExtensions.get(dateKey);
+      if (existingPending) return existingPending;
+
+      const contextKey = getContextKey();
+      const filters = cleanFilters();
+      const filterKey = JSON.stringify(filters);
+      const queryFilters = monthFilters(year, month, filters);
+      const stepPages = Math.max(
+          1,
+          Math.min(2, Math.ceil((neededCount - loaded) / ULTRA_LARGE_MONTH_PAGE_SIZE)),
+      );
+      const fetchLimit = Math.min(total - loaded, stepPages * ULTRA_LARGE_MONTH_PAGE_SIZE);
+      const offsetInfo = getOffsetRangeForMonth(year, month);
+
+      const req = (async () => {
+          try {
+              const morePhotos = albumId
+                  ? await albumService.getPhotos(albumId, loaded, fetchLimit, queryFilters)
+                  : await albumService.getAllPhotos(loaded, fetchLimit, queryFilters);
+              if (getContextKey() !== contextKey || JSON.stringify(cleanFilters()) !== filterKey) return;
+              if (!loadedDates.has(dateKey) || !morePhotos.length) {
+                  if (!morePhotos.length) monthTotalCounts.set(dateKey, loaded);
+                  return;
+              }
+              const currentList = monthPhotosMap.get(dateKey) || [];
+              const existingIds = new Set(currentList.map(img => img.id));
+              const existingById = new Map(currentList.map(img => [img.id, img]));
+              const appended: AlbumImage[] = [];
+              for (const rawPhoto of morePhotos) {
+                  const mapped = mapTimelinePhoto(rawPhoto);
+                  const prev = existingById.get(mapped.id);
+                  if (prev && isSameAlbumImage(prev, mapped)) continue;
+                  if (!existingIds.has(mapped.id)) {
+                      existingIds.add(mapped.id);
+                      appended.push(mapped);
+                  }
+              }
+              const nextLoaded = Math.min(total, loaded + morePhotos.length);
+              monthLoadedCounts.set(dateKey, nextLoaded);
+              if (morePhotos.length < fetchLimit) {
+                  monthTotalCounts.set(dateKey, loaded + morePhotos.length);
+              }
+              if (appended.length > 0) {
+                  const combined = [...currentList, ...appended].sort(compareImages);
+                  if (offsetInfo) {
+                      combined.forEach((img, idx) => {
+                          photoOffsetMap.set(offsetInfo.start + idx, img);
+                      });
+                  }
+                  setMonthPhotos(dateKey, combined);
+                  rebuildImagesList();
+              }
+          } catch (err) {
+              console.error('渐进加载超大月份分块失败', err);
+          } finally {
+              if (pendingMonthExtensions.get(dateKey) === req) {
+                  pendingMonthExtensions.delete(dateKey);
+              }
+          }
+      })();
+
+      pendingMonthExtensions.set(dateKey, req);
+      return req;
+  }
+
   const loadPhotosByMonthImpl = async (year: number, month: number, albumId?: string, refresh = false, viewportScoped = false) => {
     const dateKey = formatMonthKey(year, month);
     // Check if already loaded or loading
@@ -495,9 +686,20 @@ const createPhotoStore = (persistFilters = true) => {
     const offsetInfo = getOffsetRangeForMonth(year, month);
     if (!offsetInfo || offsetInfo.count === 0) return;
 
+    const totalMonthCount = offsetInfo.count;
+    const initialFetchCount = totalMonthCount > ULTRA_LARGE_MONTH_PAGE_SIZE
+        ? ULTRA_LARGE_MONTH_PAGE_SIZE
+        : totalMonthCount;
+
     const filterKey = JSON.stringify(cleanFilters());
     const processPhotos = (photos: Photo[]) => {
-        const newImages = photos.map(mapTimelinePhoto).sort(compareImages);
+        const prevMonthList = monthPhotosMap.get(dateKey);
+        const prevById = prevMonthList ? new Map(prevMonthList.map(img => [img.id, img])) : null;
+        const newImages = photos.map(raw => {
+            const mapped = mapTimelinePhoto(raw);
+            const prev = prevById?.get(mapped.id);
+            return prev && isSameAlbumImage(prev, mapped) ? prev : mapped;
+        }).sort(compareImages);
 
         // Populate PhotoOffsetMap
         newImages.forEach((img, index) => {
@@ -511,10 +713,18 @@ const createPhotoStore = (persistFilters = true) => {
             }
         }
 
+        if (totalMonthCount > ULTRA_LARGE_MONTH_PAGE_SIZE && photos.length >= initialFetchCount) {
+            monthLoadedCounts.set(dateKey, newImages.length);
+            monthTotalCounts.set(dateKey, totalMonthCount);
+        } else {
+            monthLoadedCounts.delete(dateKey);
+            monthTotalCounts.delete(dateKey);
+        }
+
         setMonthPhotos(dateKey, newImages);
         rebuildImagesList();
         // Prune cache around the loaded area
-        pruneCache(offsetInfo.start + offsetInfo.count / 2);
+        pruneCache(offsetInfo.start + newImages.length / 2);
     };
 
     loading.value = true;
@@ -532,7 +742,7 @@ const createPhotoStore = (persistFilters = true) => {
         
         const filters = monthFilters(year, month);
 
-        const count = offsetInfo.count;
+        const count = initialFetchCount;
         if (albumId) {
              photosData = await albumService.getPhotos(albumId, 0, count, filters, { signal: controller.signal });
         } else {
@@ -738,19 +948,87 @@ const createPhotoStore = (persistFilters = true) => {
       const monthsToReload = [...loadedDates];
       const filters = cleanFilters();
       const filterKey = JSON.stringify(filters);
-      const stats = await albumService.getTimelineStats(
-          context.type === 'album' ? context.id : undefined,
-          filters
+      const prevStats = timelineStats.value;
+
+      let stats: TimelineStats;
+      if (
+          pendingVerifiedStats &&
+          pendingVerifiedStats.contextKey === contextKey &&
+          pendingVerifiedStats.filterKey === filterKey
+      ) {
+          stats = pendingVerifiedStats.stats;
+          pendingVerifiedStats = null;
+      } else {
+          stats = await albumService.getTimelineStats(
+              context.type === 'album' ? context.id : undefined,
+              filters
+          );
+      }
+
+      // Month-level incremental diff: when both previous and new stats carry server month
+      // cover metadata (`months`), skip re-fetching loaded months whose day counts and
+      // cover photo ID are unchanged and have no unready placeholder thumbnails.
+      const canDiffMonths = Boolean(
+          prevStats &&
+          Array.isArray(prevStats.months) &&
+          Array.isArray(stats.months)
       );
+      const prevMonthSigs = canDiffMonths ? buildMonthSignatureMap(prevStats) : null;
+      const nextMonthSigs = canDiffMonths ? buildMonthSignatureMap(stats) : null;
+      const checkPlaceholderUpgrade = staleTaskTypes.value.includes('PROCESS_BASIC');
+
+      const existingById = new Map<string, AlbumImage>();
+      for (const img of images.value) {
+          existingById.set(img.id, img);
+      }
+
+      const pagedMetaUpdates = new Map<string, { loaded: number; total: number } | null>();
+
       const refreshed = await Promise.all(monthsToReload.map(async (dateKey) => {
           const [year, month] = dateKey.split('-').map(Number);
-          const monthQuery = monthFilters(year, month, filters);
-          const count = stats.timeline.filter(day => day.year === year && day.month === month)
+          const totalCount = stats.timeline.filter(day => day.year === year && day.month === month)
               .reduce((sum, day) => sum + day.count, 0);
-          const photos = count === 0 ? [] : context.type === 'album' && context.id
-              ? await albumService.getPhotos(context.id, 0, count, monthQuery)
-              : await albumService.getAllPhotos(0, count, monthQuery);
-          return { dateKey, images: photos.map(mapTimelinePhoto) };
+
+          const cachedMonthImages = monthPhotosMap.get(dateKey);
+          const wasPartiallyPaged = monthLoadedCounts.has(dateKey);
+          if (
+              canDiffMonths &&
+              cachedMonthImages &&
+              prevMonthSigs?.get(dateKey) === nextMonthSigs?.get(dateKey) &&
+              !(checkPlaceholderUpgrade && hasUnreadyPlaceholderInList(cachedMonthImages))
+          ) {
+              if (wasPartiallyPaged) {
+                  pagedMetaUpdates.set(dateKey, {
+                      loaded: monthLoadedCounts.get(dateKey)!,
+                      total: totalCount,
+                  });
+              } else {
+                  pagedMetaUpdates.set(dateKey, null);
+              }
+              return { dateKey, images: cachedMonthImages };
+          }
+
+          const monthQuery = monthFilters(year, month, filters);
+          const desiredLimit = totalCount > ULTRA_LARGE_MONTH_PAGE_SIZE
+              ? Math.min(
+                  totalCount,
+                  Math.max(ULTRA_LARGE_MONTH_PAGE_SIZE, monthLoadedCounts.get(dateKey) || 0),
+                )
+              : totalCount;
+          const photos = desiredLimit === 0 ? [] : context.type === 'album' && context.id
+              ? await albumService.getPhotos(context.id, 0, desiredLimit, monthQuery)
+              : await albumService.getAllPhotos(0, desiredLimit, monthQuery);
+          const mappedImages = photos.map(raw => {
+              const mapped = mapTimelinePhoto(raw);
+              const prev = existingById.get(mapped.id);
+              return prev && isSameAlbumImage(prev, mapped) ? prev : mapped;
+          });
+          if (totalCount > ULTRA_LARGE_MONTH_PAGE_SIZE && mappedImages.length < totalCount) {
+              pagedMetaUpdates.set(dateKey, { loaded: mappedImages.length, total: totalCount });
+          } else {
+              pagedMetaUpdates.set(dateKey, null);
+          }
+          return { dateKey, images: mappedImages };
       }));
       if (getContextKey() !== contextKey || JSON.stringify(cleanFilters()) !== filterKey) return;
 
@@ -780,6 +1058,11 @@ const createPhotoStore = (persistFilters = true) => {
       for (const [dateKey, monthImages] of cachedMonths) {
           loadedDates.add(dateKey);
           setMonthPhotos(dateKey, monthImages);
+          const pagedMeta = pagedMetaUpdates.get(dateKey);
+          if (pagedMeta) {
+              monthLoadedCounts.set(dateKey, pagedMeta.loaded);
+              monthTotalCounts.set(dateKey, pagedMeta.total);
+          }
           const [year, monthNumber] = dateKey.split('-').map(Number);
           const offset = getOffsetRangeForMonth(year, monthNumber);
           if (offset) monthImages.forEach((image, index) => photoOffsetMap.set(offset.start + index, image));
@@ -813,9 +1096,12 @@ const createPhotoStore = (persistFilters = true) => {
           })[0]
           year = nearest?.year ?? 0; month = nearest?.month ?? 0
       }
-      const count = stats.timeline.filter(item => item.year === year && item.month === month).reduce((n, item) => n + item.count, 0)
+      const totalMonthCount = stats.timeline.filter(item => item.year === year && item.month === month).reduce((n, item) => n + item.count, 0)
+      const fetchCount = totalMonthCount > ULTRA_LARGE_MONTH_PAGE_SIZE
+          ? ULTRA_LARGE_MONTH_PAGE_SIZE
+          : totalMonthCount
       let photos: TimelineCover[]
-      if (loadDetail) photos = count ? await albumService.getAllPhotos(0, count, { ...filters, browse_year: year, ...(year ? { browse_month: month } : {}) }) : []
+      if (loadDetail) photos = fetchCount ? await albumService.getAllPhotos(0, fetchCount, { ...filters, browse_year: year, ...(year ? { browse_month: month } : {}) }) : []
       else {
           photos = anchorRows
           if (!photos.length) {
@@ -830,7 +1116,12 @@ const createPhotoStore = (persistFilters = true) => {
       clearMonthIndex()
       clearPartialMonths()
       timeField.value = field
-      const mapped = photos.map(mapTimelinePhoto).sort(compareImages)
+      const existingById = new Map(images.value.map(img => [img.id, img]))
+      const mapped = photos.map(p => {
+          const nextImg = mapTimelinePhoto(p)
+          const prev = existingById.get(nextImg.id)
+          return prev && isSameAlbumImage(prev, nextImg) ? prev : nextImg
+      }).sort(compareImages)
       timelineStats.value = stats
       photoOffsetMap.clear()
       const dateKey = formatMonthKey(year, month)
@@ -839,6 +1130,10 @@ const createPhotoStore = (persistFilters = true) => {
       if (loadDetail) {
           loadedDates.add(dateKey)
           setMonthPhotos(dateKey, mapped)
+          if (totalMonthCount > ULTRA_LARGE_MONTH_PAGE_SIZE && mapped.length < totalMonthCount) {
+              monthLoadedCounts.set(dateKey, mapped.length)
+              monthTotalCounts.set(dateKey, totalMonthCount)
+          }
       } else {
           for (const p of mapped) loadedPhotoIds.add(p.id)
       }
@@ -848,6 +1143,7 @@ const createPhotoStore = (persistFilters = true) => {
 
   const markDataStale = (taskType?: string, albumId?: string) => {
       dataRevision.value += 1;
+      filtersFetchedAt = 0;
       if (albumId) {
           albumStaleRevisions[albumId] = dataRevision.value;
       } else {
@@ -928,6 +1224,7 @@ const createPhotoStore = (persistFilters = true) => {
   const resetAll = () => {
       ++sortRequestId;
       ++timelineRequestId;
+      pendingVerifiedStats = null;
       cancelAllPendingLoads();
       timelineStats.value = { total_photos: 0, time_range: {start: null, end: null}, timeline: [] };
       images.value = [];
@@ -977,6 +1274,7 @@ const createPhotoStore = (persistFilters = true) => {
     provinceFilter,
     searchFilters,
     fetchAvailableFilters,
+    invalidateFiltersCache,
     fetchTimelineStats,
     loadPhotos,
     loadAlbumPhotos,
@@ -985,6 +1283,9 @@ const createPhotoStore = (persistFilters = true) => {
     hasCurrentContextPhotoCountChanged,
     markDataStale,
     loadPhotosByMonth,
+    isMonthPartiallyPaged,
+    getMonthLoadedCount,
+    ensureMonthLoadedUpTo,
     loadPhotoChunk,
     photoChunks,
     isPartialPhotoMonth,

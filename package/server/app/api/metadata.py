@@ -39,9 +39,9 @@ def get_photo_metadata(
 
     if not db_metadata:
         raise HTTPException(status_code=404, detail="Metadata not found")
-    photo = crud_photo.get_photo(db, photo_id=photo_id, include_deleted=True)
+    photo = getattr(db_metadata, "photo", None) or crud_photo.get_photo(db, photo_id=photo_id, include_deleted=True)
     albums = crud_album.get_albums_by_photo_id(db, photo_id=photo_id)
-    faces_identities = crud_face.get_identities_by_photo_id(db, photo_id=photo_id)
+    faces_identities = crud_face.get_identities_by_photo_id(db, photo_id=photo_id, owner_id=current_user.id)
     tags = crud_tag.get_photo_tags(db, photo_id=photo_id, owner_id=current_user.id)
 
     photo_metadata = PhotoMetadata.model_validate(db_metadata)

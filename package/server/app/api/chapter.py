@@ -28,8 +28,19 @@ def list_chapters(status: str = Query("confirmed"), hidden: bool = Query(False),
                   counts_only: bool = Query(False),
                   skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=50),
                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return BaseResponse.success(data=service.list_owned(db, user.id, status=status, hidden=hidden, reveal=reveal,
-                                                        skip=skip, limit=limit, counts_only=counts_only))
+    from app.core.read_cache import cached_read
+
+    data = cached_read(
+        db,
+        ("chapters_list", str(user.id), status, hidden, reveal, counts_only, skip, limit),
+        lambda: service.list_owned(
+            db, user.id, status=status, hidden=hidden, reveal=reveal,
+            skip=skip, limit=limit, counts_only=counts_only,
+        ),
+        ttl_seconds=60.0,
+        namespace="memories",
+    )
+    return BaseResponse.success(data=data)
 
 
 @router.get("/year-links")

@@ -149,7 +149,8 @@ def get_tags_with_stats(db: Session, owner_id: UUID, skip: int = 0, limit: int =
                 .filter(
                     Photo.owner_id == owner_id,
                     Photo.is_deleted == False,
-                    PhotoTagRelation.tag_id == tag.id
+                    PhotoTagRelation.tag_id == tag.id,
+                    PhotoTagRelation.is_deleted.is_(False),
                 ).first()
             
             if cover_photo:
@@ -191,20 +192,21 @@ def get_photos_by_tag_name(db: Session, owner_id: UUID, tag_name: str, skip: int
     from app.db.sql import is_sqlite_session
 
     if isinstance(db, Session) and is_sqlite_session(db):
-        # Two-phase covering-index pagination on SQLite: resolve the requested page of
-        # photo IDs purely via covering indexes (ix_photos_owner_visible_id + uq_photo_tag),
-        # then fetch full Photo rows only for the final page slice.
+        # Two-phase covering-index pagination on SQLite: drive from partial index
+        # ix_photo_tag_relations_tag_alive (tag_id, photo_id, is_deleted WHERE is_deleted = false)
+        # into covering index ix_photos_owner_visible_id, then fetch Photo rows only for the final page slice.
         p_table = Photo.__table__
         ptr_table = PhotoTagRelation.__table__
         p_tbl = p_table.c
         ptr_tbl = ptr_table.c
         id_stmt = (
             select(p_tbl.id)
-            .select_from(p_table.join(ptr_table, p_tbl.id == ptr_tbl.photo_id))
+            .select_from(ptr_table.join(p_table, ptr_tbl.photo_id == p_tbl.id))
             .where(
+                ptr_tbl.tag_id == tag.id,
+                ptr_tbl.is_deleted == false(),
                 p_tbl.owner_id == owner_id,
                 p_tbl.is_deleted == false(),
-                ptr_tbl.tag_id == tag.id,
             )
         )
         if db.info.get("public_gallery_read"):
@@ -230,7 +232,8 @@ def get_photos_by_tag_name(db: Session, owner_id: UUID, tag_name: str, skip: int
         .filter(
             Photo.owner_id == owner_id,
             Photo.is_deleted == False,
-            PhotoTagRelation.tag_id == tag.id
+            PhotoTagRelation.tag_id == tag.id,
+            PhotoTagRelation.is_deleted.is_(False),
         ).order_by(desc(Photo.photo_time))\
         .offset(skip).limit(limit).all()
 

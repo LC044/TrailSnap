@@ -6,9 +6,9 @@ import { useUserStore } from '@/stores/user';
 import { useMapSettings } from './useMapSettings';
 import { useIndexMaintenance } from './useIndexMaintenance';
 import { faceRecognitionPresets } from './faceRecognitionPresets';
-export function useBasicSettings() {
-  const mapSettings = useMapSettings();
-  const indexMaintenance = useIndexMaintenance();
+export function useBasicSettings(category?: string) {
+  const mapSettings = useMapSettings(!category || category === 'map');
+  const indexMaintenance = useIndexMaintenance(!category || category === 'maintenance');
   const { currentMode, currentSkin, currentTheme, themeColors, setMode, setSkin, setTheme } = injectTheme();
   const activeNames = ref<string[]>([]);
   const managedAI = ref(true);
@@ -339,8 +339,8 @@ export function useBasicSettings() {
 }
 export type BasicSettingsContext = ReturnType<typeof useBasicSettings>;
 const settingsKey: InjectionKey<BasicSettingsContext> = Symbol('basic-settings');
-export function provideBasicSettings() {
-  const settings = useBasicSettings();
+export function provideBasicSettings(category?: string) {
+  const settings = useBasicSettings(category);
   provide(settingsKey, settings);
   return settings;
 }

@@ -88,6 +88,7 @@
 import { computed, onBeforeUpdate, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import type { TimelineItem as ApiTimelineItem } from '@/types/album'
+import { compareTimelineYearsDesc } from '@/utils/photoTimeline'
 
 const props = defineProps<{ items: ApiTimelineItem[]; activeDate: string }>()
 const emit = defineEmits<{ (event: 'select', date: string, behavior?: ScrollBehavior): void }>()
@@ -154,7 +155,7 @@ const sortedPeriods = computed<PeriodItem[]>(() => {
       if (!days.has(key)) days.set(key, { year: item.year, month: item.month, day: item.day })
     })
     return Array.from(days.values())
-      .sort((a, b) => b.year - a.year || b.month - a.month || b.day - a.day)
+      .sort((a, b) => compareTimelineYearsDesc(a.year, b.year) || b.month - a.month || b.day - a.day)
       .map((item, index, list) => ({
         key: `${item.year}-${item.month}-${item.day}`,
         ...item,
@@ -169,7 +170,7 @@ const sortedPeriods = computed<PeriodItem[]>(() => {
     if (!months.has(key)) months.set(key, { year: item.year, month: item.month })
   })
   return Array.from(months.values())
-    .sort((a, b) => b.year - a.year || b.month - a.month)
+    .sort((a, b) => compareTimelineYearsDesc(a.year, b.year) || b.month - a.month)
     .map((item, index, list) => ({
       key: `${item.year}-${item.month}`,
       ...item,

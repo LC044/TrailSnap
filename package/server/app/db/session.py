@@ -24,7 +24,7 @@ if IS_SQLITE:
     engine = create_engine(
         DATABASE_URL,
         connect_args={"check_same_thread": False, "timeout": 30},
-        pool_pre_ping=True,
+        pool_pre_ping=False,
         pool_size=20,
         max_overflow=40,
         pool_timeout=30,
@@ -38,6 +38,8 @@ if IS_SQLITE:
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA busy_timeout=30000")
         cursor.execute("PRAGMA temp_store=MEMORY")
+        cursor.execute("PRAGMA cache_size=-65536")
+        cursor.execute("PRAGMA mmap_size=268435456")
         cursor.close()
 else:
     engine = create_engine(
@@ -59,6 +61,27 @@ SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 
 @event.listens_for(SessionLocal, "before_flush")
+def _track_dirty_domains_before_flush(session, _context, _instances):
+    info = getattr(session, "info", None)
+    if info is None:
+        return
+    from app.core.domain_revision import domains_for_table, extract_entity_owner_id, record_dirty_domains
+
+    for item in getattr(session, "new", ()):
+        domains = domains_for_table(getattr(item, "__tablename__", None))
+        if domains:
+            record_dirty_domains(info, extract_entity_owner_id(item), domains)
+    for item in getattr(session, "dirty", ()):
+        domains = domains_for_table(getattr(item, "__tablename__", None))
+        if domains and session.is_modified(item, include_collections=False):
+            record_dirty_domains(info, extract_entity_owner_id(item), domains)
+    for item in getattr(session, "deleted", ()):
+        domains = domains_for_table(getattr(item, "__tablename__", None))
+        if domains:
+            record_dirty_domains(info, extract_entity_owner_id(item), domains)
+
+
+@event.listens_for(SessionLocal, "before_flush")
 def _encode_portable_photo_paths(session, _context, _instances):
     from app.service.storage_paths import portable_enabled, apply_photo_reference
     if not portable_enabled():
@@ -69,8 +92,31 @@ def _encode_portable_photo_paths(session, _context, _instances):
             apply_photo_reference(item, session)
 
 
+@event.listens_for(SessionLocal, "after_commit")
+def _invalidate_caches_after_commit(session):
+    info = getattr(session, "info", None)
+    if not info:
+        return
+    dirty_map = info.pop("_dirty_domain_owners", None)
+    if not dirty_map:
+        return
+    try:
+        from app.core.domain_revision import flush_committed_domain_owners
+
+        flush_committed_domain_owners(dirty_map, source="rest")
+    except Exception:
+        pass
+
+
 @event.listens_for(SessionLocal, "after_rollback")
-def _clear_rolled_back_storage_roots(_session):
+def _discard_dirty_domains_after_rollback(session):
+    info = getattr(session, "info", None)
+    if info is not None:
+        info.pop("_dirty_domain_owners", None)
+
+
+@event.listens_for(SessionLocal, "after_rollback")
+def _clear_rolled_back_storage_roots(session):
     # Root registration shares the photo transaction. Do not reuse a cached FK
     # after a failed upload rolled back the corresponding storage_roots insert.
     from app.service.storage_paths import portable_enabled, _roots
@@ -96,6 +142,26 @@ def dispose_inherited_connections() -> None:
 
 @event.listens_for(SessionLocal, "do_orm_execute")
 def _exclude_private_gallery_rows(execution):
+    if execution.is_update or execution.is_delete or execution.is_insert:
+        table = getattr(execution.statement, "table", None)
+        table_name = getattr(table, "name", None)
+        if table_name:
+            from app.core.domain_revision import domains_for_table, record_dirty_domains
+
+            domains = domains_for_table(table_name)
+            if domains:
+                owner_val = None
+                params = execution.parameters
+                if isinstance(params, dict):
+                    owner_val = (
+                        params.get("owner_id")
+                        or params.get("owner_id_1")
+                        or params.get("user_id")
+                        or params.get("user_id_1")
+                    )
+                record_dirty_domains(execution.session.info, owner_val, domains)
+        return
+
     if not (execution.is_select and execution.session.info.get("public_gallery")):
         return
     if execution.is_column_load or not execution.is_orm_statement:

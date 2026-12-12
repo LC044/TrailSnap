@@ -57,7 +57,7 @@ service: ['AI 识别服务', '人脸、文字等识别服务连接'],
 captions: ['文案生成', '自动补全行影集内的朋友圈文案'],
 maintenance: ['高级维护', '索引修复、性能诊断与配置迁移'], tasks: ['', ''], members: ['', ''] }
 const info = computed(() => pages[props.category] || pages.preferences)
-const { handleExport, handleImportFile, activeNames } = provideBasicSettings()
+const { handleExport, handleImportFile, activeNames } = provideBasicSettings(props.category)
 activeNames.value = ['appearance', 'photo-viewing', 'scan_schedule', 'recycle_bin', 'task', 'security', 'moment_caption_schedule', 'map', 'ai', 'ai-service']
 </script>
 

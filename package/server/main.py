@@ -297,93 +297,13 @@ async def log_requests(request: Request, call_next):
         logging.getLogger("app.middleware").error(f"Request failed: {str(e)}", exc_info=e, extra=extra)
         raise e
 
-# 自定义 GZip 中间件
-class CustomGZipMiddleware(GZipMiddleware):
-    def __init__(
-        self, app, minimum_size: int = 500, compresslevel: int = 9,
-        exclude_paths=None, exclude_exact=None,
-    ) -> None:
-        super().__init__(app, minimum_size, compresslevel)
-        self.exclude_paths = exclude_paths or []
-        self.exclude_exact = set(exclude_exact or [])
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            headers = Headers(scope=scope)
-            request = Request(scope, receive)
-            path = request.url.path
-            if (
-                "gzip" in headers.get("Accept-Encoding", "")
-                and path not in self.exclude_exact
-                and not any(path.endswith(suffix) for suffix in self.exclude_paths)
-            ):
-                responder = GZipResponder(
-                    self.app, self.minimum_size, compresslevel=self.compresslevel
-                )
-                await responder(scope, receive, send)
-                return
-        await self.app(scope, receive, send)
-
-import json
 from starlette.responses import Response, StreamingResponse
-
-class FieldsFilterMiddleware:
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-
-        request = Request(scope, receive)
-        fields_query = request.query_params.get("fields")
-        
-        if not fields_query or request.method != "GET":
-            await self.app(scope, receive, send)
-            return
-            
-        fields = set(f.strip() for f in fields_query.split(",") if f.strip())
-        if not fields:
-            await self.app(scope, receive, send)
-            return
-
-        # Intercept send to modify the response body
-        async def custom_send(message: dict) -> None:
-            if message["type"] == "http.response.start":
-                # Remove content-length as we will modify the body
-                headers = []
-                for name, value in message.get("headers", []):
-                    if name.lower() != b"content-length":
-                        headers.append((name, value))
-                message["headers"] = headers
-                await send(message)
-            elif message["type"] == "http.response.body":
-                body = message.get("body", b"")
-                if body:
-                    try:
-                        data = json.loads(body.decode("utf-8"))
-                        if isinstance(data, dict) and "data" in data:
-                            target = data["data"]
-                            if isinstance(target, list):
-                                for item in target:
-                                    if isinstance(item, dict):
-                                        keys_to_remove = set(item.keys()) - fields
-                                        for k in keys_to_remove:
-                                            item.pop(k, None)
-                            elif isinstance(target, dict):
-                                keys_to_remove = set(target.keys()) - fields
-                                for k in keys_to_remove:
-                                    target.pop(k, None)
-                        body = json.dumps(data).encode("utf-8")
-                    except Exception:
-                        pass
-                message["body"] = body
-                await send(message)
-            else:
-                await send(message)
-
-        await self.app(scope, receive, custom_send)
+from app.middleware.http_cache import (
+    ConditionalETagMiddleware,
+    CustomGZipMiddleware,
+    FieldsFilterMiddleware,
+    _etag_weak_matches,
+)
 
 # 演示模式中间件（最内层）：DEMO_MODE=true 时拦截写操作 + 脱敏敏感配置。
 # 放在最内层的原因：CORS 在最外层，保证 403 响应也带 CORS 头；
@@ -392,13 +312,14 @@ from app.middleware.demo_mode import DemoModeMiddleware
 app.add_middleware(DemoModeMiddleware)
 
 app.add_middleware(FieldsFilterMiddleware)
+app.add_middleware(ConditionalETagMiddleware)
 
 # 添加 GZip 中间件
 exclude_paths = ['/ai_communication/AiCommunicationThemesRecord/chat']
 app.add_middleware(
     CustomGZipMiddleware,
     minimum_size=1000,
-    compresslevel=9,
+    compresslevel=3,
     exclude_paths=exclude_paths,
     exclude_exact={'/tasks/events', '/notifications/events', '/mcp', '/mcp/'},
 )
@@ -415,6 +336,7 @@ app.add_middleware(
     allow_credentials=True,  # 允许携带Cookie
     allow_methods=["*"],     # 允许所有HTTP方法
     allow_headers=["*"],     # 允许所有请求头
+    expose_headers=["ETag", "X-Domain-Revisions"],
 )
 
 # 示例接口

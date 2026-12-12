@@ -44,7 +44,16 @@ def memory_counts(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return BaseResponse.success(data=memory_service.count_owned(db, current_user.id))
+    from app.core.read_cache import cached_read
+
+    data = cached_read(
+        db,
+        ("memories_counts", str(current_user.id)),
+        lambda: memory_service.count_owned(db, current_user.id),
+        ttl_seconds=60.0,
+        namespace="memories",
+    )
+    return BaseResponse.success(data=data)
 
 
 @router.post("/discover", summary="从照片中发现候选记忆")

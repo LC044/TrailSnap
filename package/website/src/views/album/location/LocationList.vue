@@ -935,6 +935,9 @@ watch(viewMode, (newMode) => {
   if (newMode !== 'map' && level.value === 'photo-map') {
     level.value = lastAdminLevel.value
   }
+  if (newMode === 'grid' && locationsRaw.value.length === 0) {
+    void fetchLocations()
+  }
 })
 
 watch(locationMetadataRevision, () => {
@@ -959,7 +962,9 @@ onBeforeUnmount(() => {
 onMounted(() => {
   fetchStatistics()
   fetchYears()
-  fetchLocations()
+  if (viewMode.value === 'grid') {
+    fetchLocations()
+  }
 })
 </script>
 

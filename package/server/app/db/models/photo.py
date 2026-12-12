@@ -100,6 +100,36 @@ class Photo(Base):
             "size",
             "upload_time",
         ),
+        Index(
+            "ix_photos_owner_deleted_at",
+            "owner_id",
+            "deleted_at",
+            "id",
+            "is_hidden",
+            "vault_id",
+            postgresql_where=text("is_deleted = true"),
+            postgresql_ops={"deleted_at": "DESC", "id": "DESC"},
+            sqlite_where=text("is_deleted = true"),
+        ),
+        Index(
+            "ix_photos_owner_upload_time_id",
+            "owner_id",
+            "is_deleted",
+            "is_public",
+            "upload_time",
+            "id",
+            postgresql_where=text("is_public = true"),
+            postgresql_ops={"upload_time": "DESC NULLS LAST", "id": "DESC"},
+            sqlite_where=text("is_public = 1"),
+        ),
+        Index(
+            "ix_photos_owner_visible_filename",
+            "owner_id",
+            "is_deleted",
+            "is_hidden",
+            "vault_id",
+            "filename",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

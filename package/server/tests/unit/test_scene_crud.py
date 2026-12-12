@@ -183,11 +183,11 @@ def test_get_scenes_returns_count_and_cover_for_each_scene():
     scene_obj = SimpleNamespace(id=uuid4(), photo_count=0)
     cover_photo = SimpleNamespace(id=uuid4())
     db = MagicMock()
-    chain = db.query.return_value.outerjoin.return_value.outerjoin.return_value
-    chain.filter.return_value.group_by.return_value.order_by.return_value.offset.return_value.limit.return_value.all.return_value = [
+    chain = db.query.return_value.outerjoin.return_value
+    chain.filter.return_value.order_by.return_value.offset.return_value.limit.return_value.all.return_value = [
         (scene_obj, 3)
     ]
-    cover_join = db.query.return_value.join.return_value
+    cover_join = db.query.return_value.options.return_value.join.return_value
     cover_join.filter.return_value.all.return_value = [
         (cover_photo, scene_obj.id)
     ]
@@ -204,10 +204,10 @@ def test_get_scenes_returns_count_and_cover_for_each_scene():
 
 def test_get_scenes_applies_date_range_filters():
     db = MagicMock()
-    chain = db.query.return_value.outerjoin.return_value.outerjoin.return_value
-    chain.filter.return_value.group_by.return_value.order_by.return_value.offset.return_value.limit.return_value.all.return_value = []
-    cover_chain = db.query.return_value.join.return_value
-    cover_chain.filter.return_value.distinct.return_value.order_by.return_value.all.return_value = []
+    chain = db.query.return_value.join.return_value
+    chain.filter.return_value.order_by.return_value.offset.return_value.limit.return_value.all.return_value = []
+    cover_chain = db.query.return_value.options.return_value.join.return_value
+    cover_chain.filter.return_value.all.return_value = []
 
     with patch.object(crud_scene, "desc", lambda col: col):
         crud_scene.get_scenes(

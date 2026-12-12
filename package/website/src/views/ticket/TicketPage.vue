@@ -887,6 +887,7 @@ import CommemorativePassCard from "./components/CommemorativePassCard.vue";
 import TicketDetailDialog from "./components/TicketDetailDialog.vue";
 import TicketAssociationDialog from "./components/TicketAssociationDialog.vue";
 import { useTicketWalletStore } from "@/stores/ticketWalletStore";
+import { useDataRevisionStore } from "@/stores/dataRevisionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { ticketWalletApi } from "@/api/ticketWallet";
 import { ticketService } from "@/api/ticketService";
@@ -904,6 +905,7 @@ import type { AlbumImage } from "@/types/album";
 import type { TicketFormData, FlightTicketFormData } from "@/types/ticket";
 
 const store = useTicketWalletStore();
+const revisionStore = useDataRevisionStore();
 const ui = useUiStore();
 const route = useRoute();
 const router = useRouter();
@@ -1352,8 +1354,25 @@ watch(
   { immediate: true },
 );
 
+let loadedTicketRevision = -1;
+let syncedTicketsDomainRev = -1;
+
+async function ensureTicketsFresh() {
+  const targetDomainRev = revisionStore.revisions.tickets;
+  if (
+    !store.hasLoaded ||
+    store.stale ||
+    loadedTicketRevision !== store.revision ||
+    syncedTicketsDomainRev !== targetDomainRev
+  ) {
+    await store.fetch();
+    loadedTicketRevision = store.revision;
+    syncedTicketsDomainRev = targetDomainRev;
+  }
+}
+
 onMounted(async () => {
-  await store.fetch();
+  await ensureTicketsFresh();
   await nextTick();
   const main = document.querySelector<HTMLElement>(".ts-main-scroll");
   if (main) main.scrollTop = store.scrollPositions.get(route.fullPath) || 0;
@@ -1366,7 +1385,7 @@ onBeforeRouteLeave(() => {
 
 onActivated(async () => {
   ui.setSelectionActive(selecting.value);
-  await store.fetch();
+  await ensureTicketsFresh();
   await nextTick();
   const main = document.querySelector<HTMLElement>(".ts-main-scroll");
   if (main) main.scrollTop = store.scrollPositions.get(route.fullPath) || 0;

@@ -84,8 +84,14 @@ async def notification_events(
     queue = manager.subscribe(user.id)
 
     async def event_generator():
+        from app.core.domain_revision import get_user_revisions
+
         try:
-            yield {"event": "hello", "data": json.dumps({"ts": _dt.utcnow().isoformat() + "Z"})}
+            hello_payload = {
+                "ts": _dt.utcnow().isoformat() + "Z",
+                "revisions": get_user_revisions(user.id),
+            }
+            yield {"event": "hello", "data": json.dumps(hello_payload)}
             async for msg in task_event_stream(queue, request, batch=batch is True, default_event='notification.created'):
                 data = msg['data']
                 if msg['event'] == 'ping':

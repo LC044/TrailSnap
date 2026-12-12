@@ -42,7 +42,7 @@ async def async_get_embedding(text: str, user_id: int, db: SessionLocal) -> list
         async with aiohttp.ClientSession(timeout=timeout) as session:
             base_url = config_manager.get_user_config(user_id, db).ai.ai_api_url.rstrip("/")
             url = f"{base_url}/embedding/text"
-            payload = {'texts': [text]}
+            payload = {'texts': [text], 'cache': True}
             async with session.post(url, json=payload) as resp:
                 if resp.status == 200:
                     data = await resp.json()
@@ -64,7 +64,7 @@ def get_embedding(text: str, user_id: int, db: SessionLocal) -> list[float]:
     try:
         base_url = config_manager.get_user_config(user_id, db).ai.ai_api_url.rstrip("/")
         url = f"{base_url}/embedding/text"
-        payload = {'texts': [text]}
+        payload = {'texts': [text], 'cache': True}
         # 连接 5s、读取 30s 超时，避免 AI 服务假死时请求无限挂起导致对话卡死
         response = requests.post(url, json=payload, timeout=(5, 30))
         if response.status_code == 200:

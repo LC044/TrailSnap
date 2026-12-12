@@ -99,13 +99,13 @@
     </section>
 
 
-    <details class="task-performance ts-surface">
+    <details class="task-performance ts-surface" @toggle="taskSettingsOpen = ($event.target as HTMLDetailsElement).open">
       <summary class="flex cursor-pointer items-center gap-3 p-4 md:p-6">
         <Settings2 class="h-5 w-5 shrink-0 ts-muted" />
         <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold">后台任务设置</span></span>
         <ChevronDown class="task-performance-chevron h-4 w-4 shrink-0 ts-muted" />
       </summary>
-      <div class="border-t ts-divider p-4 md:p-6">
+      <div v-if="taskSettingsOpen" class="border-t ts-divider p-4 md:p-6">
         <BasicSettings category="tasks" embedded>
           <template #task-options>
             <SettingsFormRow inline label="快速模式" description="同时调度不同类型的任务（CPU/IO），开启后可能增加资源占用。修改立即生效。">
@@ -152,6 +152,7 @@ const idleTasks = computed(() => visibleTasks.value.filter(task => getTaskState(
 const idleCount = computed(() => idleTasks.value.length)
 const idleNames = computed(() => idleTasks.value.map(task => task.task_name).join('、'))
 const idleExpanded = ref(false)
+const taskSettingsOpen = ref(false)
 const tierLabels = { attention: '需要关注', progress: '进行中', idle: '暂无任务' }
 
 const rowBindings = (cat: TaskGroup) => ({

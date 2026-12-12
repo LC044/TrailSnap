@@ -104,76 +104,172 @@ def _travel_distance(rows) -> float:
 
 
 def get_overview(db: Session, owner_id: UUID, start_date: Optional[str] = None, end_date: Optional[str] = None) -> OverviewStats:
+    from app.db.sql import is_sqlite_session
     if isinstance(db, Session):
+        from types import SimpleNamespace
         from sqlalchemy import false, select
         from app.crud.photo_visibility import covering_visible_photo
 
-        # 1. Merge 4 Photo+PhotoMetadata distinct/count scans into 1 single pass.
-        pm_cte = _sqlite_location_metadata_cte(db)
-        pm_src = pm_cte.c if pm_cte is not None else PhotoMetadata
-        meta_agg_q = (
-            db.query(
+        sqlite = is_sqlite_session(db)
+        p_table = Photo.__table__
+        pm_table = PhotoMetadata.__table__
+        p_tbl = p_table.c
+        pm_tbl = pm_table.c
+
+        base_where = [
+            p_tbl.owner_id == owner_id,
+            p_tbl.is_deleted == false(),
+            covering_visible_photo(p_tbl) if sqlite else visible_photo(p_tbl),
+        ]
+        if start_date:
+            base_where.append(p_tbl.photo_time >= start_date)
+        if end_date:
+            base_where.append(p_tbl.photo_time <= f"{end_date} 23:59:59")
+
+        day_expr = (
+            func.substr(p_tbl.photo_time, 1, 10)
+            if sqlite
+            else func.to_char(p_tbl.photo_time, "YYYY-MM-DD")
+        )
+
+        # 1. Narrow index pass over photos + photo_metadata.
+        agg_stmt = (
+            select(
                 func.sum(
                     case(
-                        ((pm_src.latitude.isnot(None)) & (Photo.photo_time.isnot(None)), 1),
+                        ((pm_tbl.latitude.isnot(None)) & (p_tbl.photo_time.isnot(None)), 1),
                         else_=0,
                     )
                 ).label("has_loc"),
-                func.count(func.distinct(case((pm_src.province != '', pm_src.province), else_=None))).label("prov_cnt"),
-                func.count(func.distinct(case((pm_src.city != '', pm_src.city), else_=None))).label("city_cnt"),
-                func.count(func.distinct(pm_src.scene_id)).label("scene_cnt"),
+                func.count(func.distinct(case((pm_tbl.province != '', pm_tbl.province), else_=None))).label("prov_cnt"),
+                func.count(func.distinct(case((pm_tbl.city != '', pm_tbl.city), else_=None))).label("city_cnt"),
+                func.count(func.distinct(pm_tbl.scene_id)).label("scene_cnt"),
             )
-            .select_from(Photo)
-            .join(pm_cte if pm_cte is not None else PhotoMetadata, Photo.id == pm_src.photo_id)
-            .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
+            .select_from(p_table.join(pm_table, p_tbl.id == pm_tbl.photo_id))
+            .where(*base_where)
         )
-        meta_agg = _apply_date_filter(meta_agg_q, start_date, end_date).one()
+        meta_agg = db.execute(agg_stmt).one()
         has_location = int(meta_agg.has_loc or 0)
         province_count = int(meta_agg.prov_cnt or 0)
         city_count = int(meta_agg.city_cnt or 0)
         scene_count = int(meta_agg.scene_cnt or 0)
 
-        # 2. Travel days from Photo covering index ix_photos_owner_visible_id when no range filter, else date_only.
-        p_tbl = Photo.__table__.c
-        td_stmt = select(func.count(func.distinct(date_only(db, p_tbl.photo_time)))).where(
-            p_tbl.owner_id == owner_id,
-            p_tbl.is_deleted == false(),
-            covering_visible_photo(p_tbl),
+        td_stmt = select(func.count(func.distinct(day_expr))).where(
+            *base_where,
             p_tbl.photo_time.isnot(None),
         )
-        if start_date:
-            td_stmt = td_stmt.where(p_tbl.photo_time >= start_date)
-        if end_date:
-            td_stmt = td_stmt.where(p_tbl.photo_time <= f"{end_date} 23:59:59")
         travel_days = int(db.execute(td_stmt).scalar() or 0)
-    else:
-        has_location = db.query(func.count(Photo.id)) \
-            .join(PhotoMetadata, Photo.id == PhotoMetadata.photo_id) \
-            .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
-            .filter(PhotoMetadata.latitude.isnot(None)) \
-            .filter(Photo.photo_time.isnot(None))
-        has_location = _apply_date_filter(has_location, start_date, end_date).scalar() or 0
 
-        province_count = db.query(func.count(func.distinct(case((PhotoMetadata.province != '', PhotoMetadata.province), else_=None)))) \
-            .join(Photo, Photo.id == PhotoMetadata.photo_id) \
-            .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
-        province_count = _apply_date_filter(province_count, start_date, end_date).scalar() or 0
+        total_distance = 0.0
+        farthest_place = None
+        farthest_distance = 0.0
+        if has_location > 0:
+            # 2. Single grouped pass by (day, fallback_city, raw_city) derives BOTH
+            #    day-city travel distance AND city-level weighted centroids without a 3rd table scan!
+            raw_city_expr = case(((pm_tbl.city.isnot(None)) & (pm_tbl.city != ''), pm_tbl.city), else_=None)
+            fb_city_expr = func.coalesce(
+                func.nullif(pm_tbl.city, ''),
+                func.nullif(pm_tbl.province, ''),
+                '未知',
+            )
+            gps_rows = db.execute(
+                select(
+                    day_expr.label("d"),
+                    fb_city_expr.label("fb_c"),
+                    raw_city_expr.label("raw_c"),
+                    func.count().label("cnt"),
+                    func.sum(pm_tbl.latitude).label("sum_lat"),
+                    func.sum(pm_tbl.longitude).label("sum_lng"),
+                )
+                .select_from(p_table.join(pm_table, p_tbl.id == pm_tbl.photo_id))
+                .where(
+                    *base_where,
+                    p_tbl.photo_time.isnot(None),
+                    pm_tbl.latitude.isnot(None),
+                    pm_tbl.longitude.isnot(None),
+                )
+                .group_by(day_expr, fb_city_expr, raw_city_expr)
+                .order_by(day_expr)
+            ).all()
 
-        city_count = db.query(func.count(func.distinct(case((PhotoMetadata.city != '', PhotoMetadata.city), else_=None)))) \
-            .join(Photo, Photo.id == PhotoMetadata.photo_id) \
-            .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
-        city_count = _apply_date_filter(city_count, start_date, end_date).scalar() or 0
+            day_city_acc: dict[tuple[str, str], list[float]] = {}
+            city_acc: dict[str, list[float]] = {}
+            for d_val, fb_c, raw_c, cnt, s_lat, s_lng in gps_rows:
+                c_num = int(cnt or 0)
+                if c_num <= 0 or s_lat is None or s_lng is None:
+                    continue
+                f_lat, f_lng = float(s_lat), float(s_lng)
+                dc_key = (d_val, fb_c)
+                acc = day_city_acc.get(dc_key)
+                if acc is None:
+                    day_city_acc[dc_key] = [c_num, f_lat, f_lng]
+                else:
+                    acc[0] += c_num
+                    acc[1] += f_lat
+                    acc[2] += f_lng
+                if raw_c:
+                    c_acc = city_acc.get(raw_c)
+                    if c_acc is None:
+                        city_acc[raw_c] = [c_num, f_lat, f_lng]
+                    else:
+                        c_acc[0] += c_num
+                        c_acc[1] += f_lat
+                        c_acc[2] += f_lng
 
-        scene_count = db.query(func.count(func.distinct(PhotoMetadata.scene_id))) \
-            .join(Photo, Photo.id == PhotoMetadata.photo_id) \
-            .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
-            .filter(PhotoMetadata.scene_id.isnot(None))
-        scene_count = _apply_date_filter(scene_count, start_date, end_date).scalar() or 0
+            day_rows = [
+                SimpleNamespace(lat=vals[1] / vals[0], lng=vals[2] / vals[0])
+                for _, vals in sorted(day_city_acc.items(), key=lambda kv: kv[0][0])
+            ]
+            total_distance = _travel_distance(day_rows)
 
-        travel_days = db.query(func.count(func.distinct(date_only(db, Photo.photo_time)))) \
-            .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
-            .filter(Photo.photo_time.isnot(None))
-        travel_days = _apply_date_filter(travel_days, start_date, end_date).scalar() or 0
+            if city_acc:
+                sorted_cities = sorted(city_acc.items(), key=lambda kv: kv[1][0], reverse=True)
+                top_vals = sorted_cities[0][1]
+                c_lat, c_lng = top_vals[1] / top_vals[0], top_vals[2] / top_vals[0]
+                for c_name, vals in sorted_cities:
+                    dist = _haversine(c_lat, c_lng, vals[1] / vals[0], vals[2] / vals[0])
+                    if dist > farthest_distance:
+                        farthest_distance = dist
+                        farthest_place = c_name
+
+        return OverviewStats(
+            total_distance_km=total_distance,
+            province_count=province_count,
+            city_count=city_count,
+            scene_count=scene_count,
+            travel_days=travel_days,
+            farthest_place=farthest_place,
+            farthest_distance_km=round(farthest_distance, 1),
+            has_location=has_location > 0,
+        )
+
+    has_location = db.query(func.count(Photo.id)) \
+        .join(PhotoMetadata, Photo.id == PhotoMetadata.photo_id) \
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
+        .filter(PhotoMetadata.latitude.isnot(None)) \
+        .filter(Photo.photo_time.isnot(None))
+    has_location = _apply_date_filter(has_location, start_date, end_date).scalar() or 0
+
+    province_count = db.query(func.count(func.distinct(case((PhotoMetadata.province != '', PhotoMetadata.province), else_=None)))) \
+        .join(Photo, Photo.id == PhotoMetadata.photo_id) \
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
+    province_count = _apply_date_filter(province_count, start_date, end_date).scalar() or 0
+
+    city_count = db.query(func.count(func.distinct(case((PhotoMetadata.city != '', PhotoMetadata.city), else_=None)))) \
+        .join(Photo, Photo.id == PhotoMetadata.photo_id) \
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
+    city_count = _apply_date_filter(city_count, start_date, end_date).scalar() or 0
+
+    scene_count = db.query(func.count(func.distinct(PhotoMetadata.scene_id))) \
+        .join(Photo, Photo.id == PhotoMetadata.photo_id) \
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
+        .filter(PhotoMetadata.scene_id.isnot(None))
+    scene_count = _apply_date_filter(scene_count, start_date, end_date).scalar() or 0
+
+    travel_days = db.query(func.count(func.distinct(date_only(db, Photo.photo_time)))) \
+        .filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo()) \
+        .filter(Photo.photo_time.isnot(None))
+    travel_days = _apply_date_filter(travel_days, start_date, end_date).scalar() or 0
 
     total_distance = 0.0
     farthest_place = None

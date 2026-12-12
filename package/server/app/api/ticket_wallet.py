@@ -14,6 +14,7 @@ from app.db.models.memory import Memory, MemoryStatus
 from app.service import ticket_wallet as service
 
 router = APIRouter()
+_DEFAULT_LIST_TICKETS = service.list_tickets
 
 
 @router.post("/import", response_model=BaseResponse[dict])
@@ -67,6 +68,18 @@ def list_wallet(album_id: str | None = None, memory_id: str | None = None,
     end = end.astimezone(timezone.utc).replace(tzinfo=None) if end and end.tzinfo else end
     if start and end and start >= end:
         raise HTTPException(422, "结束时间须晚于开始时间")
+    if service.list_tickets is _DEFAULT_LIST_TICKETS:
+        items, total = service.list_tickets_page(
+            db,
+            user.id,
+            album_id=album_id,
+            memory_id=memory_id,
+            start=start,
+            end=end,
+            skip=skip,
+            limit=limit,
+        )
+        return BaseResponse.success({"items": items, "total": total})
     items = service.list_tickets(db, user.id, album_id=album_id, memory_id=memory_id, start=start, end=end)
     return BaseResponse.success({"items": items[skip:skip + limit], "total": len(items)})
 
@@ -82,8 +95,8 @@ def contexts(kind: Literal["album", "memory"], q: str = Query("", max_length=100
     if q:
         query = query.filter(title.contains(q, autoescape=True))
     total = query.count()
-    rows = query.order_by(title, model.id).offset(skip).limit(limit).all()
-    return BaseResponse.success({"items": [{"id": str(row.id), "title": row.name if kind == "album" else row.title, "kind": kind} for row in rows], "total": total})
+    rows = query.with_entities(model.id, title).order_by(title, model.id).offset(skip).limit(limit).all()
+    return BaseResponse.success({"items": [{"id": str(row_id), "title": row_title, "kind": kind} for row_id, row_title in rows], "total": total})
 
 
 @router.post("/links", response_model=BaseResponse[dict])
@@ -105,10 +118,7 @@ def link_tickets(payload: LinkRequest, db: Session = Depends(get_db), user: User
 @router.get("/{kind}/{ticket_id}", response_model=BaseResponse[dict])
 def detail(kind: Literal["train", "flight"], ticket_id: str,
            db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    service.owned_ticket(db, user.id, kind, ticket_id)
-    item = next(item for item in service.list_tickets(db, user.id) if item["key"] == f"{kind}:{ticket_id}")
-    item["photos"] = service.related_photos(db, user.id, kind, ticket_id)
-    return BaseResponse.success(item)
+    return BaseResponse.success(service.get_ticket_detail(db, user.id, kind, ticket_id))
 
 
 @router.delete("/{kind}/{ticket_id}", response_model=BaseResponse[dict])

@@ -10,7 +10,7 @@ export const MAP_PROVIDER_LABELS: Record<MapProviderOption, string> = {
   osm: 'OpenStreetMap',
 };
 const MAP_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
-export function useMapSettings() {
+export function useMapSettings(autoLoad = true) {
   const mapForm = ref({
     provider: 'tianditu' as string,
     api_keys: [''] as string[],
@@ -346,7 +346,9 @@ export function useMapSettings() {
       savingMapSettings.value = false;
     }
   };
-  onMounted(loadMapDataInfo);
+  if (autoLoad) {
+    onMounted(loadMapDataInfo);
+  }
   onUnmounted(() => { clearMapTimers(); if (mapFinishTimer)
     clearTimeout(mapFinishTimer); });
   return { mapForm, activeMapKeys, providerNeedsKey, idleMapKeyTest, mapKeyTests, testingAllMapKeys, savingMapSettings, syncMapKeyTests, resetMapKeyTest, resetMapKeyTests, addMapKey, removeMapKey, countries, downloadedCountries, selectedCountry, downloadPhase, downloadProgress, downloadingCountryName, downloading, downloadProgressStatus, downloadStatusText, downloadHint, downloadingFiles, refreshingMapData, loadMapDataInfo, handleRefreshMapData, clearMapTimers, resetDownload, startProgressSim, startCompletionPoll, finishDownload, finishFailed, downloadCountry, handleUploadMapData, downloadFile, deleteFile, testMapKey, testAllMapKeys, saveMapSettings };

@@ -156,6 +156,12 @@ class TaskManager:
             event = msg.get('event') or 'task.updated'
             data = msg.get('data') or {}
             try:
+                from app.core.domain_revision import handle_worker_task_event
+
+                handle_worker_task_event(event, data)
+            except Exception as e:
+                logging.debug(f'handle_worker_task_event error: {e}')
+            try:
                 self.publish_event(event, data)
             except Exception as e:
                 logging.debug(f'publish_event error: {e}')
@@ -344,10 +350,11 @@ class TaskManager:
         finally:
             db.close()
 
-    def _load_system_state(self, key: str, default: Any = None):
-        db = SessionLocal()
+    def _load_system_state(self, key: str, default: Any = None, db: Optional[Session] = None):
+        own_session = db is None or not isinstance(db, Session)
+        sess = SessionLocal() if own_session else db
         try:
-            state = db.query(SystemState).filter(SystemState.key == key).first()
+            state = sess.query(SystemState).filter(SystemState.key == key).first()
             if state:
                 try:
                     return json.loads(state.value)
@@ -358,7 +365,8 @@ class TaskManager:
             # logging.error(f"Failed to load system state {key}: {e}")
             return default
         finally:
-            db.close()
+            if own_session:
+                sess.close()
 
     def get_status(self):
         """Get global scan status from DB"""
@@ -369,7 +377,7 @@ class TaskManager:
     def get_grouped_status(self, db: Session):
         """Get task counts grouped by category"""
         # Always refresh paused categories from DB
-        paused_list = self._load_system_state('paused_categories', [])
+        paused_list = self._load_system_state('paused_categories', [], db=db)
         self.paused_categories = set(paused_list)
 
         groups = crud_task.get_grouped_status(db, self.paused_categories)

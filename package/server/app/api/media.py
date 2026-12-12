@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.crud.photo import save_and_create_photo
-from app.crud.photo_visibility import visible_photo
+from app.crud.photo_visibility import covering_visible_photo, visible_photo
 from app.crud import photo as crud_photo
 from app.db.models.task import TaskType
 from app.db.session import engine
@@ -45,7 +45,7 @@ router = APIRouter()
 _photo = Photo.__table__.c
 _thumbnail_access = select(_photo.id).where(
     _photo.id == bindparam("photo_id"), _photo.owner_id == bindparam("owner_id"),
-    _photo.is_deleted.is_(False), visible_photo(_photo),
+    _photo.is_deleted.is_(False), covering_visible_photo(_photo),
 )
 
 
