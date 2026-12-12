@@ -4,6 +4,20 @@ description: "TrailSnap changelog: new features, refinements and fixes listed by
 
 # Changelog
 
+## 2026-12-12 (0.22.3)
+
+### Improvements
+
+- Deeper dual-database query acceleration: add matching SQLite and PostgreSQL indexes and query optimizations to speed up semantic search, short-prefix search suggestions, emotion calendar, scenic check-in lists, relation exploration, ticket wallet pagination and railway history stats, memories, life chapters, person timelines, and location album covers.
+- Coordinated real-time caching and instant tab switching: switching among Home, Photos, Albums, People, and Ticket Wallet now reuses unchanged data instantaneously with zero redundant requests while refreshing affected views immediately after imports, edits, or background AI updates; preserve kept-alive page state when returning from full-screen views and eliminate duplicate settings requests.
+- Scan-storm smoothing and multi-stage smart prefetching on the photo wall: coalesce background refreshes during heavy imports and defer updates while scrolling to prevent visual jitter; add month-level incremental diffing, progressive chunk loading for single months exceeding 1,000 photos, navigation intent prefetching, idle filter/adjacent-month warmups, and neighbor image pre-decoding in the lightbox.
+- Unified editorial header on the People page: redesign the top bar with a clean journal header and a liquid-glass segmented "Individuals / Group Photos" capsule switcher across light/dark themes and narrow mobile screens.
+
+### Bug Fixes
+
+- Filter out invalid future EXIF capture years so malformed metadata no longer creates future year groups at the top of the photo timeline.
+- Enforce authentication and photo ownership checks on OCR text detail endpoints to strengthen multi-user data isolation.
+
 ## 2026-12-12 (0.22.2)
 
 ### Improvements
