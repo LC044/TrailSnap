@@ -9,20 +9,25 @@ import uuid
 import pytest
 from fastapi import FastAPI, Response
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
 
+import app.db.models  # noqa: F401
 from app.core import domain_revision, read_cache
 from app.db.base import Base
 from app.db.models.album import Album
 from app.db.models.task import Task, TaskStatus, TaskType
 from app.db.models.user import User
-from app.db.session import SessionLocal, engine
+from app.db.session import SessionLocal
+from app.middleware.http_cache import (
+    ConditionalETagMiddleware,
+    CustomGZipMiddleware,
+    FieldsFilterMiddleware,
+)
 from app.service.task_event_stream import task_event_stream
-from main import ConditionalETagMiddleware, CustomGZipMiddleware, FieldsFilterMiddleware
 
 
 @pytest.fixture(autouse=True)
-def _ensure_tables_and_clean_cache():
-    Base.metadata.create_all(bind=engine)
+def _clean_cache_state():
     read_cache.clear_read_cache()
     domain_revision.clear_domain_revisions()
     prev_force = read_cache._FORCE_ENABLE_IN_TESTS
@@ -33,6 +38,26 @@ def _ensure_tables_and_clean_cache():
         read_cache._FORCE_ENABLE_IN_TESTS = prev_force
         read_cache.clear_read_cache()
         domain_revision.clear_domain_revisions()
+
+
+@pytest.fixture()
+def isolated_sqlite_session(tmp_path):
+    """Bind SessionLocal (and all its commit/rollback hooks) to a temporary SQLite DB.
+
+    Works in CI server-unit where TS_DB_URL points to an unstarted PostgreSQL host
+    and RAILWAY_DB_URL is unset.
+    """
+    sqlite_engine = create_engine(
+        f"sqlite:///{(tmp_path / 'domain_rev.sqlite').as_posix()}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(bind=sqlite_engine)
+    db = SessionLocal(bind=sqlite_engine)
+    try:
+        yield db
+    finally:
+        db.close()
+        sqlite_engine.dispose()
 
 
 def _create_test_user(db) -> User:
@@ -48,108 +73,110 @@ def _create_test_user(db) -> User:
     return user
 
 
-def test_orm_commit_automatically_bumps_revisions_and_evicts_read_cache_while_rollback_and_tasks_do_not():
-    with SessionLocal() as db:
-        user = _create_test_user(db)
-        revs_before = domain_revision.get_user_revisions(user.id)
+def test_orm_commit_automatically_bumps_revisions_and_evicts_read_cache_while_rollback_and_tasks_do_not(
+    isolated_sqlite_session,
+):
+    db = isolated_sqlite_session
+    user = _create_test_user(db)
+    revs_before = domain_revision.get_user_revisions(user.id)
 
-        calls = 0
+    calls = 0
 
-        def build_albums():
-            nonlocal calls
-            calls += 1
-            return [a.name for a in db.query(Album).filter(Album.owner_id == user.id).all()]
+    def build_albums():
+        nonlocal calls
+        calls += 1
+        return [a.name for a in db.query(Album).filter(Album.owner_id == user.id).all()]
 
-        assert read_cache.cached_read(
-            db, ("albums_list", str(user.id)), build_albums, ttl_seconds=60.0, namespace="albums"
-        ) == []
-        assert calls == 1
-        # Cache hit
-        assert read_cache.cached_read(
-            db, ("albums_list", str(user.id)), build_albums, ttl_seconds=60.0, namespace="albums"
-        ) == []
-        assert calls == 1
+    assert read_cache.cached_read(
+        db, ("albums_list", str(user.id)), build_albums, ttl_seconds=60.0, namespace="albums"
+    ) == []
+    assert calls == 1
+    # Cache hit
+    assert read_cache.cached_read(
+        db, ("albums_list", str(user.id)), build_albums, ttl_seconds=60.0, namespace="albums"
+    ) == []
+    assert calls == 1
 
-        # 1. Rolled-back write must NOT bump domain revision or evict read_cache
-        rolled_back_album = Album(id=uuid.uuid4(), name="RolledBack", owner_id=user.id, type="user")
-        db.add(rolled_back_album)
-        db.flush()
-        db.rollback()
+    # 1. Rolled-back write must NOT bump domain revision or evict read_cache
+    rolled_back_album = Album(id=uuid.uuid4(), name="RolledBack", owner_id=user.id, type="user")
+    db.add(rolled_back_album)
+    db.flush()
+    db.rollback()
 
-        assert domain_revision.get_user_revisions(user.id) == revs_before
-        assert read_cache.cached_read(
-            db, ("albums_list", str(user.id)), build_albums, ttl_seconds=60.0, namespace="albums"
-        ) == []
-        assert calls == 1
+    assert domain_revision.get_user_revisions(user.id) == revs_before
+    assert read_cache.cached_read(
+        db, ("albums_list", str(user.id)), build_albums, ttl_seconds=60.0, namespace="albums"
+    ) == []
+    assert calls == 1
 
-        # 2. Operational table commit (Task) must NOT evict gallery read_cache
-        task_row = Task(
-            id=uuid.uuid4(),
-            type=TaskType.OCR.value,
-            status=TaskStatus.PENDING.value,
-            owner_id=user.id,
-        )
-        db.add(task_row)
-        db.commit()
-        assert domain_revision.get_user_revisions(user.id) == revs_before
-        assert read_cache.cached_read(
-            db, ("albums_list", str(user.id)), build_albums, ttl_seconds=60.0, namespace="albums"
-        ) == []
-        assert calls == 1
+    # 2. Operational table commit (Task) must NOT evict gallery read_cache
+    task_row = Task(
+        id=uuid.uuid4(),
+        type=TaskType.OCR.value,
+        status=TaskStatus.PENDING.value,
+        owner_id=user.id,
+    )
+    db.add(task_row)
+    db.commit()
+    assert domain_revision.get_user_revisions(user.id) == revs_before
+    assert read_cache.cached_read(
+        db, ("albums_list", str(user.id)), build_albums, ttl_seconds=60.0, namespace="albums"
+    ) == []
+    assert calls == 1
 
-        # 3. Real domain write commit automatically bumps albums/photos/tickets and evicts read_cache
-        committed_album = Album(id=uuid.uuid4(), name="SummerTrip", owner_id=user.id, type="user")
-        db.add(committed_album)
-        db.commit()
+    # 3. Real domain write commit automatically bumps albums/photos/tickets and evicts read_cache
+    committed_album = Album(id=uuid.uuid4(), name="SummerTrip", owner_id=user.id, type="user")
+    db.add(committed_album)
+    db.commit()
 
-        revs_after = domain_revision.get_user_revisions(user.id)
-        assert revs_after["albums"] > revs_before["albums"]
-        assert revs_after["photos"] > revs_before["photos"]
-        assert revs_after["tickets"] > revs_before["tickets"]
-        # Unrelated domains remain untouched
-        assert revs_after["faces"] == revs_before["faces"]
+    revs_after = domain_revision.get_user_revisions(user.id)
+    assert revs_after["albums"] > revs_before["albums"]
+    assert revs_after["photos"] > revs_before["photos"]
+    assert revs_after["tickets"] > revs_before["tickets"]
+    # Unrelated domains remain untouched
+    assert revs_after["faces"] == revs_before["faces"]
 
-        assert read_cache.cached_read(
-            db, ("albums_list", str(user.id)), build_albums, ttl_seconds=60.0, namespace="albums"
-        ) == ["SummerTrip"]
-        assert calls == 2
+    assert read_cache.cached_read(
+        db, ("albums_list", str(user.id)), build_albums, ttl_seconds=60.0, namespace="albums"
+    ) == ["SummerTrip"]
+    assert calls == 2
 
 
-def test_worker_coalesce_window_absorbs_scan_burst_without_stale_tail():
-    with SessionLocal() as db:
-        owner_id = uuid.uuid4()
-        builds = 0
+def test_worker_coalesce_window_absorbs_scan_burst_without_stale_tail(isolated_sqlite_session):
+    db = isolated_sqlite_session
+    owner_id = uuid.uuid4()
+    builds = 0
 
-        def builder():
-            nonlocal builds
-            builds += 1
-            return builds
+    def builder():
+        nonlocal builds
+        builds += 1
+        return builds
 
-        assert read_cache.cached_read(
-            db, ("timeline", str(owner_id)), builder, ttl_seconds=60.0, namespace="photos"
-        ) == 1
-        assert builds == 1
+    assert read_cache.cached_read(
+        db, ("timeline", str(owner_id)), builder, ttl_seconds=60.0, namespace="photos"
+    ) == 1
+    assert builds == 1
 
-        # First worker invalidation evicts immediately (0ms delay for single task)
-        read_cache.invalidate_user_cache(owner_id, {"photos"}, coalesce_window=0.25)
-        assert read_cache.cached_read(
-            db, ("timeline", str(owner_id)), builder, ttl_seconds=60.0, namespace="photos"
-        ) == 2
-        assert builds == 2
+    # First worker invalidation evicts immediately (0ms delay for single task)
+    read_cache.invalidate_user_cache(owner_id, {"photos"}, coalesce_window=0.25)
+    assert read_cache.cached_read(
+        db, ("timeline", str(owner_id)), builder, ttl_seconds=60.0, namespace="photos"
+    ) == 2
+    assert builds == 2
 
-        # Burst of worker completions inside the 0.25s coalesce window caps TTL instead of immediate eviction
-        read_cache.invalidate_user_cache(owner_id, {"photos"}, coalesce_window=0.25)
-        assert read_cache.cached_read(
-            db, ("timeline", str(owner_id)), builder, ttl_seconds=60.0, namespace="photos"
-        ) == 2
-        assert builds == 2
+    # Burst of worker completions inside the 0.25s coalesce window caps TTL instead of immediate eviction
+    read_cache.invalidate_user_cache(owner_id, {"photos"}, coalesce_window=0.25)
+    assert read_cache.cached_read(
+        db, ("timeline", str(owner_id)), builder, ttl_seconds=60.0, namespace="photos"
+    ) == 2
+    assert builds == 2
 
-        # Once the coalesce window expires, entry automatically expires with zero stale tail
-        time.sleep(0.30)
-        assert read_cache.cached_read(
-            db, ("timeline", str(owner_id)), builder, ttl_seconds=60.0, namespace="photos"
-        ) == 3
-        assert builds == 3
+    # Once the coalesce window expires, entry automatically expires with zero stale tail
+    time.sleep(0.30)
+    assert read_cache.cached_read(
+        db, ("timeline", str(owner_id)), builder, ttl_seconds=60.0, namespace="photos"
+    ) == 3
+    assert builds == 3
 
 
 def test_task_event_stream_batches_worker_domain_rev_while_yielding_rest_domain_rev_immediately(monkeypatch):
