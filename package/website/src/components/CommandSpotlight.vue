@@ -115,7 +115,7 @@
                   :class="{ 'is-active': !isDarkMode && currentSkin === 'classic' }"
                   @click="applyAtmosphere('light', 'classic')"
                 >
-                  <Sun class="h-3.5 w-3.5" /><span>晨曦纸本</span>
+                  <Sun class="h-3.5 w-3.5" /><span>经典灰白</span>
                 </button>
                 <button
                   type="button"

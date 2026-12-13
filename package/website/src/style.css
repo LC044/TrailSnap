@@ -474,9 +474,15 @@ main:has(> .photo-diary-mode) { overflow-y: hidden; }
 
 .ts-browse-page { padding-top: var(--ts-page-top); }
 .ts-browse-header {
-  min-height: var(--ts-header-height);
+  min-height: 56px;
   padding-block: var(--ts-header-padding);
   gap: var(--ts-space-2);
+}
+@media (min-width: 768px) {
+  .ts-browse-header {
+    min-height: 76px;
+    padding-block: 18px 14px;
+  }
 }
 .ts-page-content { padding-block: var(--ts-space-6); }
 .ts-page-inset { padding-inline: var(--ts-page-gutter); }

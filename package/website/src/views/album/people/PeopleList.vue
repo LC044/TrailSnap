@@ -1,7 +1,7 @@
 <template>
-  <div class="mx-auto w-full max-w-screen-2xl ts-browse-page people-list px-[var(--ts-page-gutter)]">
+  <div class="mx-auto w-full max-w-screen-2xl ts-browse-page people-list px-[var(--ts-page-gutter)] pb-8">
     <header
-      class="journal-index-header people-toolbar mb-6 flex items-center justify-between gap-3"
+      class="journal-index-header people-toolbar mb-4 md:mb-6 flex items-center justify-between gap-3"
       :class="{ 'is-selection-mode': isMergeMode }"
     >
       <div class="people-toolbar-leading flex min-w-0 items-baseline gap-2.5">

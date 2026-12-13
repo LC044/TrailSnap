@@ -18,43 +18,43 @@
   --ts-radius-photo: 16px;
   --ts-section-gap: 30px;
 
-  /* —— 白昼画廊默认色板（取代冷灰 SaaS 底色，赋予美术馆纸本呼吸感） —— */
-  --ts-color-page: #f6f5f2;
+  /* —— 经典灰白相册默认色板（中性冷灰白，避免暖黄偏色影响照片还原） —— */
+  --ts-color-page: #f5f6f8;
   --ts-color-surface: #ffffff;
-  --ts-color-surface-muted: #efede8;
+  --ts-color-surface-muted: #f3f4f6;
   --ts-color-surface-raised: #ffffff;
-  --ts-color-text: #16161a;
-  --ts-color-text-secondary: #5e5d66;
-  --ts-color-text-tertiary: #92909b;
-  --ts-color-border: #e5e2db;
-  --ts-color-divider: #ece9e2;
-  --ts-color-overlay: rgb(16 16 22 / 54%);
-  --ts-color-danger: #e04848;
+  --ts-color-text: #111827;
+  --ts-color-text-secondary: #64748b;
+  --ts-color-text-tertiary: #94a3b8;
+  --ts-color-border: #e5e7eb;
+  --ts-color-divider: #eef0f3;
+  --ts-color-overlay: rgb(15 23 42 / 52%);
+  --ts-color-danger: #ef4444;
 
-  --lm-light-warm: rgba(var(--theme-rgb, 30, 136, 229), 0.075);
-  --lm-light-cool: rgb(250 226 190 / 38%);
+  --lm-light-warm: transparent;
+  --lm-light-cool: transparent;
   --lm-ink: var(--ts-color-text);
-  --lm-hairline: rgb(22 22 26 / 7.5%);
+  --lm-hairline: rgb(15 23 42 / 7.5%);
 
-  /* —— 层次阴影：柔和漫射，贴近真实画框投射 —— */
+  /* —— 层次阴影：中性石板灰漫射，贴合经典相册纯净质感 —— */
   --ts-shadow-card:
-    0 1px 2px rgb(20 18 14 / 3.5%),
-    0 12px 32px -18px rgb(20 18 14 / 14%);
+    0 1px 2px rgb(15 23 42 / 4%),
+    0 12px 32px -18px rgb(15 23 42 / 12%);
   --ts-shadow-floating:
-    0 26px 68px -22px rgb(18 16 12 / 24%),
-    0 4px 16px -4px rgb(18 16 12 / 8%),
-    inset 0 1px 0 rgb(255 255 255 / 70%);
+    0 24px 64px -22px rgb(15 23 42 / 20%),
+    0 4px 16px -4px rgb(15 23 42 / 7%),
+    inset 0 1px 0 rgb(255 255 255 / 78%);
   --ts-shadow-photo:
-    0 1px 2px rgb(20 18 14 / 6%),
-    0 10px 22px -16px rgb(20 18 14 / 26%);
+    0 1px 2px rgb(15 23 42 / 6%),
+    0 10px 22px -16px rgb(15 23 42 / 22%);
 
   /* —— 光学液态玻璃（Liquid Optical Glass） —— */
   --ts-glass-clear: rgb(255 255 255 / 38%);
-  --ts-glass-bg: rgb(255 254 252 / 76%);
-  --ts-glass-panel: rgb(255 254 252 / 90%);
-  --ts-glass-control: rgb(255 255 255 / 58%);
-  --ts-menu-card: rgb(255 255 255 / 56%);
-  --ts-glass-border: rgb(255 255 255 / 76%);
+  --ts-glass-bg: rgb(255 255 255 / 80%);
+  --ts-glass-panel: rgb(255 255 255 / 92%);
+  --ts-glass-control: rgb(255 255 255 / 62%);
+  --ts-menu-card: rgb(255 255 255 / 58%);
+  --ts-glass-border: rgb(255 255 255 / 78%);
   --ts-glass-highlight: rgb(255 255 255 / 92%);
   --ts-glass-sheen: linear-gradient(
     152deg,
@@ -65,15 +65,15 @@
   );
   --ts-glass-rim:
     inset 0 1px 1px var(--ts-glass-highlight),
-    inset 0 -1px 1px rgb(20 18 14 / 6%);
+    inset 0 -1px 1px rgb(15 23 42 / 6%);
   --ts-glass-blur: 20px;
   --ts-glass-blur-panel: 12px;
   --ts-glass-saturation: 140%;
   --ts-shadow-glass:
-    0 12px 34px -12px rgb(20 18 14 / 14%),
-    0 2px 6px rgb(20 18 14 / 5%),
-    inset 0 1px 0.5px rgb(255 255 255 / 80%);
-  --ts-glass-label-shadow: 0 1px 2px rgb(255 255 255 / 80%);
+    0 12px 34px -12px rgb(15 23 42 / 12%),
+    0 2px 6px rgb(15 23 42 / 5%),
+    inset 0 1px 0.5px rgb(255 255 255 / 82%);
+  --ts-glass-label-shadow: 0 1px 2px rgb(255 255 255 / 85%);
 
   /* —— 排版家族 —— */
   --lm-font-display: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong", Georgia, serif;
@@ -210,6 +210,10 @@ body,
 .ts-app-shell,
 .ts-blank-layout {
   background-color: var(--ts-color-page);
+}
+
+/* 仅暖调银盐与暗房模式叠加环境天光漫射，经典灰白保持纯净中性相册底色（尤其避免窄屏整屏泛米黄） */
+html:is(.dark, [data-theme-skin="warm"]) :is(.ts-app-shell, .ts-blank-layout) {
   background-image:
     radial-gradient(1200px 640px at 8% -10%, var(--lm-light-warm), transparent 62%),
     radial-gradient(960px 560px at 94% 2%, var(--lm-light-cool), transparent 58%);

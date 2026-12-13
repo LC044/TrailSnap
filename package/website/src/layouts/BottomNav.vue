@@ -92,7 +92,7 @@
     </nav>
   </Transition>
 
-  <!-- 更多：旗舰级 Bento 移动控制中心 -->
+  <!-- 更多：原生感移动控制面板（无框分组岛 + 下拉手势关闭） -->
   <el-drawer
     v-model="moreSheetVisible"
     direction="btt"
@@ -101,87 +101,155 @@
     :close-on-click-modal="true"
     :close-on-press-escape="true"
     class="more-sheet"
+    :class="{ 'is-dragging': sheetDragging }"
+    :style="sheetDragY > 0 ? { '--more-drag-y': `${sheetDragY}px` } : undefined"
   >
-    <div class="more-bento-root px-4 pt-3 pb-[calc(var(--ts-safe-area-bottom)_+_18px)]">
-      <!-- 顶部抓手与标题 -->
-      <div class="relative mb-3.5 flex items-center justify-between pt-3">
-        <div class="absolute left-1/2 top-0.5 h-1 w-10 -translate-x-1/2 rounded-full bg-gray-300/80 dark:bg-gray-600/80" />
-        <div>
-          <h1 class="lm-display text-[22px] text-[var(--ts-color-text)]">更多</h1>
-          <p class="ts-muted mt-0.5 text-xs">探索、外观调光与应用设置</p>
-        </div>
-        <button
-          type="button"
-          class="ts-icon-button ts-button-secondary !h-9 !w-9 !rounded-full"
-          aria-label="关闭更多导航"
-          @click="closeMoreSheet"
-        >
-          <X class="h-4 w-4" />
-        </button>
+    <div
+      class="more-bento-root px-3.5 pt-2 pb-[calc(var(--ts-safe-area-bottom)_+_16px)] select-none"
+      @touchstart.passive="onSheetTouchStart"
+      @touchmove="onSheetTouchMove"
+      @touchend="onSheetTouchEnd"
+      @touchcancel="onSheetTouchEnd"
+    >
+      <!-- 顶部原生抓手 -->
+      <div class="flex justify-center pb-2 pt-0.5" aria-hidden="true">
+        <span class="h-[4.5px] w-9 rounded-full bg-black/15 dark:bg-white/20" />
       </div>
 
-      <!-- 身份胶囊 + 通知中心 -->
-      <div class="more-bento-profile mb-2.5 flex items-center gap-3 rounded-2xl p-3">
+      <!-- 账号行 + 原生顶栏动作（仅关闭保留 iOS 柔和圆钮，其余采用无框导航图标） -->
+      <div class="mb-3 flex items-center justify-between gap-2 px-1">
         <RouterLink
           to="/settings#profile"
-          class="flex min-w-0 flex-1 items-center gap-3 rounded-xl focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+          class="flex min-w-0 flex-1 items-center gap-2.5 rounded-full py-1 pr-2 active:opacity-70 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
           @click.prevent="navigateFromMore('/settings#profile')"
         >
           <img
             v-if="userStore.userInfo?.avatar"
             :src="toServerUrl(userStore.userInfo.avatar)"
             alt=""
-            class="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-white/60 dark:ring-white/10"
+            class="h-8 w-8 shrink-0 rounded-full object-cover"
           />
-          <span v-else class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-100 text-sm font-bold text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">
+          <span v-else class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-500 text-xs font-bold text-white">
             {{ accountInitial }}
           </span>
-          <span class="min-w-0">
-            <span class="block truncate text-sm font-semibold text-[var(--ts-color-text)]">{{ accountName }}</span>
-            <span class="ts-muted block truncate text-xs">{{ userStore.userInfo?.username || '管理个人资料' }}</span>
+          <span class="flex min-w-0 items-center gap-0.5">
+            <span class="truncate text-[15px] font-semibold tracking-[-0.01em] text-[var(--ts-color-text)]">{{ accountName }}</span>
+            <ChevronRight class="h-4 w-4 shrink-0 text-[var(--ts-color-text-tertiary)]" :stroke-width="1.8" />
           </span>
         </RouterLink>
-        <NotificationBell />
-        <button
-          v-if="!isTauriApp()"
-          type="button"
-          class="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ts-color-text-secondary)] transition-colors hover:bg-[var(--ts-color-surface)] hover:text-[var(--ts-color-text)]"
-          aria-label="退出登录"
-          @click="handleLogout"
-        >
-          <LogOut class="h-4 w-4" />
-        </button>
+
+        <div class="flex shrink-0 items-center gap-1">
+          <div class="more-nav-glyph">
+            <NotificationBell />
+          </div>
+          <button
+            v-if="!isTauriApp()"
+            type="button"
+            class="more-nav-glyph text-[var(--ts-color-text-secondary)]"
+            aria-label="退出登录"
+            @click="handleLogout"
+          >
+            <LogOut class="h-[18px] w-[18px]" :stroke-width="1.75" />
+          </button>
+          <button
+            type="button"
+            class="more-close-pill ml-1"
+            aria-label="关闭更多导航"
+            @click="closeMoreSheet"
+          >
+            <X class="h-3.5 w-3.5" :stroke-width="2.4" />
+          </button>
+        </div>
       </div>
 
-      <!-- AI 助手横幅卡 -->
-      <button
-        type="button"
-        class="more-bento-ai mb-3 flex w-full items-center gap-3 rounded-2xl p-3.5 text-left"
-        @click="openAgentFromMore"
-      >
-        <span class="more-bento-ai-orb">
-          <Bot class="h-5 w-5" />
-        </span>
-        <span class="min-w-0 flex-1">
-          <span class="flex items-center gap-1.5 text-sm font-bold text-[var(--ts-color-text)]">
-            AI 助手
-            <Sparkles class="h-3.5 w-3.5 text-[var(--ts-journal-focus)]" />
+      <!-- 精选双拼快捷卡（去方块按钮底座，采用原生轻组件排版） -->
+      <div class="mb-2.5 grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          class="more-spotlight-tile text-left"
+          @click="openAgentFromMore"
+        >
+          <Bot class="h-[22px] w-[22px] shrink-0 text-primary-500" :stroke-width="1.7" />
+          <span class="min-w-0 flex-1">
+            <span class="flex items-center gap-1 text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--ts-color-text)]">
+              <span class="truncate">AI 助手</span>
+              <Sparkles class="h-3 w-3 shrink-0 text-primary-500" :stroke-width="2" />
+            </span>
+            <span class="ts-muted mt-0.5 block truncate text-[11px]">对话寻影与整理</span>
           </span>
-          <span class="ts-muted block truncate text-xs">对话式寻找记忆、整理旅行或体检图库</span>
-        </span>
-        <ArrowUpRight class="h-4 w-4 shrink-0 text-[var(--ts-color-text-tertiary)]" />
-      </button>
+          <ChevronRight class="h-3.5 w-3.5 shrink-0 text-[var(--ts-color-text-tertiary)] opacity-60" :stroke-width="1.8" />
+        </button>
 
-      <!-- 实时显影氛围与主题色切换（无需深挖三级设置） -->
-      <section class="more-bento-atmo mb-3.5 rounded-2xl p-3" aria-label="显影氛围与色彩">
-        <div class="mb-2.5 grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--ts-color-page)] p-1">
+        <RouterLink
+          to="/footprint"
+          class="more-spotlight-tile"
+          @click.prevent="navigateFromMore('/footprint')"
+        >
+          <Compass class="h-[22px] w-[22px] shrink-0 text-primary-500" :stroke-width="1.7" />
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--ts-color-text)]">3D 足迹</span>
+            <span class="ts-muted mt-0.5 block truncate text-[11px]">点亮走过的山海</span>
+          </span>
+          <ChevronRight class="h-3.5 w-3.5 shrink-0 text-[var(--ts-color-text-tertiary)] opacity-60" :stroke-width="1.8" />
+        </RouterLink>
+      </div>
+
+      <!-- 无底框原生半屏功能面板（去除十个灰色/蓝色方块按钮，采用纤细直出图标 + 极细分割线） -->
+      <section class="more-island-card mb-2.5 px-1.5 py-1.5" aria-label="全部功能">
+        <template v-for="(section, sIdx) in mobileMoreSections" :key="section.label">
+          <div v-if="sIdx > 0" class="more-grid-hairline" aria-hidden="true" />
+          <div class="grid grid-cols-5 py-1">
+            <RouterLink
+              v-for="item in section.items"
+              :key="item.href"
+              :to="item.href"
+              @pointerdown="onNavPointerDown(item.href)"
+              @click.prevent="navigateFromMore(item.href)"
+              class="more-app-cell"
+              :class="isCurrentPath(item.href) ? 'is-current' : ''"
+            >
+              <span class="more-app-glyph">
+                <component
+                  :is="item.icon"
+                  class="h-[23px] w-[23px] shrink-0"
+                  :stroke-width="isCurrentPath(item.href) ? 1.95 : 1.55"
+                />
+              </span>
+              <span class="more-app-label">{{ item.label }}</span>
+            </RouterLink>
+          </div>
+        </template>
+      </section>
+
+      <!-- 快捷访问：单行横向胶囊滑条，不再纵向截断撑出滚动条 -->
+      <section v-if="navItemsList.length" class="mb-2.5" aria-label="快捷访问">
+        <div class="ts-scrollbar-hidden -mx-3.5 flex items-center gap-2 overflow-x-auto px-3.5 py-0.5">
+          <RouterLink
+            v-for="item in navItemsList"
+            :key="`${item.entity_type}-${item.entity_id}`"
+            :to="item.route_path"
+            @click.prevent="navigateFromMore(item.route_path)"
+            class="more-quick-pill"
+          >
+            <span class="more-quick-thumb">
+              <img v-if="item.cover_photo_id" :src="getThumbnailUrl(item)" alt="" class="h-full w-full object-cover" loading="lazy" />
+              <component v-else :is="getNavIcon(item.entity_type)" class="h-3.5 w-3.5 text-[var(--ts-color-text-tertiary)]" />
+            </span>
+            <span class="max-w-[96px] truncate text-xs font-medium text-[var(--ts-color-text)]">{{ item.name }}</span>
+          </RouterLink>
+        </div>
+      </section>
+
+      <!-- 控制中心式外观与主题色卡片 -->
+      <section class="more-island-card p-2.5" aria-label="外观与主题色">
+        <div class="more-seg-track grid grid-cols-3 gap-1 rounded-[14px] p-1">
           <button
             type="button"
             class="more-atmo-pill"
             :class="{ 'is-active': !isDarkMode && currentSkin === 'classic' }"
             @click="setAtmosphere('light', 'classic')"
           >
-            <Sun class="h-3.5 w-3.5" /><span>晨曦纸本</span>
+            <Sun class="h-3.5 w-3.5" /><span>经典灰白</span>
           </button>
           <button
             type="button"
@@ -200,9 +268,11 @@
             <Moon class="h-3.5 w-3.5" /><span>曜石暗房</span>
           </button>
         </div>
-        <div class="flex items-center justify-between px-1">
-          <span class="text-[11px] font-medium text-[var(--ts-color-text-secondary)]">显影主色 · {{ currentTheme.label }}</span>
-          <div class="flex items-center gap-2.5">
+        <div class="mt-2.5 flex items-center justify-between px-1.5 pb-0.5">
+          <span class="text-xs font-medium text-[var(--ts-color-text-secondary)]">
+            主题色 <span class="text-[var(--ts-color-text-tertiary)]">· {{ currentTheme.label }}</span>
+          </span>
+          <div class="flex items-center gap-3">
             <button
               v-for="color in themeColors"
               :key="color.name"
@@ -212,79 +282,12 @@
               :style="{ '--swatch': color.primary }"
               :aria-label="`主题色：${color.label}`"
               @click="setTheme(color)"
-            />
+            >
+              <Check v-if="currentTheme.name === color.name" class="h-3 w-3 stroke-[3] text-white" />
+            </button>
           </div>
         </div>
       </section>
-
-      <!-- 双列精选高光 Bento 卡（3D足迹地球 + 断舍离卡片闪筛） -->
-      <div class="mb-3.5 grid grid-cols-2 gap-2.5">
-        <RouterLink
-          to="/footprint"
-          @click.prevent="navigateFromMore('/footprint')"
-          class="more-hero-card more-hero-card--globe"
-        >
-          <Compass class="h-5 w-5 text-[var(--ts-journal-focus)]" />
-          <div>
-            <strong class="block text-sm font-bold text-[var(--ts-color-text)]">3D 足迹地球</strong>
-            <span class="text-[11px] text-[var(--ts-color-text-secondary)]">点亮走过的山海</span>
-          </div>
-        </RouterLink>
-        <RouterLink
-          to="/swipe-filter"
-          @click.prevent="navigateFromMore('/swipe-filter')"
-          class="more-hero-card more-hero-card--swipe"
-        >
-          <Layers class="h-5 w-5 text-[var(--ts-journal-focus)]" />
-          <div>
-            <strong class="block text-sm font-bold text-[var(--ts-color-text)]">断舍离闪筛</strong>
-            <span class="text-[11px] text-[var(--ts-color-text-secondary)]">轻滑整理冗余帧</span>
-          </div>
-        </RouterLink>
-      </div>
-
-      <!-- 按使用场景分组的功能矩阵（每组 5 项单行紧凑排布，一屏尽览无需滚屏） -->
-      <div class="space-y-3">
-        <section v-for="section in mobileMoreSections" :key="section.label">
-          <h2 class="ts-muted mb-1.5 px-1 text-[11px] font-semibold tracking-wider uppercase">{{ section.label }}</h2>
-          <div class="grid grid-cols-5 gap-1.5">
-            <RouterLink
-              v-for="item in section.items"
-              :key="item.href"
-              :to="item.href"
-              @pointerdown="onNavPointerDown(item.href)"
-              @click.prevent="navigateFromMore(item.href)"
-              class="more-sheet-link flex min-h-[64px] flex-col items-center justify-center gap-1.5 rounded-2xl px-0.5 py-2 font-medium transition-all"
-              :class="isCurrentPath(item.href) ? 'is-current' : ''"
-            >
-              <span class="more-sheet-icon">
-                <component :is="item.icon" class="w-[17px] h-[17px] shrink-0" />
-              </span>
-              <span class="text-[11px] whitespace-nowrap">{{ item.label }}</span>
-            </RouterLink>
-          </div>
-        </section>
-      </div>
-
-      <!-- 快捷访问 -->
-      <div v-if="navItemsList.length" class="mt-4 pt-3 border-t border-[var(--ts-color-divider)]">
-        <h2 class="ts-muted mb-2 px-1 text-[11px] font-semibold tracking-wider uppercase">快捷访问</h2>
-        <div class="grid grid-cols-4 gap-2 max-h-[32vh] overflow-y-auto">
-          <RouterLink
-            v-for="item in navItemsList"
-            :key="`${item.entity_type}-${item.entity_id}`"
-            :to="item.route_path"
-            @click.prevent="navigateFromMore(item.route_path)"
-            class="more-sheet-link flex min-w-0 min-h-[66px] flex-col items-center justify-center gap-1.5 rounded-2xl px-1 py-2 transition-colors"
-          >
-            <div class="w-9 h-9 rounded-xl overflow-hidden shrink-0 bg-[var(--ts-color-surface-muted)] flex items-center justify-center">
-              <img v-if="item.cover_photo_id" :src="getThumbnailUrl(item)" alt="" class="w-full h-full object-cover" loading="lazy" />
-              <component v-else :is="getNavIcon(item.entity_type)" class="w-4 h-4 text-[var(--ts-color-text-tertiary)]" />
-            </div>
-            <span class="w-full truncate text-center text-[11.5px]" :title="item.name">{{ item.name }}</span>
-          </RouterLink>
-        </div>
-      </div>
     </div>
   </el-drawer>
 </template>
@@ -294,14 +297,14 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
-  ArrowUpRight,
   BookOpen,
   Bot,
+  Check,
+  ChevronRight,
   Compass,
   Home,
   Image as ImageIcon,
   Images,
-  Layers,
   LayoutGrid,
   LogOut,
   Moon,
@@ -328,6 +331,59 @@ const { isDarkMode, currentSkin, currentTheme, themeColors, setMode, setSkin, se
 const { onNavPointerDown } = useNavPrefetch()
 
 const { items: navItemsList } = injectNavItems()
+
+const sheetDragY = ref(0)
+const sheetDragging = ref(false)
+let touchStartY = 0
+let touchStartX = 0
+let touchStartTime = 0
+let canDragSheet = false
+
+const onSheetTouchStart = (event: TouchEvent) => {
+  if (event.touches.length !== 1) return
+  const scroller = (event.currentTarget as HTMLElement | null)?.closest('.el-drawer__body') as HTMLElement | null
+  canDragSheet = !scroller || scroller.scrollTop <= 0
+  if (!canDragSheet) return
+  touchStartY = event.touches[0]!.clientY
+  touchStartX = event.touches[0]!.clientX
+  touchStartTime = performance.now()
+  sheetDragging.value = false
+}
+
+const onSheetTouchMove = (event: TouchEvent) => {
+  if (!canDragSheet || event.touches.length !== 1) return
+  const dy = event.touches[0]!.clientY - touchStartY
+  const dx = event.touches[0]!.clientX - touchStartX
+  if (!sheetDragging.value) {
+    if (dy < 8) return
+    if (Math.abs(dx) > dy * 0.85) {
+      canDragSheet = false
+      return
+    }
+    sheetDragging.value = true
+  }
+  if (dy > 0) {
+    if (event.cancelable) event.preventDefault()
+    sheetDragY.value = Math.round(dy * 0.88)
+  } else {
+    sheetDragY.value = 0
+  }
+}
+
+const onSheetTouchEnd = () => {
+  if (!sheetDragging.value) {
+    canDragSheet = false
+    sheetDragY.value = 0
+    return
+  }
+  const elapsed = Math.max(1, performance.now() - touchStartTime)
+  const velocity = sheetDragY.value / elapsed
+  const shouldDismiss = sheetDragY.value > 72 || (sheetDragY.value > 32 && velocity > 0.55)
+  sheetDragging.value = false
+  canDragSheet = false
+  sheetDragY.value = 0
+  if (shouldDismiss) void closeMoreSheet()
+}
 
 const setAtmosphere = (mode: ThemeMode, skin: ThemeSkin) => {
   setMode(mode)
@@ -399,6 +455,10 @@ const openAgentFromMore = async () => {
 useOverlayStack(moreSheetVisible, closeMoreSheet)
 
 watch(moreSheetVisible, visible => {
+  if (!visible) {
+    sheetDragging.value = false
+    sheetDragY.value = 0
+  }
   if (!visible && historyEntryActive && !historyBackPending) void closeMoreSheet()
 }, { flush: 'sync' })
 
@@ -543,132 +603,273 @@ watch(() => route.path, () => uiStore.setSelectionActive(false))
 </script>
 
 <style>
-.more-sheet {
-  border-top-left-radius: 30px !important;
-  border-top-right-radius: 30px !important;
+.more-sheet.el-drawer {
+  --el-drawer-bg-color: transparent;
+  border: 0 !important;
+  border-top-left-radius: 26px !important;
+  border-top-right-radius: 26px !important;
   overflow: hidden;
-  max-height: min(88dvh, 760px);
+  max-height: min(85dvh, 720px);
+  background: #f2f2f7 !important;
+  box-shadow: 0 -10px 36px rgb(0 0 0 / 12%) !important;
+  transform: translate3d(0, var(--more-drag-y, 0px), 0);
+  transition: transform 260ms cubic-bezier(.22, 1, .36, 1);
+}
+html[data-theme-skin="warm"]:not(.dark) .more-sheet.el-drawer {
+  background: #efeae1 !important;
+}
+html.dark .more-sheet.el-drawer {
+  background: #111216 !important;
+  box-shadow: 0 -16px 44px rgb(0 0 0 / 56%), inset 0 0.5px 0 rgb(255 255 255 / 12%) !important;
+}
+.more-sheet.el-drawer.is-dragging {
+  transition: none !important;
 }
 .more-sheet .el-drawer__body {
   padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none;
 }
-.more-bento-profile,
-.more-bento-atmo {
-  border: 1px solid var(--ts-color-border);
-  background: color-mix(in srgb, var(--ts-color-surface) 78%, var(--ts-color-surface-muted));
-}
-.more-bento-ai {
-  border: 1px solid rgba(var(--theme-rgb), .24);
-  background:
-    radial-gradient(140px 80px at 8% 20%, rgba(var(--theme-rgb), .18), transparent 72%),
-    color-mix(in srgb, var(--ts-color-surface) 84%, transparent);
-  transition: transform 180ms ease, border-color 180ms ease;
-}
-.more-bento-ai:active { transform: scale(.985); }
-.more-bento-ai-orb {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  place-items: center;
-  border-radius: 13px;
-  background: rgba(var(--theme-rgb), .16);
-  color: var(--ts-journal-accent-text);
-  box-shadow: inset 0 0 0 1px rgba(var(--theme-rgb), .22);
+.more-sheet .el-drawer__body::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
+.more-nav-glyph {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 999px;
+  background: transparent;
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+.more-nav-glyph:active {
+  transform: scale(.9);
+  background: rgb(60 60 67 / 8%);
+}
+html.dark .more-nav-glyph:active {
+  background: rgb(255 255 255 / 10%);
+}
+.more-nav-glyph button {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  padding: 0;
+  background: transparent !important;
+}
+
+/* iOS 原生半屏面板右上角柔和关闭圆钮 */
+.more-close-pill {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 999px;
+  color: rgb(60 60 67 / 68%);
+  background: rgb(118 118 128 / 14%);
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+html.dark .more-close-pill {
+  color: rgb(235 235 245 / 70%);
+  background: rgb(118 118 128 / 28%);
+}
+.more-close-pill:active {
+  transform: scale(.9);
+  opacity: .75;
+}
+
+/* iOS Inset Grouped 纯净白卡（零阴影、零边框，完全靠系统分组底色形成层次） */
+.more-island-card {
+  border-radius: 18px;
+  background: #ffffff;
+}
+html[data-theme-skin="warm"]:not(.dark) .more-island-card {
+  background: #faf7f2;
+}
+html.dark .more-island-card {
+  background: #1c1d22;
+}
+
+.more-spotlight-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 10px 12px 10px 13px;
+  border-radius: 18px;
+  background: #ffffff;
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+html[data-theme-skin="warm"]:not(.dark) .more-spotlight-tile {
+  background: #faf7f2;
+}
+html.dark .more-spotlight-tile {
+  background: #1c1d22;
+}
+.more-spotlight-tile:active {
+  transform: scale(.97);
+  background: rgb(255 255 255 / 72%);
+}
+html.dark .more-spotlight-tile:active {
+  background: #252730;
+}
+
+.more-grid-hairline {
+  height: 0.5px;
+  margin: 2px 12px;
+  background: rgb(60 60 67 / 9%);
+}
+html.dark .more-grid-hairline {
+  background: rgb(255 255 255 / 7%);
+}
+
+/* 无底框原生半屏图标项（抖音 / 小红书 / iOS Action Sheet 质感，告别网页灰方块按钮） */
+.more-app-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  border-radius: 13px;
+  padding: 9px 2px 8px;
+  color: #1c1c1e;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+html.dark .more-app-cell {
+  color: #f2f2f7;
+}
+.more-app-cell:active {
+  transform: scale(.94);
+  background: rgb(60 60 67 / 6%);
+}
+html.dark .more-app-cell:active {
+  background: rgb(255 255 255 / 7%);
+}
+.more-app-glyph {
+  position: relative;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  color: inherit;
+  transition: color 160ms ease;
+}
+.more-app-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 450;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: #3a3a3c;
+}
+html.dark .more-app-label {
+  color: #c7c7cc;
+}
+.more-app-cell.is-current,
+.more-app-cell.router-link-exact-active {
+  color: var(--theme-primary);
+}
+.more-app-cell.is-current .more-app-label,
+.more-app-cell.router-link-exact-active .more-app-label {
+  color: var(--ts-journal-accent-text);
+  font-weight: 600;
+}
+
+/* 快捷访问横向胶囊 */
+.more-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  flex-shrink: 0;
+  padding: 4px 12px 4px 4px;
+  border-radius: 999px;
+  background: #ffffff;
+  transition: transform 150ms ease, opacity 150ms ease;
+}
+html[data-theme-skin="warm"]:not(.dark) .more-quick-pill {
+  background: #faf7f2;
+}
+html.dark .more-quick-pill {
+  background: #1c1d22;
+}
+.more-quick-pill:active {
+  transform: scale(.96);
+  opacity: .8;
+}
+.more-quick-thumb {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ts-color-surface-muted);
+}
+
+/* 控制中心外观分段滑槽 */
+.more-seg-track {
+  background: #eff1f6;
+}
+html[data-theme-skin="warm"]:not(.dark) .more-seg-track {
+  background: #f1ebe1;
+}
+html.dark .more-seg-track {
+  background: rgb(255 255 255 / 6%);
+}
 .more-atmo-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   min-height: 34px;
-  border-radius: 10px;
+  border-radius: 11px;
   color: var(--ts-color-text-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 550;
   transition: all 180ms ease;
 }
 .more-atmo-pill.is-active {
   background: var(--ts-color-surface);
-  color: var(--ts-journal-accent-text);
-  box-shadow: var(--ts-shadow-card);
+  color: var(--ts-color-text);
+  font-weight: 650;
+  box-shadow: 0 1px 4px rgb(15 23 42 / 8%);
+}
+html.dark .more-atmo-pill.is-active {
+  background: #272c3a;
+  color: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 32%);
 }
 
 .more-swatch {
-  width: 20px;
-  height: 20px;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
   border-radius: 999px;
   background: var(--swatch);
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 14%);
-  transition: transform 200ms var(--ts-ease-spring), box-shadow 160ms ease;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
+  transition: transform 180ms var(--ts-ease-spring);
+}
+.more-swatch:active {
+  transform: scale(.9);
 }
 .more-swatch.is-active {
-  transform: scale(1.18);
-  box-shadow: 0 0 0 2px var(--ts-color-surface), 0 0 0 4px var(--swatch);
+  transform: scale(1.08);
+  box-shadow: 0 2px 8px -1px var(--swatch);
 }
-
-.more-hero-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 86px;
-  padding: 13px;
-  border: 1px solid var(--ts-color-border);
-  border-radius: 20px;
-  background: var(--ts-color-surface);
-  transition: transform 180ms ease;
-}
-.more-hero-card:active { transform: scale(.98); }
-.more-hero-card--globe {
-  background:
-    radial-gradient(ellipse at 100% 0%, rgba(var(--theme-rgb), .15), transparent 65%),
-    var(--ts-color-surface);
-}
-.more-hero-card--swipe {
-  background:
-    radial-gradient(ellipse at 100% 100%, rgba(var(--theme-rgb), .13), transparent 65%),
-    var(--ts-color-surface);
-}
-
-.more-sheet-link {
-  border: 1px solid var(--ts-color-border);
-  background: color-mix(in srgb, var(--ts-color-surface) 82%, transparent);
-  color: var(--ts-color-text);
-}
-.more-sheet-link:active { transform: scale(.96); }
-.more-sheet-icon {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--ts-color-surface-muted);
-  color: var(--ts-color-text-secondary);
-  transition: background-color 160ms ease, color 160ms ease;
-}
-.more-sheet-link.is-current,
-.more-sheet-link.router-link-exact-active {
-  border-color: rgba(var(--theme-rgb), .32);
-  background: var(--ts-journal-active);
-  color: var(--ts-journal-accent-text);
-}
-.more-sheet-link.is-current .more-sheet-icon,
-.more-sheet-link.router-link-exact-active .more-sheet-icon {
-  background: rgba(var(--theme-rgb), .16);
-  color: var(--ts-journal-accent-text);
-}
-.more-sheet .more-sheet-link {
-  animation: ts-rise 380ms var(--ts-ease-enter) backwards;
-}
-.more-sheet .more-sheet-link:nth-child(1) { animation-delay: 30ms; }
-.more-sheet .more-sheet-link:nth-child(2) { animation-delay: 55ms; }
-.more-sheet .more-sheet-link:nth-child(3) { animation-delay: 80ms; }
-.more-sheet .more-sheet-link:nth-child(4) { animation-delay: 105ms; }
-.more-sheet .more-sheet-link:nth-child(5) { animation-delay: 130ms; }
 </style>
 
 <style scoped>

@@ -5,6 +5,13 @@
   justify-content: center;
   padding: 32px 20px;
   background:
+    radial-gradient(820px 520px at 14% 8%, rgba(var(--theme-rgb), .1), transparent 56%),
+    radial-gradient(720px 480px at 88% 90%, rgba(148, 163, 184, .12), transparent 58%),
+    var(--ts-color-page);
+}
+
+html:is(.dark, [data-theme-skin="warm"]) .auth-page {
+  background:
     radial-gradient(820px 520px at 14% 8%, rgba(var(--theme-rgb), .12), transparent 56%),
     radial-gradient(720px 480px at 88% 90%, rgb(245 184 112 / 14%), transparent 58%),
     var(--ts-color-page);
@@ -152,6 +159,11 @@
     align-items: center;
     min-height: 100%;
     padding: 24px 18px calc(32px + var(--ts-safe-area-bottom));
+    background:
+      radial-gradient(480px 320px at 15% 5%, rgba(var(--theme-rgb), .1), transparent 62%),
+      var(--ts-color-page);
+  }
+  html:is(.dark, [data-theme-skin="warm"]) .auth-page {
     background:
       radial-gradient(480px 320px at 15% 5%, rgba(var(--theme-rgb), .14), transparent 62%),
       radial-gradient(420px 280px at 90% 95%, rgb(245 184 112 / 14%), transparent 65%),

@@ -4,7 +4,7 @@
   >
     <!-- ================= 1. EDITORIAL HEADER ================= -->
     <header
-      class="journal-index-header mb-4 flex items-center justify-between gap-3"
+      class="journal-index-header mb-4 md:mb-6 flex items-center justify-between gap-3"
     >
       <div class="flex min-w-0 items-baseline gap-2.5">
         <h1 class="journal-page-title">票夹</h1>

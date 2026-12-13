@@ -1,6 +1,6 @@
 <template>
   <div class="memory-collection" :class="{ 'memory-collection--review': isReview }">
-    <header ref="masthead" class="memory-masthead" tabindex="-1">
+    <header ref="masthead" class="journal-index-header memory-masthead" tabindex="-1">
       <div v-if="isReview" class="memory-review-heading">
         <BackButton label="返回记忆" @click="returnToMemories" />
         <h1 class="journal-page-title">整理记忆</h1>
@@ -321,12 +321,12 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.memory-collection { width: 100%; max-width: 1360px; min-height: 100%; margin-inline: auto; padding: 24px var(--ts-page-gutter) 36px; }
-.memory-masthead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 19px; }
+.memory-collection { width: 100%; max-width: 1536px; min-height: 100%; margin-inline: auto; padding: 0 var(--ts-page-gutter) 36px; }
+.memory-masthead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 24px; }
 .memory-review-heading, .memory-command-bar { display: flex; align-items: center; gap: 8px; }
 .memory-review-heading { gap: 12px; }
-.memory-command { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding-inline: 11px; border: 1px solid var(--ts-glass-border); border-radius: 10px; background: var(--ts-glass-sheen), var(--ts-glass-control); box-shadow: var(--ts-glass-rim); color: var(--ts-color-text); white-space: nowrap; font-size: 13px; font-weight: 600; }
-.memory-create-link { white-space: nowrap; }
+.memory-command { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; min-height: 40px; padding-inline: 11px; border: 1px solid var(--ts-glass-border); border-radius: 9999px; background: var(--ts-glass-sheen), var(--ts-glass-control); box-shadow: var(--ts-shadow-glass); color: var(--ts-color-text); white-space: nowrap; font-size: 13px; font-weight: 600; }
+.memory-create-link { border-radius: 9999px; min-height: 40px; padding-inline: 16px; white-space: nowrap; }
 .memory-command svg, .memory-create-link svg { width: 17px; height: 17px; }
 .memory-command:hover { background-color: var(--ts-color-surface-muted); }
 .memory-command:disabled { opacity: .6; }
@@ -360,9 +360,10 @@ onMounted(() => {
 .memory-empty > svg { color: var(--ts-journal-focus); width: 29px; height: 29px; }
 .memory-empty h2 { font: 700 21px/1.2 var(--ts-journal-serif); }
 .memory-empty p { color: var(--ts-color-text-secondary); font-size: 13px; }
-@media (max-width: 639px) {
-  .memory-collection { padding-top: 14px; }
-  .memory-masthead { margin-bottom: 13px; }
+@media (max-width: 767px) {
+  .memory-masthead { margin-bottom: 16px; }
+  .memory-create-link { min-height: 36px; padding-inline: 13px; }
+  .memory-command { min-width: 36px; min-height: 36px; }
   .memory-section-heading h2 { font-size: 21px; }
   .memory-filters nav { gap: 3px; }
   .memory-filters nav a { padding-inline: 6px; }
