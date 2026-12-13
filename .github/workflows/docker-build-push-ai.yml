@@ -7,6 +7,7 @@ on:
     paths:
       - 'package/ai/**'
       - '.github/workflows/docker-build-push-ai.yml'
+      - '.github/scripts/mirror-acr-image.sh'
       - '!package/ai/tests/**'
   push:
     branches: [ "master" ]
@@ -14,15 +15,41 @@ on:
     paths:
       - 'package/ai/**'
       - '.github/workflows/docker-build-push-ai.yml'
+      - '.github/scripts/mirror-acr-image.sh'
       - '!package/ai/tests/**'
   schedule:
     # 凌晨 4 点（北京时间，UTC+8）= UTC 20:00；每日构建并推送 AI 镜像（cpu/gpu/openvino/vulkan）
     - cron: '0 20 * * *'
   workflow_dispatch:
+    inputs:
+      mirror_version:
+        description: '仅补同步已发布版本到 ACR（例如 0.22.3），留空则正常构建'
+        type: string
+        required: false
+      mirror_variant:
+        description: '补同步的 AI 镜像变体（仅 mirror_version 非空时生效）'
+        type: choice
+        required: false
+        default: 'all'
+        options:
+          - all
+          - cpu
+          - gpu
+          - openvino
+          - vulkan
+      mirror_digest:
+        description: '可选：校验指定的 Docker Hub sha256 摘要（仅单变体补同步时使用）'
+        type: string
+        required: false
+
+concurrency:
+  group: ai-image-${{ inputs.mirror_version && format('mirror-{0}-{1}', inputs.mirror_version, inputs.mirror_variant || 'all') || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-and-push-ai:
     runs-on: ubuntu-latest
+    timeout-minutes: 150
     if: |
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'schedule' ||
@@ -31,6 +58,7 @@ jobs:
       contains(github.event.head_commit.message, '构建ai') ||
       contains(github.event.head_commit.message, '构建AI')
     strategy:
+      fail-fast: false
       matrix:
         include:
           - type: cpu
@@ -50,27 +78,48 @@ jobs:
             platforms: linux/amd64
             tag_suffix: "-vulkan"
             build_args: WITH_LLAMA_VULKAN=1
-    # PR previews only build the CPU image; release/manual/scheduled builds keep the full matrix.
+    # PR previews only build the CPU image; mirror recovery can target all or a single variant.
     steps:
+      - name: Check matrix variant activation
+        id: active
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          MATRIX_TYPE: ${{ matrix.type }}
+          MIRROR_VERSION: ${{ inputs.mirror_version }}
+          MIRROR_VARIANT: ${{ inputs.mirror_variant }}
+          MIRROR_DIGEST: ${{ inputs.mirror_digest }}
+        run: |
+          set -euo pipefail
+          run_variant=true
+          if [[ "$EVENT_NAME" == "pull_request" && "$MATRIX_TYPE" != "cpu" ]]; then
+            run_variant=false
+          elif [[ -n "$MIRROR_VERSION" || -n "$MIRROR_DIGEST" ]]; then
+            target_variant="${MIRROR_VARIANT:-all}"
+            if [[ "$target_variant" != "all" && "$target_variant" != "$MATRIX_TYPE" ]]; then
+              run_variant=false
+            fi
+          fi
+          echo "run=$run_variant" >> "$GITHUB_OUTPUT"
+
       - name: Checkout code
-        if: github.event_name != 'pull_request' || matrix.type == 'cpu'
+        if: steps.active.outputs.run == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Docker Buildx
-        if: github.event_name != 'pull_request' || matrix.type == 'cpu'
+        if: steps.active.outputs.run == 'true' && inputs.mirror_version == '' && inputs.mirror_digest == ''
         uses: docker/setup-buildx-action@v3
         with:
           install: true
 
       - name: Login to Docker Hub
-        if: github.event_name != 'pull_request' || matrix.type == 'cpu'
+        if: steps.active.outputs.run == 'true'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
       - name: Check ACR secrets
-        if: github.event_name != 'pull_request' || matrix.type == 'cpu'
+        if: steps.active.outputs.run == 'true'
         id: acr_check
         env:
           ACR_REGISTRY: ${{ secrets.ACR_REGISTRY }}
@@ -79,45 +128,87 @@ jobs:
           ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
         run: |
           if [ -n "$ACR_REGISTRY" ] && [ -n "$ACR_NAMESPACE" ] && [ -n "$ACR_USERNAME" ] && [ -n "$ACR_PASSWORD" ]; then
-            echo "enabled=true" >> $GITHUB_OUTPUT
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
-            echo "enabled=false" >> $GITHUB_OUTPUT
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "::notice::ACR secrets 配置不完整，本次仅推送 Docker Hub。"
           fi
 
-      - name: Login to Aliyun ACR
-        if: steps.acr_check.outputs.enabled == 'true'
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ secrets.ACR_REGISTRY }}
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
-
       - name: Determine image tags
-        if: github.event_name != 'pull_request' || matrix.type == 'cpu'
+        if: steps.active.outputs.run == 'true'
         id: set-tags
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          MATRIX_TYPE: ${{ matrix.type }}
+          TAG_SUFFIX: ${{ matrix.tag_suffix }}
+          MIRROR_VERSION: ${{ inputs.mirror_version }}
+          MIRROR_VARIANT: ${{ inputs.mirror_variant }}
+          MIRROR_DIGEST: ${{ inputs.mirror_digest }}
+          ACR_ENABLED: ${{ steps.acr_check.outputs.enabled }}
+          DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
         run: |
-          if [[ $GITHUB_REF == refs/tags/* ]]; then
-            RAW_BASE_TAG=${GITHUB_REF#refs/tags/v}
-            RAW_EXTRA_TAG="latest"
-          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            RAW_BASE_TAG="preview"
-            RAW_EXTRA_TAG=""
+          set -euo pipefail
+          aliases=()
+          if [[ -n "$MIRROR_VERSION" || -n "$MIRROR_DIGEST" ]]; then
+            [[ "$MIRROR_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::Invalid mirror_version'; exit 1; }
+            [[ "$ACR_ENABLED" == true ]] || { echo '::error::ACR secrets are required for mirror recovery'; exit 1; }
+            if [[ -n "$MIRROR_DIGEST" ]]; then
+              target_variant="${MIRROR_VARIANT:-all}"
+              [[ "$target_variant" != "all" ]] || { echo '::error::mirror_digest requires a specific mirror_variant (not all)'; exit 1; }
+              [[ "$MIRROR_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo '::error::Invalid mirror_digest'; exit 1; }
+            fi
+            PRIMARY_TAG="${MIRROR_VERSION}${TAG_SUFFIX}"
+            if [[ "$MATRIX_TYPE" == "cpu" ]]; then
+              aliases+=("$MIRROR_VERSION" "latest${TAG_SUFFIX}" "latest")
+            else
+              aliases+=("latest${TAG_SUFFIX}")
+            fi
+          elif [[ "$EVENT_NAME" == "pull_request" ]]; then
+            PRIMARY_TAG="preview"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            RAW_BASE_TAG="${GITHUB_REF#refs/tags/v}"
+            PRIMARY_TAG="${RAW_BASE_TAG}${TAG_SUFFIX}"
+            if [[ "$MATRIX_TYPE" == "cpu" ]]; then
+              aliases+=("$RAW_BASE_TAG" "latest${TAG_SUFFIX}" "latest")
+            else
+              aliases+=("latest${TAG_SUFFIX}")
+            fi
           else
-            RAW_BASE_TAG=${GITHUB_REF#refs/heads/}
-            RAW_EXTRA_TAG=""
+            RAW_BASE_TAG="${GITHUB_REF#refs/heads/}"
+            RAW_BASE_TAG=$(printf '%s' "$RAW_BASE_TAG" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_.-]+/-/g; s/^[.-]+//; s/[.-]+$//' | cut -c1-120)
+            if [[ -z "$RAW_BASE_TAG" ]]; then
+              RAW_BASE_TAG="sha-${GITHUB_SHA:0:12}"
+            fi
+            PRIMARY_TAG="${RAW_BASE_TAG}${TAG_SUFFIX}"
+            if [[ "$MATRIX_TYPE" == "cpu" ]]; then
+              aliases+=("$RAW_BASE_TAG")
+            fi
           fi
 
-          # Append suffix from matrix
-          BASE_TAG="${RAW_BASE_TAG}${{ matrix.tag_suffix }}"
+          ALIAS_TAGS=""
+          DOCKER_HUB_TAGS="${DOCKER_HUB_USERNAME}/trailsnap-ai:${PRIMARY_TAG}"
+          if ((${#aliases[@]} > 0)); then
+            ALIAS_TAGS="${aliases[*]}"
+            for alias_tag in "${aliases[@]}"; do
+              DOCKER_HUB_TAGS="${DOCKER_HUB_TAGS}"$'\n'"${DOCKER_HUB_USERNAME}/trailsnap-ai:${alias_tag}"
+            done
+          fi
 
-          echo "BASE_TAG=$BASE_TAG" >> $GITHUB_ENV
-          echo "RAW_BASE_TAG=$RAW_BASE_TAG" >> $GITHUB_ENV
-          echo "RAW_EXTRA_TAG=$RAW_EXTRA_TAG" >> $GITHUB_ENV
-          echo "DOCKER_HUB_USERNAME=${{ secrets.DOCKER_HUB_USERNAME }}" >> $GITHUB_ENV
+          echo "PRIMARY_TAG=$PRIMARY_TAG" >> "$GITHUB_ENV"
+          echo "ALIAS_TAGS=$ALIAS_TAGS" >> "$GITHUB_ENV"
+          echo "DOCKER_HUB_USERNAME=$DOCKER_HUB_USERNAME" >> "$GITHUB_ENV"
+          {
+            echo 'DOCKER_HUB_TAGS<<EOF'
+            printf '%s\n' "$DOCKER_HUB_TAGS"
+            echo 'EOF'
+          } >> "$GITHUB_ENV"
 
-      - name: Build and push ai
-        if: github.event_name != 'pull_request' || matrix.type == 'cpu'
+      # Push only to Docker Hub in BuildKit so cross-region ACR uploads cannot
+      # stall BuildKit indefinitely without per-attempt timeouts.
+      - name: Build and push ai to Docker Hub
+        id: build
+        if: steps.active.outputs.run == 'true' && inputs.mirror_version == '' && inputs.mirror_digest == ''
+        timeout-minutes: 45
         uses: docker/build-push-action@v5
         with:
           context: ./package/ai
@@ -125,18 +216,35 @@ jobs:
           platforms: ${{ matrix.platforms }}
           build-args: ${{ matrix.build_args }}
           push: true
-          # ACR currently rejects BuildKit's OCI attestation manifest
-          # (application/vnd.oci.empty.v1+json). Push the same plain image
-          # manifest to both registries in one build instead.
           provenance: false
-          tags: |
-            ${{ github.event_name != 'pull_request' && format('{0}/trailsnap-ai:{1}', env.DOCKER_HUB_USERNAME, env.BASE_TAG) || '' }}
-            ${{ matrix.type == 'cpu' && format('{0}/trailsnap-ai:{1}', env.DOCKER_HUB_USERNAME, env.RAW_BASE_TAG) || '' }}
-            ${{ env.RAW_EXTRA_TAG != '' && format('{0}/trailsnap-ai:{1}{2}', env.DOCKER_HUB_USERNAME, env.RAW_EXTRA_TAG, matrix.tag_suffix) || '' }}
-            ${{ matrix.type == 'cpu' && env.RAW_EXTRA_TAG != '' && format('{0}/trailsnap-ai:{1}', env.DOCKER_HUB_USERNAME, env.RAW_EXTRA_TAG) || '' }}
-            ${{ steps.acr_check.outputs.enabled == 'true' && github.event_name != 'pull_request' && format('{0}/{1}/trailsnap-ai:{2}', secrets.ACR_REGISTRY, secrets.ACR_NAMESPACE, env.BASE_TAG) || '' }}
-            ${{ steps.acr_check.outputs.enabled == 'true' && matrix.type == 'cpu' && format('{0}/{1}/trailsnap-ai:{2}', secrets.ACR_REGISTRY, secrets.ACR_NAMESPACE, env.RAW_BASE_TAG) || '' }}
-            ${{ steps.acr_check.outputs.enabled == 'true' && env.RAW_EXTRA_TAG != '' && format('{0}/{1}/trailsnap-ai:{2}{3}', secrets.ACR_REGISTRY, secrets.ACR_NAMESPACE, env.RAW_EXTRA_TAG, matrix.tag_suffix) || '' }}
-            ${{ steps.acr_check.outputs.enabled == 'true' && matrix.type == 'cpu' && env.RAW_EXTRA_TAG != '' && format('{0}/{1}/trailsnap-ai:{2}', secrets.ACR_REGISTRY, secrets.ACR_NAMESPACE, env.RAW_EXTRA_TAG) || '' }}
+          tags: ${{ env.DOCKER_HUB_TAGS }}
           cache-from: type=gha,scope=build-ai-${{ matrix.type }}
           cache-to: type=gha,mode=max,scope=build-ai-${{ matrix.type }}
+
+      # Mirror the immutable Docker Hub digest to Aliyun ACR with bounded per-try
+      # timeouts and blob-level resume across retries.
+      - name: Mirror AI image to Aliyun ACR
+        id: acr_mirror
+        if: steps.active.outputs.run == 'true' && steps.acr_check.outputs.enabled == 'true'
+        timeout-minutes: 100
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        env:
+          IMAGE_NAME: trailsnap-ai
+          IMAGE_DIGEST: ${{ inputs.mirror_digest || steps.build.outputs.digest }}
+          MIRROR_ONLY: ${{ inputs.mirror_version != '' }}
+          COPY_TIMEOUT_SECONDS: ${{ github.event_name == 'pull_request' && '180' || '1800' }}
+          COPY_ATTEMPTS: ${{ github.event_name == 'pull_request' && '1' || '3' }}
+          ACR_REGISTRY: ${{ secrets.ACR_REGISTRY }}
+          ACR_NAMESPACE: ${{ secrets.ACR_NAMESPACE }}
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+
+          bash .github/scripts/mirror-acr-image.sh
+
+      - name: Report preview mirror failure
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.acr_mirror.outcome == 'failure' }}
+        run: echo '::warning::ACR preview mirror failed or timed out. Docker Hub publication succeeded. Non-PR builds require ACR synchronization to succeed.'
