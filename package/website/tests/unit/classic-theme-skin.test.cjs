@@ -60,3 +60,8 @@ test('classic skin label is unified across settings, navigation, spotlight and h
     assert.doesNotMatch(content, /晨曦纸本/, file)
   }
 })
+
+test('toolbox home header preserves ts-page-title selector contract alongside journal-page-title', () => {
+  const toolbox = read('src/views/toolbox/ToolboxHomePage.vue')
+  assert.match(toolbox, /<h1 class="journal-page-title ts-page-title">工具箱<\/h1>/)
+})
