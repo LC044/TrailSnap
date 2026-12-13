@@ -346,8 +346,9 @@ class ScanFolderStrategy(BaseTaskStrategy):
         cached_key = path_key
         for path in files_on_disk | existing_files:
             cached_key(path)
-        pending_paths = db.query(Task.payload['file_path'].as_string()).filter(
-            Task.type == TaskType.PROCESS_BASIC,
+        file_path_col = Task.payload['file_path'].as_string()
+        pending_paths = db.query(file_path_col).filter(
+            file_path_col.isnot(None),
             or_(Task.owner_id == user.id, Task.payload['user_id'].as_string() == str(user.id)),
             Task.status.in_([TaskStatus.PENDING, TaskStatus.PROCESSING, TaskStatus.FAILED]),
         ).all()
@@ -533,7 +534,7 @@ class ScanFolderStrategy(BaseTaskStrategy):
             existing = [row[0] for row in db.query(Photo.file_path).filter(Photo.owner_id == user_id).all()]
             existing.extend(row[0] for row in owned_path_tasks(db, user_id).filter(
                 Task.type == TaskType.PROCESS_BASIC,
-                Task.status.in_([TaskStatus.PENDING, TaskStatus.PROCESSING]),
+                Task.status.in_([TaskStatus.PENDING, TaskStatus.PROCESSING, TaskStatus.FAILED]),
             ).with_entities(Task.payload['file_path'].as_string()).all() if row[0])
             known = {path_key(path) for path in existing}
             db.commit()
@@ -553,7 +554,7 @@ class ScanFolderStrategy(BaseTaskStrategy):
                 raw_paths = [t.payload['file_path'] for t in chunk]
                 known.update(row[1] or canonical.get(row[0], row[0]) for row in owned_path_tasks(db, user_id).filter(
                     Task.type == TaskType.PROCESS_BASIC,
-                    Task.status.in_([TaskStatus.PENDING, TaskStatus.PROCESSING]),
+                    Task.status.in_([TaskStatus.PENDING, TaskStatus.PROCESSING, TaskStatus.FAILED]),
                     or_(Task.payload['scan_path_key'].as_string().in_(candidates),
                         Task.payload['file_path'].as_string().in_(raw_paths + list(candidates))),
                 ).with_entities(Task.payload['file_path'].as_string(), Task.payload['scan_path_key'].as_string()).all())

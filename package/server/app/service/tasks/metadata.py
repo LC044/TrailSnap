@@ -171,17 +171,17 @@ def extract_task_metadata(data: dict, photo: Photo) -> dict:
         return rebuild_metadata_cpu_job(source, photo.id)
 
 
-def update_photo_color_from_thumbnail(db: Session, photo: Photo, *, colors=None, force=False) -> None:
-    """Prefer the small thumbnail, then preview, then source if generation failed."""
+_UNSET_COLOR = object()
+
+
+def _extract_photo_color_info(photo: Photo) -> dict | None:
+    """Read thumbnail/preview from disk and compute color palette outside DB write locks."""
     if photo.file_type == FileType.video or not photo.owner_id:
-        return
-    record = colors.get(photo.id) if colors is not None else db.query(PhotoColor).filter(PhotoColor.photo_id == photo.id).first()
-    if not force and record is not None and record.analysis_version == CURRENT_COLOR_ANALYSIS_VERSION:
-        return
+        return None
     try:
         preview = storage.get_available_photo_path(photo.owner_id, photo.id, photo.file_path)
         if preview is None:
-            return
+            return None
         base, ext = os.path.splitext(preview)
         thumbnail = base + '-thumb' + ext
         if not os.path.exists(thumbnail):
@@ -189,32 +189,62 @@ def update_photo_color_from_thumbnail(db: Session, photo: Photo, *, colors=None,
         with budgeted_open(thumbnail) as source, Image.open(source) as image:
             info = extract_color_info(image)
         if not info.get('dominant_colors'):
-            return
-        if record is None:
-            record = PhotoColor(photo_id=photo.id)
-            db.add(record)
-            if colors is not None:
-                colors[photo.id] = record
-        for field in ('dominant_colors', 'brightness', 'saturation', 'emotion_hint'):
-            setattr(record, field, info.get(field))
-        record.analysis_version = CURRENT_COLOR_ANALYSIS_VERSION
+            return None
+        return info
     except Exception:
         logging.getLogger(__name__).warning('Thumbnail color analysis failed for %s', photo.id, exc_info=True)
+        return None
+
+
+def update_photo_color_from_thumbnail(db: Session, photo: Photo, *, colors=None, force=False, precomputed_color=_UNSET_COLOR) -> None:
+    """Prefer the small thumbnail, then preview, then source if generation failed."""
+    if photo.file_type == FileType.video or not photo.owner_id:
+        return
+    record = colors.get(photo.id) if colors is not None else db.query(PhotoColor).filter(PhotoColor.photo_id == photo.id).first()
+    if not force and record is not None and record.analysis_version == CURRENT_COLOR_ANALYSIS_VERSION:
+        return
+    info = _extract_photo_color_info(photo) if precomputed_color is _UNSET_COLOR else precomputed_color
+    if not info or not info.get('dominant_colors'):
+        return
+    if record is None:
+        record = PhotoColor(photo_id=photo.id)
+        db.add(record)
+        if colors is not None:
+            colors[photo.id] = record
+    for field in ('dominant_colors', 'brightness', 'saturation', 'emotion_hint'):
+        setattr(record, field, info.get(field))
+    record.analysis_version = CURRENT_COLOR_ANALYSIS_VERSION
+
+
+_DEFAULT_UPDATE_PHOTO_COLOR = update_photo_color_from_thumbnail
 
 
 def _extract_metadata_batch(bind, task_data):
     """Own the session in this thread; commit metadata and album changes once."""
     from app.crud.album import trigger_conditional_albums_update
     from app.service.tasks.ai_runtime import AIBatchSession
-    # Source reads/geolocation may be slow. Finish them before reserving the
-    # writer, and reload current ORM rows in a separate write transaction.
+    # Source reads, geolocation and thumbnail color decoding may touch disk.
+    # Finish them before reserving the SQLite writer, and reload current ORM
+    # rows in a separate write transaction.
     prepared = {}
+    prepared_colors = {}
+    can_precompute_color = update_photo_color_from_thumbnail is _DEFAULT_UPDATE_PHOTO_COLOR
     ids = [data['photo_id'] for data in task_data if data.get('photo_id')]
     with Session(bind=bind, expire_on_commit=False, autoflush=False) as db:
         photos = {photo.id: photo for photo in db.query(Photo).filter(Photo.id.in_(ids)).all()}
+        existing_colors = (
+            {color.photo_id: color for color in db.query(PhotoColor).filter(PhotoColor.photo_id.in_(ids)).all()}
+            if can_precompute_color and ids else {}
+        )
         for data in task_data:
-            if not data.get('error') and data.get('photo_id') in photos:
-                prepared[data['task_id']] = extract_task_metadata(data, photos[data['photo_id']])
+            photo = photos.get(data.get('photo_id'))
+            if not data.get('error') and photo is not None:
+                extracted = extract_task_metadata(data, photo)
+                prepared[data['task_id']] = extracted
+                if can_precompute_color and extracted.get('success'):
+                    existing_color = existing_colors.get(photo.id)
+                    if data.get('force', False) or existing_color is None or existing_color.analysis_version != CURRENT_COLOR_ANALYSIS_VERSION:
+                        prepared_colors[data['task_id']] = _extract_photo_color_info(photo)
     results = []
     with AIBatchSession(bind=bind, expire_on_commit=False, autoflush=False) as db:
         db.begin_write()
@@ -241,7 +271,10 @@ def _extract_metadata_batch(bind, task_data):
                 else:
                     update_photo_metadata_from_extract(db, photo, extracted['meta'], commit=False,
                                                        metadata_cache=metadata, scenes=scenes)
-                    update_photo_color_from_thumbnail(db, photo, colors=colors, force=data.get('force', False))
+                    color_kwargs = {'colors': colors, 'force': data.get('force', False)}
+                    if data['task_id'] in prepared_colors and update_photo_color_from_thumbnail is _DEFAULT_UPDATE_PHOTO_COLOR:
+                        color_kwargs['precomputed_color'] = prepared_colors[data['task_id']]
+                    update_photo_color_from_thumbnail(db, photo, **color_kwargs)
                     if photo.owner_id:
                         updated_by_owner.setdefault(photo.owner_id, []).append(photo.id)
                     result['result'] = {'status': 'success'}
