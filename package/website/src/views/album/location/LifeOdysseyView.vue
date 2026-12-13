@@ -1751,7 +1751,7 @@ const emit = defineEmits<{
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
-const { currentTheme, isDarkMode, currentMode, setMode, themeStyle } = injectTheme()
+const { currentTheme, isDarkMode, currentMode, currentSkin, setMode, themeStyle } = injectTheme()
 
 const rootEl = ref<HTMLElement | null>(null)
 const stageEl = ref<HTMLElement | null>(null)
@@ -2805,16 +2805,17 @@ function renderFrame(now: number) {
   ctx.scale(dpr, dpr)
 
   const dark = isDarkMode.value
+  const warm = !dark && currentSkin.value === 'warm'
   const themeRgb = currentTheme.value.rgb
   const themeHex = currentTheme.value.primary
 
   // 1. Background Atmosphere
-  ctx.fillStyle = dark ? '#070b12' : '#f2efe9'
+  ctx.fillStyle = dark ? '#070b12' : warm ? '#f2efe9' : '#f5f6f8'
   ctx.fillRect(0, 0, w, h)
 
   const bgGlow = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.45, Math.max(w, h) * 0.68)
   bgGlow.addColorStop(0, dark ? `rgba(${themeRgb}, 0.11)` : `rgba(${themeRgb}, 0.08)`)
-  bgGlow.addColorStop(0.6, dark ? 'rgba(13, 21, 36, 0.35)' : 'rgba(235, 229, 218, 0.35)')
+  bgGlow.addColorStop(0.6, dark ? 'rgba(13, 21, 36, 0.35)' : warm ? 'rgba(235, 229, 218, 0.35)' : 'rgba(226, 232, 240, 0.35)')
   bgGlow.addColorStop(1, 'rgba(0, 0, 0, 0)')
   ctx.fillStyle = bgGlow
   ctx.fillRect(0, 0, w, h)
@@ -2824,7 +2825,7 @@ function renderFrame(now: number) {
   const [viewMaxLng, viewMinLat] = unproject(w + 40, h + 40)
   const gratStep = camera.zoom < 0.52 ? 20 : 10
   ctx.save()
-  ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.055)' : 'rgba(120, 113, 108, 0.08)'
+  ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.055)' : warm ? 'rgba(120, 113, 108, 0.08)' : 'rgba(100, 116, 139, 0.08)'
   ctx.lineWidth = 1
   for (let lng = -180; lng <= 180; lng += gratStep) {
     if (lng < viewMinLng - gratStep || lng > viewMaxLng + gratStep) continue
@@ -2953,9 +2954,9 @@ function renderFrame(now: number) {
       ctx.stroke()
     } else {
       // Quiet continental landmass silhouette surrounding China
-      ctx.fillStyle = dark ? 'rgba(14, 20, 32, 0.48)' : 'rgba(232, 227, 217, 0.52)'
+      ctx.fillStyle = dark ? 'rgba(14, 20, 32, 0.48)' : warm ? 'rgba(232, 227, 217, 0.52)' : 'rgba(226, 232, 240, 0.56)'
       ctx.fill()
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.09)' : 'rgba(140, 132, 120, 0.18)'
+      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.09)' : warm ? 'rgba(140, 132, 120, 0.18)' : 'rgba(148, 163, 184, 0.24)'
       ctx.lineWidth = 0.65
       ctx.stroke()
     }
@@ -2997,9 +2998,9 @@ function renderFrame(now: number) {
       ctx.lineWidth = justUnlocked ? 1.6 : 1.05
       ctx.stroke()
     } else {
-      ctx.fillStyle = dark ? 'rgba(18, 26, 40, 0.62)' : 'rgba(227, 221, 210, 0.66)'
+      ctx.fillStyle = dark ? 'rgba(18, 26, 40, 0.62)' : warm ? 'rgba(227, 221, 210, 0.66)' : 'rgba(226, 232, 240, 0.68)'
       ctx.fill()
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(140, 132, 120, 0.28)'
+      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.14)' : warm ? 'rgba(140, 132, 120, 0.28)' : 'rgba(148, 163, 184, 0.34)'
       ctx.lineWidth = 0.75
       ctx.stroke()
     }
@@ -3604,12 +3605,13 @@ function exportOdysseyPoster() {
 
     const s = canvasSize.dpr
     const dark = isDarkMode.value
+    const warm = !dark && currentSkin.value === 'warm'
     const pad = 28 * s
 
     // Bottom editorial poster banner
     const bannerGrad = ctx.createLinearGradient(0, out.height - 150 * s, 0, out.height)
     bannerGrad.addColorStop(0, 'rgba(0,0,0,0)')
-    bannerGrad.addColorStop(1, dark ? 'rgba(5, 9, 18, 0.92)' : 'rgba(242, 239, 233, 0.94)')
+    bannerGrad.addColorStop(1, dark ? 'rgba(5, 9, 18, 0.92)' : warm ? 'rgba(242, 239, 233, 0.94)' : 'rgba(245, 246, 248, 0.94)')
     ctx.fillStyle = bannerGrad
     ctx.fillRect(0, out.height - 150 * s, out.width, 150 * s)
 
@@ -3683,14 +3685,23 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .life-odyssey {
+  --odyssey-bg: #f5f6f8;
+  --odyssey-glass: rgba(255, 255, 255, 0.88);
+  --odyssey-border: rgba(100, 116, 139, 0.2);
+  --odyssey-text: #111827;
+  --odyssey-muted: #64748b;
+  --odyssey-drawer: rgba(255, 255, 255, 0.96);
+  color: var(--odyssey-text);
+  background: var(--odyssey-bg);
+}
+
+:global(html[data-theme-skin="warm"]:not(.dark)) .life-odyssey {
   --odyssey-bg: #f2efe9;
   --odyssey-glass: rgba(252, 250, 245, 0.86);
   --odyssey-border: rgba(120, 113, 108, 0.2);
   --odyssey-text: #1c1917;
   --odyssey-muted: #6b665e;
   --odyssey-drawer: rgba(250, 248, 243, 0.96);
-  color: var(--odyssey-text);
-  background: var(--odyssey-bg);
 }
 
 .life-odyssey.odyssey-dark {

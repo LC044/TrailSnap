@@ -384,11 +384,39 @@ class BasicTaskStrategy(BaseTaskStrategy):
         index_logs = []
         processed_photos = {}
 
-        from app.service.gallery_sync import lock_user, import_allowed
+        from app.service import gallery_sync
+        from app.service.gallery_sync import (
+            _DEFAULT_IMPORT_ALLOWED,
+            contains_key,
+            external_roots,
+            lock_user,
+            managed_roots,
+            path_key,
+        )
+
+        use_fast_path_check = gallery_sync.import_allowed is _DEFAULT_IMPORT_ALLOWED
+        candidate_paths = {
+            item['result']['photo_create_data']['file_path']
+            for item in items
+            if item['status'] == TaskStatus.COMPLETED
+            and 'photo_create_data' in (item.get('result') or {})
+            and not item['result']['photo_create_data'].get('is_pre_created')
+            and item['result']['photo_create_data'].get('file_path')
+        }
+        existing_on_disk = {fp: os.path.isfile(fp) for fp in candidate_paths}
+        resolved_paths = {fp: path_key(fp) for fp in candidate_paths} if use_fast_path_check else {}
+
         owners = sorted({str(item['result']['photo_create_data']['user_id']) for item in items
                          if item['status'] == TaskStatus.COMPLETED
                          and 'photo_create_data' in (item.get('result') or {})})
         users = {owner: lock_user(db, owner) for owner in owners}
+        allowed_roots_by_owner = (
+            {
+                owner: [path_key(root) for root in external_roots(user) + managed_roots(user) if root]
+                for owner, user in users.items()
+            }
+            if use_fast_path_check else {}
+        )
         task_ids = [item['task_id'] for item in items if item.get('task_id')]
         cancelled = set()
         for offset in range(0, len(task_ids), 500):
@@ -406,9 +434,21 @@ class BasicTaskStrategy(BaseTaskStrategy):
                     # Removal and import completion share a DB lock. Re-read
                     # current settings after CPU work, never the worker's cache.
                     user = users[str(user_id)]
+                    fp = data.get('file_path')
+                    is_pre_created = bool(data.get('is_pre_created'))
+                    path_allowed = True
+                    if not is_pre_created:
+                        if use_fast_path_check:
+                            resolved_fp = resolved_paths.get(fp) if fp else None
+                            path_allowed = bool(resolved_fp) and any(
+                                contains_key(root_key, resolved_fp)
+                                for root_key in allowed_roots_by_owner[str(user_id)]
+                            )
+                        else:
+                            path_allowed = gallery_sync.import_allowed(user, fp)
                     if (item.get('task_id') in cancelled
-                            or (not data.get('is_pre_created') and
-                                (not import_allowed(user, data['file_path']) or not os.path.isfile(data['file_path'])))):
+                            or (not is_pre_created and
+                                (not path_allowed or not existing_on_disk.get(fp, False)))):
                         storage.delete_thumbnails(user_id, data['photo_id'])
                         item['result'] = {'status': 'skipped', 'reason': 'source removed or unavailable'}
                         continue

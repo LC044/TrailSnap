@@ -1,4 +1,5 @@
 """Resumable cleanup of media indexed under a detached external directory."""
+from functools import lru_cache
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -15,6 +16,7 @@ from app.service.gallery_sync import (
     external_roots,
     lock_user,
     managed_roots,
+    owned_path_tasks,
     path_key,
 )
 from app.service.task_runtime import run_in_executor_owned
@@ -34,8 +36,10 @@ def cleanup_gallery(db: Session, task_id: UUID) -> dict:
     album_ids = set(saved.get('album_ids', []))
     pending_thumbnails = saved.get('thumbnail_ids', [])
 
+    cached_key = lru_cache(maxsize=None)(path_key)
+
     def is_under_root(path: str | None) -> bool:
-        return bool(path) and contains_key(root, path_key(path))
+        return bool(path) and contains_key(root, cached_key(path))
 
     def lock_cleanup():
         user = lock_user(db, owner_id)
@@ -45,6 +49,12 @@ def cleanup_gallery(db: Session, task_id: UUID) -> dict:
             return None
         ensure_removable(root, external_roots(user) + managed_roots(user))
         return current
+
+    file_path_col = Task.payload['file_path'].as_string()
+    for (pending_path,) in owned_path_tasks(db, owner_id).filter(file_path_col.isnot(None)).with_entities(file_path_col).all():
+        if pending_path:
+            cached_key(pending_path)
+    db.commit()
 
     if not lock_cleanup():
         return {}

@@ -21,6 +21,14 @@
       if (!window.Capacitor && !('__TAURI_INTERNALS__' in window) && /iPad|iPhone|iPod/.test(navigator.userAgent)) {
         document.documentElement.classList.add('ios-browser');
       }
+      try {
+        var savedSkin = localStorage.getItem('theme-skin');
+        document.documentElement.dataset.themeSkin = savedSkin === 'warm' ? 'warm' : 'classic';
+        var savedMode = localStorage.getItem('theme-mode');
+        if (savedMode === 'dark' || ((!savedMode || savedMode === 'auto') && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (_) {}
     </script>
     <style>
       /* Vue waits for the desktop sidecar before mounting. Keep this startup
@@ -32,12 +40,18 @@
         display: grid;
         place-items: center;
         overflow: hidden;
+        color: #111827;
+        background:
+          radial-gradient(820px 520px at 82% 82%, rgba(30, 136, 229, 0.08), transparent 60%),
+          linear-gradient(160deg, #f8fafc 0%, #f3f4f6 52%, #f5f6f8 100%);
+        font-family: -apple-system, BlinkMacSystemFont, Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      }
+      html[data-theme-skin="warm"]:not(.dark) .boot-splash {
         color: #18171c;
         background:
           radial-gradient(900px 540px at 20% 15%, rgba(245, 208, 156, 0.28), transparent 58%),
-          radial-gradient(820px 520px at 82% 82%, rgba(56, 152, 236, 0.16), transparent 60%),
-          linear-gradient(160deg, #faf8f5 0%, #f4f1eb 52%, #f8f6f2 100%);
-        font-family: -apple-system, BlinkMacSystemFont, Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+          radial-gradient(820px 520px at 82% 82%, rgba(56, 152, 236, 0.14), transparent 60%),
+          linear-gradient(160deg, #faf8f5 0%, #f2ede4 52%, #f7f3eb 100%);
       }
       .boot-splash__content {
         display: flex;
@@ -86,7 +100,7 @@
       .boot-splash__tagline {
         min-height: 22px;
         margin: 10px 0 20px;
-        color: #6e6a75;
+        color: #64748b;
         font-size: 13px;
         letter-spacing: 0.14em;
         text-transform: uppercase;
@@ -137,7 +151,7 @@
       .boot-splash__detail {
         margin: 0;
         font-size: 12px;
-        color: #6e6a75;
+        color: #64748b;
         font-variant-numeric: tabular-nums;
       }
       .boot-splash__cancel {
@@ -154,25 +168,23 @@
       .boot-splash__cancel:hover:not(:disabled) { background: rgba(255, 255, 255, 0.96); }
       .boot-splash__cancel:disabled { opacity: 0.55; cursor: not-allowed; }
       .boot-splash__cancel[hidden] { display: none; }
-      @media (prefers-color-scheme: dark) {
-        .boot-splash {
-          color: #f4f2ee;
-          background:
-            radial-gradient(880px 520px at 22% 18%, rgba(180, 128, 72, 0.14), transparent 58%),
-            radial-gradient(820px 520px at 80% 80%, rgba(56, 132, 224, 0.16), transparent 60%),
-            #090a0e;
-        }
-        .boot-splash__tagline { color: #9a96a3; }
-        .boot-splash__logo-wrap::before,
-        .boot-splash__logo-wrap::after { border-color: rgba(255, 255, 255, 0.14); }
-        .boot-splash__detail { color: #9a96a3; }
-        .boot-splash__cancel {
-          border-color: rgba(255, 255, 255, 0.18);
-          color: #f4f2ee;
-          background: rgba(255, 255, 255, 0.06);
-        }
-        .boot-splash__cancel:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+      html.dark .boot-splash {
+        color: #f4f2ee;
+        background:
+          radial-gradient(880px 520px at 22% 18%, rgba(180, 128, 72, 0.14), transparent 58%),
+          radial-gradient(820px 520px at 80% 80%, rgba(56, 132, 224, 0.16), transparent 60%),
+          #090a0e;
       }
+      html.dark .boot-splash__tagline { color: #9a96a3; }
+      html.dark .boot-splash__logo-wrap::before,
+      html.dark .boot-splash__logo-wrap::after { border-color: rgba(255, 255, 255, 0.14); }
+      html.dark .boot-splash__detail { color: #9a96a3; }
+      html.dark .boot-splash__cancel {
+        border-color: rgba(255, 255, 255, 0.18);
+        color: #f4f2ee;
+        background: rgba(255, 255, 255, 0.06);
+      }
+      html.dark .boot-splash__cancel:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
       @media (prefers-reduced-motion: reduce) {
         .boot-splash *,
         .boot-splash *::before,

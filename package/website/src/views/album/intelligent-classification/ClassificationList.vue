@@ -1,17 +1,17 @@
 <template>
-  <div class="mx-auto w-full max-w-screen-2xl ts-browse-page classification-list px-[var(--ts-page-gutter)] flex flex-col">
+  <div class="mx-auto w-full max-w-screen-2xl ts-browse-page classification-list px-[var(--ts-page-gutter)] pb-8 flex flex-col">
     <!-- Header -->
-    <div class="ts-browse-header mb-6 flex items-center gap-3 flex-shrink-0">
-      <div class="classification-title-group flex items-center gap-3 w-full md:w-auto">
+    <header class="journal-index-header mb-4 md:mb-6 flex items-center justify-between gap-3 flex-shrink-0">
+      <div class="classification-title-group flex items-center gap-3 min-w-0">
         <h1 class="journal-page-title">智能分类</h1>
       </div>
       <div v-glass-refraction class="ts-liquid-glass ts-glass-toolbar ml-auto shrink-0" aria-label="智能分类操作">
         <button class="ts-glass-button" aria-label="分类规则" title="分类规则" @click="manageRules = true"><Settings2 class="h-5 w-5" /></button>
       </div>
-    </div>
+    </header>
     <p v-if="error" class="mb-4 text-sm text-red-600 dark:text-red-400" role="alert">{{ error }} <button class="underline" @click="fetchTags">重试</button></p>
 
-    <div class="flex-1 overflow-y-auto">
+    <div class="flex-1">
       <!-- Loading State -->
       <div v-if="loading" class="ts-album-grid">
         <div v-for="i in 8" :key="i" class="flex flex-col">

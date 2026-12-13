@@ -963,6 +963,8 @@ class TaskWorker:
             results, outcome = await await_owned(future)
             for result in results:
                 await self.result_queue.put(result)
+            if outcome == 'overload' and not results:
+                await asyncio.sleep(0.5)
         except Exception as exc:
             logging.error("Error in task batch wrapper for %s", task_type, exc_info=True)
             for task_id in task_ids:
@@ -989,6 +991,7 @@ class TaskWorker:
         task_ids = [t['id'] for t in task_infos]
         db = SessionLocal()
         db.expire_on_commit = False
+        claimed = False
         try:
             if task_type == TaskType.SCAN_FOLDER:
                 crud_task.lock_gallery_scan_queue(db)
@@ -1080,6 +1083,7 @@ class TaskWorker:
                 task.error = None
                 task.next_retry_at = None
             db.commit()
+            claimed = True
             for task in tasks:
                 self._publish_task_row(task)
             outcome = 'success'
@@ -1113,11 +1117,27 @@ class TaskWorker:
                 if result.get('status') == TaskStatus.FAILED:
                     error = result.get('error')
                     if task is not None and task_type == TaskType.VISUAL_DESCRIPTION and result.get('retry_as_single'):
-                        task.payload = {**(task.payload or {}), visual_description.VISUAL_SINGLE_REQUEST_KEY: True}
+                        next_payload = {**(task.payload or {}), visual_description.VISUAL_SINGLE_REQUEST_KEY: True}
+                        retry_error = "批量回复缺失或格式有误，等待单张分析"
+                        task.payload = next_payload
                         task.status = TaskStatus.PENDING
-                        task.error = "批量回复缺失或格式有误，等待单张分析"
-                        db.commit()
-                        self._publish_task_row(task)
+                        task.error = retry_error
+                        try:
+                            db.commit()
+                            self._publish_task_row(task)
+                        except Exception as commit_exc:
+                            db.rollback()
+                            if not self._is_retryable_error(commit_exc):
+                                raise
+                            terminal_results.append({
+                                'task_id': task.id,
+                                'task_type': task_type,
+                                'status': TaskStatus.PENDING,
+                                'payload': next_payload,
+                                'attempt_count': task.attempt_count or 0,
+                                'next_retry_at': None,
+                                'error': retry_error,
+                            })
                         continue
                     retryable = self._is_retryable_error(error)
                     if retryable:
@@ -1128,15 +1148,35 @@ class TaskWorker:
                             api_url = (task.payload or {}).get('ai_api_url') or config_manager.get_user_config(
                                 task.owner_id, db).ai.ai_api_url
                             invalidate_model_state(api_url)
-                        if task is not None and self._schedule_retry(db, task, error, strategy.max_attempts):
+                        if task is not None and self._schedule_retry(
+                            db, task, error, strategy.max_attempts, deferred_results=terminal_results
+                        ):
                             continue
+                        if task is not None:
+                            result = {**result, 'attempt_count': (task.attempt_count or 0)}
                     else:
                         outcome = None
                     if task is not None and not retryable:
-                        task.attempt_count = (task.attempt_count or 0) + 1
-                        db.commit()
+                        next_attempt = (task.attempt_count or 0) + 1
+                        task.attempt_count = next_attempt
+                        try:
+                            db.commit()
+                        except Exception as commit_exc:
+                            db.rollback()
+                            if not self._is_retryable_error(commit_exc):
+                                raise
+                            result = {**result, 'attempt_count': next_attempt}
                 terminal_results.append(result)
             return terminal_results, outcome
+        except Exception as exc:
+            db.rollback()
+            if not claimed and self._is_retryable_error(exc):
+                logging.warning(
+                    "Transient DB contention before claiming %s batch (%d tasks), deferring: %s",
+                    task_type, len(task_ids), exc,
+                )
+                return [], 'overload'
+            raise
         except BaseException:
             db.rollback()
             raise
@@ -1169,10 +1209,11 @@ class TaskWorker:
         markers = (
             'timeout', 'timed out', '429', '503', '502', 'connection',
             'temporarily unavailable', 'server disconnected', 'service busy',
-            # Concurrent AI batches write photo_tags in parallel sessions; the
-            # resulting lock cycle is transient, so the batch is retried
-            # instead of being failed for good.
+            # Concurrent batches write in parallel sessions; transient PG lock
+            # cycles and SQLite writer-lock timeouts are retried with backoff
+            # instead of failing the tasks permanently.
             'deadlock detected', 'could not serialize access',
+            'database is locked', 'database table is locked',
             '服务繁忙', 'try again later',
         )
         return TaskWorker._is_model_preparing_error(error) or any(marker in text for marker in markers)
@@ -1191,24 +1232,47 @@ class TaskWorker:
             or ('model' in text and 'not ready' in text)
         )
 
-    def _schedule_retry(self, db: Session, task: Task, error: Any, max_attempts: int) -> bool:
+    def _schedule_retry(
+        self,
+        db: Session,
+        task: Task,
+        error: Any,
+        max_attempts: int,
+        *,
+        deferred_results: List[Dict] | None = None,
+    ) -> bool:
         from app.service.ai_model_state import AI_SERVICE_RETRY_PREFIX, MODEL_RETRY_REASON
 
         error_text = str(error)
         if self._is_model_preparing_error(error):
             delay = 60
+            next_retry_at = datetime.now() + timedelta(seconds=delay)
+            if 'model_status=' in error_text:
+                retry_error = "AI 大模型正在下载，下载完成后将自动继续"
+            elif error_text.startswith(AI_SERVICE_RETRY_PREFIX):
+                retry_error = error_text
+            else:
+                retry_error = MODEL_RETRY_REASON
             task.status = TaskStatus.PENDING
             # Model downloads can take many minutes. Waiting for readiness is
             # not an inference attempt and must not exhaust max_attempts.
-            task.next_retry_at = datetime.now() + timedelta(seconds=delay)
-            if 'model_status=' in error_text:
-                task.error = "AI 大模型正在下载，下载完成后将自动继续"
-            elif error_text.startswith(AI_SERVICE_RETRY_PREFIX):
-                task.error = error_text
-            else:
-                task.error = MODEL_RETRY_REASON
-            db.commit()
-            self._publish_task_row(task)
+            task.next_retry_at = next_retry_at
+            task.error = retry_error
+            try:
+                db.commit()
+                self._publish_task_row(task)
+            except Exception as commit_exc:
+                db.rollback()
+                if deferred_results is None or not self._is_retryable_error(commit_exc):
+                    raise
+                deferred_results.append({
+                    'task_id': task.id,
+                    'task_type': task.type,
+                    'status': TaskStatus.PENDING,
+                    'attempt_count': task.attempt_count or 0,
+                    'next_retry_at': next_retry_at,
+                    'error': retry_error,
+                })
             logging.info(
                 "Task %s waiting %ss for the selected AI model to become ready",
                 task.id, delay,
@@ -1218,17 +1282,37 @@ class TaskWorker:
         attempt = (task.attempt_count or 0) + 1
         if attempt >= max_attempts:
             task.attempt_count = attempt
-            db.commit()
+            try:
+                db.commit()
+            except Exception as commit_exc:
+                db.rollback()
+                if deferred_results is None or not self._is_retryable_error(commit_exc):
+                    raise
             return False
         jitter = hash(str(task.id)) % 5
         delay = min(120, 5 * (3 ** (attempt - 1)) + jitter)
+        next_retry_at = datetime.now() + timedelta(seconds=delay)
+        reason = error_text if error_text.startswith(INFERENCE_TIMEOUT_PREFIX) else "设备繁忙"
+        retry_error = f"{reason}，将在 {delay} 秒后自动重试（{attempt}/{max_attempts}）"
         task.status = TaskStatus.PENDING
         task.attempt_count = attempt
-        task.next_retry_at = datetime.now() + timedelta(seconds=delay)
-        reason = error_text if error_text.startswith(INFERENCE_TIMEOUT_PREFIX) else "设备繁忙"
-        task.error = f"{reason}，将在 {delay} 秒后自动重试（{attempt}/{max_attempts}）"
-        db.commit()
-        self._publish_task_row(task)
+        task.next_retry_at = next_retry_at
+        task.error = retry_error
+        try:
+            db.commit()
+            self._publish_task_row(task)
+        except Exception as commit_exc:
+            db.rollback()
+            if deferred_results is None or not self._is_retryable_error(commit_exc):
+                raise
+            deferred_results.append({
+                'task_id': task.id,
+                'task_type': task.type,
+                'status': TaskStatus.PENDING,
+                'attempt_count': attempt,
+                'next_retry_at': next_retry_at,
+                'error': retry_error,
+            })
         logging.warning(
             "Task %s scheduled for retry in %ss after transient error: %s",
             task.id, delay, error,
@@ -1426,9 +1510,11 @@ class TaskWorker:
                 Task.status.notin_([TaskStatus.COMPLETED, TaskStatus.CANCELLED]),
             ).all()}
             items = [item for item in items if item['task_id'] in live_ids]
-            # Group items by task_type
+            # Group items by task_type (deferred PENDING retries skip completion hooks)
             items_by_type = {}
             for item in items:
+                if item['status'] == TaskStatus.PENDING:
+                    continue
                 t_type = item['task_type']
                 if t_type not in items_by_type:
                     items_by_type[t_type] = []
@@ -1442,6 +1528,7 @@ class TaskWorker:
 
             task_ids_completed = []
             task_ids_failed = []
+            task_ids_pending = []
             completed_task_events = {}
 
             # Tasks that should be preserved in DB after completion.
@@ -1463,6 +1550,8 @@ class TaskWorker:
                         task_ids_completed.append(item['task_id'])
                     else:
                         logging.info(f"Preserving completed task {item['task_id']} of type {item['task_type']}")
+                elif item['status'] == TaskStatus.PENDING:
+                    task_ids_pending.append(item['task_id'])
                 else:
                     task_ids_failed.append(item['task_id'])
 
@@ -1491,16 +1580,54 @@ class TaskWorker:
             if task_ids_completed:
                 crud_task.delete_tasks_by_ids(db, task_ids_completed)
 
+            if task_ids_pending:
+                pending_mappings = []
+                for item in items:
+                    if item['status'] == TaskStatus.PENDING:
+                        mapping = {
+                            'id': item['task_id'],
+                            'status': TaskStatus.PENDING,
+                            'error': item.get('error'),
+                            'next_retry_at': item.get('next_retry_at'),
+                        }
+                        if 'attempt_count' in item:
+                            mapping['attempt_count'] = item['attempt_count']
+                        if 'payload' in item:
+                            mapping['payload'] = item['payload']
+                        pending_mappings.append(mapping)
+                if pending_mappings:
+                    db.bulk_update_mappings(Task, pending_mappings)
+                    pending_rows = db.query(Task).filter(Task.id.in_(task_ids_pending)).all()
+                    for row in pending_rows:
+                        events.append(('task.updated', {
+                            'id': str(row.id),
+                            'type': row.type,
+                            'status': row.status,
+                            'priority': row.priority,
+                            'total_items': row.total_items or 0,
+                            'processed_items': row.processed_items or 0,
+                            'error': row.error,
+                            'owner_id': str(row.owner_id) if row.owner_id else None,
+                            'created_at': row.created_at.isoformat() if row.created_at else None,
+                            'updated_at': row.updated_at.isoformat() if row.updated_at else None,
+                            'payload': row.payload or {},
+                            'attempt_count': row.attempt_count or 0,
+                            'next_retry_at': row.next_retry_at.isoformat() if row.next_retry_at else None,
+                        }))
+
             if task_ids_failed:
                 # Update failed tasks
                 failed_mappings = []
                 for item in items:
                     if item['status'] == TaskStatus.FAILED:
-                         failed_mappings.append({
-                             'id': item['task_id'],
-                             'status': TaskStatus.FAILED,
-                             'error': item.get('error')
-                         })
+                        mapping = {
+                            'id': item['task_id'],
+                            'status': TaskStatus.FAILED,
+                            'error': item.get('error'),
+                        }
+                        if 'attempt_count' in item:
+                            mapping['attempt_count'] = item['attempt_count']
+                        failed_mappings.append(mapping)
                 if failed_mappings:
                     db.bulk_update_mappings(Task, failed_mappings)
                     # Re-read to capture updated_at and notify SSE subscribers.

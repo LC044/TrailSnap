@@ -16,8 +16,9 @@
     <!-- Desktop & Mobile Unified Top Navigation / Floating HUD -->
     <header
       :class="[
-        'ts-browse-header location-toolbar mx-auto w-full max-w-screen-2xl flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2.5 lg:gap-4 flex-shrink-0 z-50 transition-all duration-300',
-        isImmersiveMap ? 'pb-0 lg:justify-end' : 'pb-2 lg:justify-between',
+        'location-toolbar mx-auto w-full max-w-screen-2xl flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2.5 lg:gap-4 flex-shrink-0 z-50 transition-all duration-300',
+        isImmersiveMap ? 'ts-browse-header pb-0 lg:justify-end' : 'journal-index-header lg:justify-between',
+        !isImmersiveMap && viewMode !== 'grid' ? 'mb-4 md:mb-6' : '',
       ]"
     >
       <!-- Desktop Left Title Group (Rendered only on non-immersive views; immersive views own their own panel/stage headers) -->
@@ -969,8 +970,19 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* Archival Parchment (Daylight) & Obsidian Star-Chart (Darkroom) Tokens */
+/* Classic Gray-White Album (Daylight), Warm Parchment & Obsidian Star-Chart (Darkroom) Tokens */
 :global(:root) {
+  --location-bg: #f5f6f8;
+  --location-panel: rgba(255, 255, 255, 0.9);
+  --location-control: rgba(255, 255, 255, 0.86);
+  --location-text: #111827;
+  --location-muted: #64748b;
+  --location-map-area: #e2e8f0;
+  --location-map-border: #cbd5e1;
+  --location-shadow: rgba(15, 23, 42, 0.08);
+}
+
+:global(html[data-theme-skin="warm"]:not(.dark)) {
   --location-bg: #f1eee8;
   --location-panel: rgba(252, 250, 246, 0.88);
   --location-control: rgba(255, 254, 251, 0.86);
@@ -1321,12 +1333,6 @@ onMounted(() => {
 @media (max-width: 1023px) {
   .location-immersive .location-toolbar {
     padding: calc(var(--ts-safe-area-top, 0px) + 10px) 12px 0;
-  }
-}
-
-@media (max-width: 767px) {
-  .location-list:not(.location-immersive) {
-    padding-top: 10px;
   }
 }
 

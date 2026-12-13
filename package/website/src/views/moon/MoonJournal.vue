@@ -1,9 +1,9 @@
 <template>
   <div class="moon-journal journal-neutral-page min-h-screen" data-testid="moon-journal">
-    <div class="mx-auto max-w-screen-2xl ts-page-inset ts-browse-page">
-      <div class="ts-browse-header flex items-center gap-3">
+    <div class="mx-auto max-w-screen-2xl ts-page-inset ts-browse-page pb-8">
+      <header class="journal-index-header mb-4 md:mb-6 flex items-center justify-between gap-3">
         <h1 class="journal-page-title">月迹</h1>
-      </div>
+      </header>
       <header class="moon-observatory relative isolate min-h-[168px] overflow-hidden rounded-3xl text-white md:min-h-[190px]">
         <img
           v-if="heroPhoto"

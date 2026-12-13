@@ -1,10 +1,7 @@
 <template>
-  <AppPage size="wide" bottom-safe class="py-5 md:py-8">
-    <header class="journal-index-header mb-6 flex min-w-0 items-end justify-between gap-3">
-      <div>
-        <p class="lm-eyebrow mb-1">WORKBENCH · 清理与归档</p>
-        <h1 class="ts-page-title">工具箱</h1>
-      </div>
+  <AppPage size="wide" bottom-safe class="ts-browse-page">
+    <header class="journal-index-header mb-4 md:mb-6 flex min-w-0 items-center justify-between gap-3">
+      <h1 class="journal-page-title ts-page-title">工具箱</h1>
       <button type="button" class="journal-secondary-link" @click="showHistory"><Clock3 class="h-4 w-4" />操作记录</button>
     </header>
     <section v-if="active.length" class="ts-surface mb-7 p-4 md:p-5" aria-label="正在进行">

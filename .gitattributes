@@ -1,1 +1,2 @@
 /package/official-site/public/install.sh text eol=lf
+/.github/scripts/*.sh text eol=lf
