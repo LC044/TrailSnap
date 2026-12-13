@@ -158,9 +158,9 @@ class Task(Base):
         Index('ix_tasks_status_priority_created', status, priority.desc(), created_at.asc()),
         Index('ix_tasks_type_status', 'type', 'status'),
         Index(
-            'ix_tasks_pending_error_type', 'type', 'status',
+            'ix_tasks_pending_error_type', 'type', 'status', 'error', 'next_retry_at',
             sqlite_where=text("status = 'pending' AND error IS NOT NULL"),
-            postgresql_where=text("status = 'pending' AND error IS NOT NULL"),
+            postgresql_where=text("status = 'pending' AND error IS NOT NULL AND length(error) <= 1024"),
         ),
         Index('ix_tasks_type_status_priority_created', type, status, priority.desc(), created_at.asc()),
     )

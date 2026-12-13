@@ -101,23 +101,92 @@ pub async fn helper(
     .map_err(|e| e.to_string())?
 }
 
+fn same_directory(left: &Path, right: &Path) -> bool {
+    let left_canon = left.canonicalize().unwrap_or_else(|_| left.to_path_buf());
+    let right_canon = right.canonicalize().unwrap_or_else(|_| right.to_path_buf());
+    #[cfg(windows)]
+    {
+        left_canon
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&right_canon.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        left_canon == right_canon
+    }
+}
+
+fn has_potential_legacy_sources(
+    installation: &Path,
+    current: &Path,
+    local_data: Option<&Path>,
+) -> bool {
+    if installation.join("TrailSnap-desktop.json").is_file() {
+        return true;
+    }
+    if let Some(local) = local_data {
+        if local.join("TrailSnap-desktop.json").is_file() {
+            return true;
+        }
+    }
+    let mut candidates = vec![installation.to_path_buf()];
+    if let Some(local) = local_data {
+        candidates.push(local.join("TrailSnap"));
+        candidates.push(local.join("com.trailsnap.desktop"));
+    }
+    candidates.into_iter().any(|root| {
+        !same_directory(&root, current) && root.join("data/trailsnap.sqlite").is_file()
+    })
+}
+
 #[tauri::command]
-pub async fn desktop_legacy_discovery(app: tauri::AppHandle) -> Result<Value, String> {
+pub async fn desktop_legacy_discovery(
+    app: tauri::AppHandle,
+    startup_only: Option<bool>,
+) -> Result<Value, String> {
     let state = app.state::<DataDirectory>();
     let Some(root) = &state.instance_root else {
         return Ok(json!({"candidates":[],"notices":[],"currentPhotos":0,"completed":true}));
     };
-    let mut result = helper(
-        &app,
-        vec![
-            "--discover-old-data".into(),
-            root.to_string_lossy().into(),
-            state.root().to_string_lossy().into(),
-        ],
-        None,
-    )
-    .await?;
+    let current_root = state.root();
     let conversion: Option<Value> = portable::read_json(&root.join("conversion.json")).ok();
+    let completed =
+        conversion.is_some() || root.join("maintenance/library-link.json").is_file();
+    let dismissed = root.join("maintenance/legacy-dismissed.json").is_file();
+    let op_path = record(&app)?;
+    let operation = if op_path.exists() {
+        portable::read_json::<Value>(&op_path)?
+    } else {
+        Value::Null
+    };
+    let recovering = operation
+        .get("phase")
+        .and_then(Value::as_str)
+        .is_some_and(|phase| phase != "completed");
+    let local_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let skip_subprocess = !recovering
+        && ((startup_only.unwrap_or(false) && (completed || dismissed))
+            || !has_potential_legacy_sources(root, &current_root, local_data.as_deref()));
+
+    let mut result = if skip_subprocess {
+        json!({
+            "candidates": [],
+            "notices": [],
+            "currentPhotos": 0,
+            "completed": completed,
+        })
+    } else {
+        helper(
+            &app,
+            vec![
+                "--discover-old-data".into(),
+                root.to_string_lossy().into(),
+                current_root.to_string_lossy().into(),
+            ],
+            None,
+        )
+        .await?
+    };
     result["externalReferencesRetained"] = conversion.as_ref()
         .and_then(|value| value.get("externalReferencesRetained")).cloned().unwrap_or(Value::Null);
     result["previousEntry"] = conversion
@@ -125,15 +194,11 @@ pub async fn desktop_legacy_discovery(app: tauri::AppHandle) -> Result<Value, St
         .and_then(|v| v.get("previousEntry"))
         .cloned()
         .unwrap_or(Value::Null);
-    if root.join("maintenance/library-link.json").is_file() {
+    if completed {
         result["completed"] = json!(true);
     }
-    result["dismissed"] = json!(root.join("maintenance/legacy-dismissed.json").is_file());
-    result["operation"] = if record(&app)?.exists() {
-        portable::read_json::<Value>(&record(&app)?)?
-    } else {
-        Value::Null
-    };
+    result["dismissed"] = json!(dismissed);
+    result["operation"] = operation;
     result["canResume"] = json!(result["operation"]["target"]
         .as_str()
         .and_then(|target| {
@@ -385,4 +450,31 @@ pub async fn desktop_open_linked_library(app: tauri::AppHandle) -> Result<(), St
     )?;
     app.exit(0);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_potential_legacy_sources;
+    use std::fs;
+
+    #[test]
+    fn skips_subprocess_when_only_current_library_exists() {
+        let temp = std::env::temp_dir().join(format!("ts-legacy-check-{}", uuid::Uuid::new_v4()));
+        let install = temp.join("install");
+        let current = install.join("userdata");
+        let local = temp.join("localappdata");
+        fs::create_dir_all(current.join("data")).unwrap();
+        fs::create_dir_all(&local).unwrap();
+        fs::write(current.join("data/trailsnap.sqlite"), b"sqlite").unwrap();
+
+        assert!(!has_potential_legacy_sources(&install, &current, Some(&local)));
+        assert!(!has_potential_legacy_sources(&current, &current, Some(&local)));
+
+        let old_dir = local.join("TrailSnap/data");
+        fs::create_dir_all(&old_dir).unwrap();
+        fs::write(old_dir.join("trailsnap.sqlite"), b"legacy").unwrap();
+        assert!(has_potential_legacy_sources(&install, &current, Some(&local)));
+
+        fs::remove_dir_all(temp).unwrap();
+    }
 }

@@ -107,11 +107,10 @@ class TaskManager:
 
         # 2. 启动新进程
         logging.info("Starting background task worker process...")
-        # Deferred import: app.worker drags in every task strategy (and their
-        # heavy ML/LLM deps). Importing it here keeps it off the API process'
-        # startup path; the module is only needed when a worker is actually
-        # being spawned.
-        from app.worker import run_worker
+        # Use a zero-dependency spawn entry so Windows/POSIX API processes never
+        # import app.worker (which transitively loads sklearn, scipy, and all
+        # 24 task strategies) onto the API process' startup path or memory footprint.
+        from app.worker_entry import run_worker_entry
         # 用 multiprocessing.Queue 把 worker 的状态变更事件回传给 API 进程，
         # 由 API 进程派发到所有 SSE 订阅者。
         self._event_queue = multiprocessing.Queue(maxsize=4096)
@@ -124,7 +123,7 @@ class TaskManager:
         )
         self._reader_thread.start()
         self.worker_process = multiprocessing.Process(
-            target=run_worker,
+            target=run_worker_entry,
             args=(self._event_queue, self._worker_stop_event, self._worker_wake_event),
             daemon=True,
             name="TaskWorker"
@@ -155,6 +154,10 @@ class TaskManager:
                 continue
             event = msg.get('event') or 'task.updated'
             data = msg.get('data') or {}
+            try:
+                crud_task.invalidate_tasks_status_cache(coalesce_window=2.0)
+            except Exception as e:
+                logging.debug(f'invalidate_tasks_status_cache error: {e}')
             try:
                 from app.core.domain_revision import handle_worker_task_event
 
@@ -377,11 +380,21 @@ class TaskManager:
     def get_grouped_status(self, db: Session):
         """Get task counts grouped by category"""
         # Always refresh paused categories from DB
-        paused_list = self._load_system_state('paused_categories', [], db=db)
-        self.paused_categories = set(paused_list)
+        from app.core.read_cache import cached_read
 
-        groups = crud_task.get_grouped_status(db, self.paused_categories)
-        return groups
+        def _build():
+            paused_list = self._load_system_state('paused_categories', [], db=db)
+            self.paused_categories = set(paused_list)
+            return crud_task.get_grouped_status(db, self.paused_categories)
+
+        return cached_read(
+            db,
+            ("tasks_grouped_status",),
+            _build,
+            ttl_seconds=2.5,
+            owner_id=crud_task.TASKS_CACHE_OWNER,
+            namespace="tasks",
+        )
 
     def pause_category(self, category: str):
         # Refresh first
@@ -390,6 +403,7 @@ class TaskManager:
 
         self.paused_categories.add(category)
         self._save_system_state('paused_categories', list(self.paused_categories))
+        crud_task.invalidate_tasks_status_cache()
         self.publish_event('task.category', {'category': category, 'status': 'paused'})
         logging.info(f"Paused task category: {category}")
 
@@ -401,6 +415,7 @@ class TaskManager:
         if category in self.paused_categories:
             self.paused_categories.remove(category)
             self._save_system_state('paused_categories', list(self.paused_categories))
+            crud_task.invalidate_tasks_status_cache()
             self.publish_event('task.category', {'category': category, 'status': 'active'})
             self.start_worker_if_needed()
             logging.info(f"Resumed task category: {category}")
@@ -547,6 +562,8 @@ class TaskManager:
         ``_do_publish`` via ``call_soon_threadsafe``; this is a no-op overhead
         when already on the loop thread and correct when called cross-thread.
         """
+        if event == 'task.category':
+            crud_task.invalidate_tasks_status_cache()
         loop = self._loop
         if loop is not None:
             try:
@@ -615,13 +632,26 @@ class TaskManager:
         try:
             db = SessionLocal()
             try:
-                tasks = (
-                    db.query(Task)
-                    .filter(Task.status.in_([TaskStatus.PENDING, TaskStatus.PROCESSING]))
-                    .order_by(Task.created_at.desc())
-                    .limit(200)
-                    .all()
-                )
+                tasks = []
+                seen_ids = set()
+                for status_val in (TaskStatus.PROCESSING, TaskStatus.PENDING):
+                    remaining = 200 - len(tasks)
+                    if remaining <= 0:
+                        break
+                    rows = (
+                        db.query(Task)
+                        .filter(Task.status == status_val)
+                        .order_by(Task.priority.desc(), Task.created_at.asc())
+                        .limit(remaining)
+                        .all()
+                    )
+                    for row in rows:
+                        row_id = getattr(row, 'id', None)
+                        if row_id is not None:
+                            if row_id in seen_ids:
+                                continue
+                            seen_ids.add(row_id)
+                        tasks.append(row)
                 for task in tasks:
                     try:
                         self.publish_task_update(task, event='task.updated')

@@ -301,10 +301,18 @@ test('canPrefetchOnIntent allows Safari/Firefox undefined navigator.connection w
     '@/stores/albumStore': { useAlbumStore: () => ({}) },
     '@/stores/photoStore': { usePhotosPageStore: () => ({}) },
     '@/stores/ticketWalletStore': { useTicketWalletStore: () => ({}) },
-    '@/stores/user': { useUserStore: () => ({ token: null }) },
-    '@/stores/dataRevisionStore': { useDataRevisionStore: () => ({ isScanBurstActive: false, revisions: {} }) },
+    '@/stores/user': { useUserStore: () => ({ token: 'tok' }) },
+    '@/stores/dataRevisionStore': { useDataRevisionStore: () => ({ isScanBurstActive: burst, revisions: { faces: 11, photos: 9 } }) },
+    '@/api/face': {
+      faceApi: {
+        prefetchPeopleDefaultView: async () => {
+          peoplePrefetches += 1
+        },
+      },
+    },
     '@/api/location': { locationService: {} },
   }
+  let peoplePrefetches = 0
   const mod = loadTsModule('composables/useNavPrefetch.ts', stubDeps, {
     navigator: navState,
     globalThis: { __tsIsScanBurstActive: () => burst },
@@ -318,10 +326,15 @@ test('canPrefetchOnIntent allows Safari/Firefox undefined navigator.connection w
   // 3G -> blocked
   navState.connection = { saveData: false, effectiveType: '3g' }
   assert.equal(mod.canPrefetchOnIntent(), false)
-  // 4G -> allowed
+  // 4G -> allowed, and /album/people prefetches people list once per domain revision
   navState.connection = { saveData: false, effectiveType: '4g', downlink: 10, rtt: 40 }
   assert.equal(mod.canPrefetchOnIntent(), true)
-  // Active scan burst -> blocked
+  mod.prefetchRouteTarget('/album/people')
+  mod.prefetchRouteTarget('/album/people')
+  assert.equal(peoplePrefetches, 1)
+  // Active scan burst -> hover intent blocked, explicit click pointerdown still prefetches
   burst = true
   assert.equal(mod.canPrefetchOnIntent(), false)
+  mod.prefetchRouteTarget('/album/people?view=solo')
+  assert.equal(peoplePrefetches, 1)
 })

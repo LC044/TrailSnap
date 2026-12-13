@@ -47,18 +47,26 @@ async function openImport() {
   visible.value = false
   await router.push({ path: '/settings', hash: '#data-directory' })
 }
-onMounted(async () => {
+onMounted(() => {
   if (!isTauriApp()) return
-  try {
-    const stop = await subscribeImportProgress(value => { store.progress = value })
-    if (disposed) { stop(); return }
-    unlisten = stop
-  } catch { /* Discovery remains available if native event setup fails. */ }
-  await store.loadDiscovery()
-  if (disposed) return
-  const discovery = store.discovery
-  visible.value = recovering.value || (!!discovery && !discovery.completed && !discovery.dismissed
-    && (discovery.candidates.length > 0 || discovery.notices.length > 0))
+  const runCheck = async () => {
+    if (disposed) return
+    try {
+      const stop = await subscribeImportProgress(value => { store.progress = value })
+      if (disposed) { stop(); return }
+      unlisten = stop
+    } catch { /* Discovery remains available if native event setup fails. */ }
+    await store.loadDiscovery(true)
+    if (disposed) return
+    const discovery = store.discovery
+    visible.value = recovering.value || (!!discovery && !discovery.completed && !discovery.dismissed
+      && (discovery.candidates.length > 0 || discovery.notices.length > 0))
+  }
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    window.requestIdleCallback(() => { void runCheck() }, { timeout: 1200 })
+  } else {
+    globalThis.setTimeout(() => { void runCheck() }, 400)
+  }
 })
 onBeforeUnmount(() => { disposed = true; unlisten?.() })
 </script>

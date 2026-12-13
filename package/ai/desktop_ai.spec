@@ -76,7 +76,7 @@ exe = EXE(
     icon=str(root.parent / "desktop" / "src-tauri" / "icons" / "icon.ico") if sys.platform == "win32" else None,
     debug=False,
     strip=False,
-    upx=True,
+    upx=False,
     # The Sidecar is controlled by the desktop gateway and writes to files.
     # Building it as a windowed executable prevents any console flash even if
     # Windows process flags are lost during an upgrade or manual launch.
@@ -87,6 +87,6 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     name="trailsnap-ai",
 )

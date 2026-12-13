@@ -11,6 +11,10 @@ export interface LoginResponse {
   token_type: string;
 }
 
+export interface DesktopSessionResponse extends LoginResponse {
+  user?: UserInfo | null;
+}
+
 export interface UserInfo {
   id: string;
   username: string;
@@ -62,14 +66,14 @@ export interface LogResetCodeConfirmParams {
 
 export const authService = {
   async createDesktopSession() {
-    const res = await request<LoginResponse>({
+    const res = await request<DesktopSessionResponse>({
       url: '/api/auth/desktop-session',
       method: 'post',
       headers: {
         'X-TrailSnap-Desktop-Secret': getDesktopSessionSecret()
       }
     });
-    return res.data as unknown as LoginResponse;
+    return res.data as unknown as DesktopSessionResponse;
   },
 
   async login(data: LoginParams) {

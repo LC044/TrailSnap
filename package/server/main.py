@@ -132,12 +132,6 @@ async def lifespan(app: FastAPI):
     # onto the loop thread via call_soon_threadsafe (asyncio.Queue is not
     # thread-safe).
     mgr.attach_loop(asyncio.get_running_loop())
-    await asyncio.to_thread(mgr.recover_bundled_ai_tasks)
-    # The worker is a second full Python process. Start it only when a task
-    # survived a previous shutdown; normal task creation starts it lazily.
-    mgr.start_worker_for_pending_tasks()
-    # Watchdog restarts the worker if it dies with unfinished work left.
-    mgr.start_watchdog()
 
     # 通用通知通道：task.* 事件会桥接到此，前端一条 SSE 收两类事件。
     from app.service.notification_manager import NotificationManager
@@ -193,17 +187,44 @@ async def lifespan(app: FastAPI):
         if system_config.config.watch_external_galleries:
             job_scheduler.register_interval_job("external_gallery_watch", WATCH_INTERVAL, gallery_watcher.tick)
     job_scheduler.register_interval_job("update_check", 6 * 3600, update_check_job, next_run_time=datetime.now())
-    # Refresh legacy colors once in the background; each batch commits before
-    # the next one, and completed upgrades create no scheduler job on restart.
-    if has_pending_color_reanalysis():
-        job_scheduler.register_once_job(
-            "color_reanalysis", datetime.now() + timedelta(seconds=10), reanalyze_pending_colors,
-        )
     from railway.history_sync import register_history_sync
     register_history_sync(job_scheduler)
     job_scheduler.start()
     app.state.job_scheduler = job_scheduler
     app.state.gallery_watcher = gallery_watcher
+
+    post_ready_stop = threading.Event()
+
+    def _run_deferred_post_ready_startup():
+        # Let /health-check, desktop runtime verification, auth handshake, and
+        # initial HomePage requests complete before spawning a 2nd Python worker
+        # process or scanning legacy color/task tables on cold disk.
+        settle_delay = 1.2 if os.getenv("TS_DESKTOP") == "1" else 0.05
+        if post_ready_stop.wait(settle_delay):
+            return
+        try:
+            mgr.recover_bundled_ai_tasks()
+            if post_ready_stop.is_set():
+                return
+            mgr.start_worker_for_pending_tasks()
+            mgr.start_watchdog()
+        except Exception:
+            logging.getLogger("api").exception("Deferred worker startup failed")
+        if post_ready_stop.is_set():
+            return
+        try:
+            if has_pending_color_reanalysis():
+                job_scheduler.register_once_job(
+                    "color_reanalysis", datetime.now() + timedelta(seconds=10), reanalyze_pending_colors,
+                )
+        except Exception:
+            logging.getLogger("api").exception("Deferred color reanalysis check failed")
+
+    threading.Thread(
+        target=_run_deferred_post_ready_startup,
+        name="PostReadyStartup",
+        daemon=True,
+    ).start()
 
     # mDNS registration must never delay API readiness. zeroconf's
     # register_service blocks up to ~10s (EventLoopBlocked) when its internal
@@ -238,6 +259,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        post_ready_stop.set()
         job_scheduler.stop()
         if gallery_watcher is not None:
             await asyncio.to_thread(gallery_watcher.close)

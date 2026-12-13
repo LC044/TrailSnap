@@ -15,7 +15,7 @@ from app.schemas.user import (
     PasswordResetConfirm,
     LogResetCodeConfirm
 )
-from app.schemas.token import Token
+from app.schemas.token import DesktopSessionToken, Token
 from app.core import security
 from app.core.config_manager import config_manager
 from app.core.system_config import system_config
@@ -28,7 +28,7 @@ logger = logging.getLogger("app.auth")
 router = APIRouter()
 
 
-@router.post("/desktop-session", response_model=BaseResponse[Token])
+@router.post("/desktop-session", response_model=BaseResponse[DesktopSessionToken])
 def create_desktop_session(
     db: Session = Depends(get_db),
     desktop_secret: str | None = Header(
@@ -54,12 +54,29 @@ def create_desktop_session(
     access_token_expires = timedelta(
         minutes=system_config.config.security.access_token_expire_minutes
     )
+    try:
+        user_payload = UserResponse.model_validate(user)
+    except Exception:
+        user_payload = UserResponse(
+            id=user.id,
+            username=getattr(user, "username", None),
+            email=getattr(user, "email", None),
+            nickname=getattr(user, "nickname", None),
+            avatar=getattr(user, "avatar", None),
+            is_active=getattr(user, "is_active", True),
+            is_superuser=bool(getattr(user, "is_superuser", False)),
+            failed_login_attempts=int(getattr(user, "failed_login_attempts", 0) or 0),
+            last_failed_login=getattr(user, "last_failed_login", None),
+            lockout_until=getattr(user, "lockout_until", None),
+            security_question=getattr(user, "security_question", None),
+        )
     return BaseResponse.success(
         data={
             "access_token": security.create_access_token(
                 {"sub": str(user.id)}, expires_delta=access_token_expires
             ),
             "token_type": "bearer",
+            "user": user_payload,
         }
     )
 

@@ -28,6 +28,18 @@ class FaceIdentity(Base):
     # Relationships
     faces = relationship("Face", back_populates="identity", foreign_keys="Face.face_identity_id")
 
+    __table_args__ = (
+        Index(
+            "ix_face_identities_owner_list",
+            "owner_id",
+            "is_deleted",
+            "is_hidden",
+            "identity_name",
+            "default_face_id",
+            "id",
+        ),
+    )
+
 class Face(Base):
     __tablename__ = "faces"
 
@@ -64,6 +76,15 @@ class Face(Base):
             postgresql_where=text("is_deleted = false"),
             sqlite_where=text("is_deleted = false"),
         ),
+        Index(
+            "ix_faces_cover_sqlite",
+            "id",
+            "photo_id",
+            "face_rect",
+            "face_confidence",
+            "recognize_confidence",
+            "is_deleted",
+        ).ddl_if(dialect="sqlite"),
         # 向量索引
         Index(
             "idx_face_feature",

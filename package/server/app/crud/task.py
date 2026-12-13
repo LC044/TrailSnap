@@ -83,7 +83,9 @@ def get_tasks_by_status(db: Session, status: str) -> List[Task]:
     return db.query(Task).filter(Task.status == status).all()
 
 def delete_tasks_by_ids(db: Session, task_ids: List[UUID]) -> int:
-    return db.query(Task).filter(Task.id.in_(task_ids)).delete(synchronize_session=False)
+    count = db.query(Task).filter(Task.id.in_(task_ids)).delete(synchronize_session=False)
+    invalidate_tasks_status_cache()
+    return count
 
 def get_task_by_id_and_owner(db: Session, task_id: UUID, owner_id: UUID) -> Optional[Task]:
     return db.query(Task).filter(Task.id == task_id, Task.owner_id == owner_id).first()
@@ -98,6 +100,16 @@ def get_latest_task_by_type_and_owner(db: Session, task_type: str, owner_id: UUI
 def delete_task(db: Session, task: Task) -> None:
     db.delete(task)
     db.commit()
+    invalidate_tasks_status_cache()
+
+
+TASKS_CACHE_OWNER = "__global_tasks__"
+
+
+def invalidate_tasks_status_cache(*, coalesce_window: float = 0.0) -> None:
+    from app.core.read_cache import invalidate_user_cache
+
+    invalidate_user_cache(TASKS_CACHE_OWNER, frozenset({"tasks"}), coalesce_window=coalesce_window)
 
 def get_grouped_status(db: Session, paused_categories: set) -> List[Dict[str, Any]]:
     from sqlalchemy import and_, func
@@ -113,12 +125,17 @@ def get_grouped_status(db: Session, paused_categories: set) -> List[Dict[str, An
     try:
         # COUNT(*) can use the existing (type, status) covering index without
         # fetching UUIDs from every task row in a large background backlog.
-        counts = db.query(
+        from app.db.sql import is_sqlite_session
+
+        counts_q = db.query(
             Task.type, Task.status, func.count()
         ).filter(
             Task.status.in_([TaskStatus.PENDING, TaskStatus.PROCESSING, TaskStatus.FAILED]),
             Task.type.in_(categories)
-        ).group_by(Task.type, Task.status).all()
+        )
+        if is_sqlite_session(db):
+            counts_q = counts_q.with_hint(Task.__table__, "INDEXED BY ix_tasks_type_status", dialect_name="sqlite")
+        counts = counts_q.group_by(Task.type, Task.status).all()
         pending_map = {}
         failed_map = {}
         for task_type, status, count in counts:
@@ -127,7 +144,9 @@ def get_grouped_status(db: Session, paused_categories: set) -> List[Dict[str, An
             else:
                 pending_map[task_type] = pending_map.get(task_type, 0) + count
         now = datetime.now()
-        waiting_rows = db.query(Task.type, func.min(Task.error)).filter(
+        from app.db.sql import is_sqlite_session
+
+        waiting_q = db.query(Task.type, func.min(Task.error)).filter(
             Task.status == TaskStatus.PENDING,
             # Match the partial index: tasks without errors need no row fetch.
             Task.error.isnot(None),
@@ -144,7 +163,10 @@ def get_grouped_status(db: Session, paused_categories: set) -> List[Dict[str, An
                 ),
             ),
             Task.type.in_(categories),
-        ).group_by(Task.type).all()
+        )
+        if isinstance(db, Session) and not is_sqlite_session(db):
+            waiting_q = waiting_q.filter(func.length(Task.error) <= 1024)
+        waiting_rows = waiting_q.group_by(Task.type).all()
         waiting_map = {row[0]: row[1] for row in waiting_rows}
     except Exception as e:
         # If session was closed (e.g. by cancelled request), return empty to avoid ResourceClosedError crash
@@ -181,6 +203,7 @@ def add_task(db: Session, type: str, payload: dict, priority: Optional[int] = No
     db.add(task)
     db.commit()
     db.refresh(task)
+    invalidate_tasks_status_cache()
     return task
 
 def add_tasks(db: Session, tasks_data: List[Dict], owner_id: Optional[UUID] = None) -> None:
@@ -203,11 +226,13 @@ def add_tasks(db: Session, tasks_data: List[Dict], owner_id: Optional[UUID] = No
 
     db.bulk_save_objects(tasks)
     db.commit()
+    invalidate_tasks_status_cache()
 
 def cancel_task(db: Session, task: Task) -> Task:
     task.status = TaskStatus.CANCELLED
     db.commit()
     db.refresh(task)
+    invalidate_tasks_status_cache()
     return task
 
 def retry_task(db: Session, task: Task) -> Task:
@@ -218,6 +243,7 @@ def retry_task(db: Session, task: Task) -> Task:
     task.updated_at = datetime.now()
     db.commit()
     db.refresh(task)
+    invalidate_tasks_status_cache()
     return task
 
 def retry_all_failed_tasks(db: Session, types: Optional[List[str]] = None) -> int:
@@ -234,6 +260,7 @@ def retry_all_failed_tasks(db: Session, types: Optional[List[str]] = None) -> in
     }, synchronize_session=False)
     
     db.commit()
+    invalidate_tasks_status_cache()
     return result
 
 def delete_failed_tasks(db: Session, types: Optional[List[str]] = None) -> int:
@@ -243,4 +270,5 @@ def delete_failed_tasks(db: Session, types: Optional[List[str]] = None) -> int:
 
     count = query.delete(synchronize_session=False)
     db.commit()
+    invalidate_tasks_status_cache()
     return count

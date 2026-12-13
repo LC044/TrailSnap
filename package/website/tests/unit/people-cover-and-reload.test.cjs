@@ -133,3 +133,60 @@ test('AC-03: PeopleList header aligns with journal-index-header and liquid-glass
   assert.doesNotMatch(listSource, /people-toolbar[^"]*bg-gray-50\/90/)
   assert.doesNotMatch(listSource, /people-view-toggle[^"]*bg-gray-200/)
 })
+
+test('AC-04: faceApi deduplicates concurrent listIdentities requests and populates list cache for instant mount', async () => {
+  const { exports: mod, calls } = loadFaceApiHelpers()
+  let resolveWire
+  const listPayload = [
+    {
+      id: 'person-fast-1',
+      identity_name: '妈妈',
+      face_count: 66,
+      cover_photo: { photo_id: 'cover-66', face_rect: [0.2, 0.2, 0.5, 0.6] },
+    },
+  ]
+  // Replace GET stub to stay in-flight until resolved
+  calls.length = 0
+  mod.invalidateIdentitiesListCache()
+  const { exports: liveMod, calls: liveCalls } = (() => {
+    const source = fs
+      .readFileSync(path.join(root, 'api/face.ts'), 'utf8')
+      .replace(/^import .*$/gm, '')
+    const wire = []
+    const context = {
+      exports: {},
+      Map,
+      request: {
+        get: (url, cfg) => {
+          wire.push(['GET', url, cfg])
+          return new Promise(res => {
+            resolveWire = () => res({ data: listPayload })
+          })
+        },
+        put: async (url, body) => ({ data: body }),
+        post: async (url, body) => ({ data: body }),
+        delete: async () => ({ data: { status: 'success' } }),
+      },
+    }
+    vm.createContext(context)
+    const transpiled = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText
+    vm.runInContext(transpiled, context)
+    return { exports: context.exports, calls: wire }
+  })()
+
+  // Simulate hover prefetch + immediate click mount firing concurrently
+  const p1 = liveMod.faceApi.listIdentities(1, 100, ['unnamed', 'named'])
+  const p2 = liveMod.faceApi.listIdentities(1, 100, ['named', 'unnamed'])
+  assert.equal(liveCalls.length, 1, 'concurrent identical listIdentities calls must share one HTTP GET')
+  resolveWire()
+  const [r1, r2] = await Promise.all([p1, p2])
+  assert.equal(r1.length, 1)
+  assert.equal(r2.length, 1)
+  assert.equal(liveMod.peekCachedIdentitiesList(1, 100, ['named', 'unnamed'])?.length, 1)
+
+  // Mutation invalidates list cache
+  await liveMod.faceApi.updateIdentity('person-fast-1', { identity_name: '母亲' })
+  assert.equal(liveMod.peekCachedIdentitiesList(1, 100, ['named', 'unnamed']), null)
+})

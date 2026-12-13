@@ -58,11 +58,17 @@ def desktop_runtime_identity(secret: str | None = Header(default=None, alias="X-
                 'nonce': os.getenv('TS_DESKTOP_START_NONCE'), 'error': str(error),
             })
             return BaseResponse.fail(code=500, msg=str(error))
+    resolved_root = root.resolve()
     with SessionLocal() as db:
         available = 0
         for photo in db.query(Photo).limit(8).all():
-            path = Path(photo.file_path)
-            if not path.resolve().is_relative_to(root.resolve()):
+            raw_path = photo.file_path
+            # Avoid calling Path.resolve() (GetFinalPathNameByHandleW) on external
+            # drives / sleeping HDDs or NAS mounts outside the portable library root.
+            if not Path(os.path.abspath(raw_path)).is_relative_to(resolved_root):
+                continue
+            path = Path(raw_path)
+            if not path.resolve().is_relative_to(resolved_root):
                 continue
             if path.is_file():
                 with path.open("rb") as stream:
