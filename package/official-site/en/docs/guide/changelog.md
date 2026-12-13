@@ -4,6 +4,21 @@ description: "TrailSnap changelog: new features, refinements and fixes listed by
 
 # Changelog
 
+## 2026-12-14 (0.22.4)
+
+### Improvements
+
+- Faster desktop cold startup: launch the local backend in parallel before creating the window with live startup status updates, defer built-in AI recovery, background workers, and legacy-library probing until after initial readiness, skip redundant railway seed syncs, and inline user profile data in the desktop session handshake.
+- Instant People views and lighter 100k-scale task polling: add matching SQLite and PostgreSQL covering/partial indexes to eliminate wide face-table lookups across People lists, person details, and group-photo counts, with sidebar intent prefetching and zero-skeleton cached hydration; add short-TTL caching with instant invalidation and active-task deduplication for grouped background task status polling.
+- Restored Classic Neutral light theme and unified page layout rhythm: return the default Classic light theme to crisp neutral grays and whites (restricting warm ambient glows to Warm and Dark themes) across login, loading skeletons, and light map backgrounds; redesign desktop Settings with a full-width header, sticky capsule directory, single scroll container, and two-column profile form; unify max container widths, horizontal padding, and header heights across all main pages; refresh the mobile "More" sheet with clean grouped cards, slim borderless icon grids, single-row quick-access pills, and swipe-down dismissal.
+- Higher AI recognition concurrency and resilient mirror sync: allow different AI model families to run concurrently by default for better background throughput, and decouple Docker image publishing with bounded retry/resume for ACR mirror synchronization.
+
+### Bug Fixes
+
+- Remove runtime PowerShell and WMI dependencies from the Windows installer and uninstaller via native launcher helpers, fix an interactive deadlock where install-directory probing failures aborted before the directory selection page, and add an upgrade confirmation prompt when selecting an existing portable directory.
+- Fix infinite rescan loops on Windows external galleries caused by file last-access timestamp notifications during background reads, move thumbnail dominant-color extraction outside database write locks, and automatically back off and retry on SQLite lock contention instead of failing scan tasks.
+- Fix oversized fallback media (such as videos without thumbnails) triggering false 503 unavailability errors in the Desktop AI Gateway and stalling background AI task queues; batches are now automatically sliced by payload size with oversized items isolated.
+
 ## 2026-12-12 (0.22.3)
 
 ### Improvements
