@@ -15,7 +15,7 @@ from app.schemas.user import (
     PasswordResetConfirm,
     LogResetCodeConfirm
 )
-from app.schemas.token import Token
+from app.schemas.token import DesktopSessionToken, Token
 from app.core import security
 from app.core.config_manager import config_manager
 from app.core.system_config import system_config
@@ -28,7 +28,7 @@ logger = logging.getLogger("app.auth")
 router = APIRouter()
 
 
-@router.post("/desktop-session", response_model=BaseResponse[Token])
+@router.post("/desktop-session", response_model=BaseResponse[DesktopSessionToken])
 def create_desktop_session(
     db: Session = Depends(get_db),
     desktop_secret: str | None = Header(
@@ -60,6 +60,7 @@ def create_desktop_session(
                 {"sub": str(user.id)}, expires_delta=access_token_expires
             ),
             "token_type": "bearer",
+            "user": UserResponse.model_validate(user),
         }
     )
 

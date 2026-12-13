@@ -867,6 +867,9 @@ pub fn run() {
                 std::env::set_var("TRAILSNAP_INSTANCE_NAME", &instance.display_name);
             }
             let directory_root = app.state::<DataDirectory>().root();
+            if let Some(initial_app_root) = directory_root.parent() {
+                std::env::set_var("TS_DESKTOP_ROOT", initial_app_root);
+            }
             #[cfg(windows)] {
                 let runtime = app.path().resource_dir()?.join("webview-runtime");
                 if runtime.join("msedgewebview2.exe").is_file() {
@@ -876,7 +879,8 @@ pub fn run() {
             let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?;
             #[cfg(windows)] { window = window.data_directory(portable::webview_directory(&directory_root).map_err(std::io::Error::other)?); }
             if std::env::var("TS_DESKTOP_VERIFY").as_deref() == Ok("1") || std::env::var("TS_DESKTOP_TEST_HEADLESS").as_deref() == Ok("1") { window = window.visible(false); }
-            window.build()?;
+            // Launch AIGateway and the Python API sidecar in parallel BEFORE
+            // blocking the main thread on cold WebView2 controller creation.
             tauri::async_runtime::spawn(async move {
                 let result = async {
                     if let Some(target) = handle.state::<DataDirectory>().pending() {
@@ -1007,7 +1011,6 @@ pub fn run() {
                         .parent()
                         .expect("data directory has parent")
                         .to_path_buf();
-                    std::env::set_var("TS_DESKTOP_ROOT", &app_root);
                     let resource_dir = handle.path().resource_dir().map_err(|e| e.to_string())?;
                     let gateway = AIGateway::new(resource_dir, app_root, std::process::id());
                     handle.manage(gateway.clone());
@@ -1033,6 +1036,7 @@ pub fn run() {
                     );
                 }
             });
+            window.build()?;
             Ok(())
         })
         .build(tauri::generate_context!());

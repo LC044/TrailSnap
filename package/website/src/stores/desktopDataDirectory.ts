@@ -20,8 +20,8 @@ export const useDesktopDataDirectoryStore = defineStore('desktop-data-directory'
   const checkingSpace = ref(false)
   let spaceGeneration = 0
   function clearSpace() { spaceGeneration += 1; space.value = null; checkingSpace.value = false }
-  async function loadDiscovery() {
-    try { discovery.value = await discoverLegacyLibraries(); discoveryError.value = '' }
+  async function loadDiscovery(startupOnly = false) {
+    try { discovery.value = await discoverLegacyLibraries(startupOnly); discoveryError.value = '' }
     catch (cause) { discoveryError.value = String(cause) }
   }
   async function inspectSpace(target: string, copyExternal: boolean) {

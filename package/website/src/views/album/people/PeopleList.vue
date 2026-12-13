@@ -327,7 +327,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onActivated, nextTick } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { faceApi, mergeIdentityPatch } from '@/api/face'
+import { faceApi, mergeIdentityPatch, peekCachedIdentitiesList, peekCachedGroupAlbums } from '@/api/face'
 import { privacyApi } from '@/api/privacy'
 import { usePrivacyStore } from '@/stores/privacy'
 import type { FaceIdentity, CoverPhotoInfo, GroupAlbumItem } from '@/types/album'
@@ -419,12 +419,28 @@ const switchView = (mode: PeopleViewMode, persist = true) => {
   selectedIds.value = []
   if (mode === 'group') {
     if (!groupLoaded.value) {
-      void fetchGroupAlbums()
+      const cached = peekCachedGroupAlbums()
+      if (cached) {
+        groupAlbums.value = cached
+        groupLoaded.value = true
+        groupLoading.value = false
+        void fetchGroupAlbums({ silent: true })
+      } else {
+        void fetchGroupAlbums()
+      }
     } else if (groupDirty.value) {
       void fetchGroupAlbums({ silent: true })
     }
   } else if (mode === 'solo' && !soloLoaded.value) {
-    void fetchIdentities()
+    const cached = peekCachedIdentitiesList(1, 100, filterOptions.value)
+    if (cached) {
+      identities.value = cached
+      soloLoaded.value = true
+      soloLoading.value = false
+      void fetchIdentities({ silent: true })
+    } else {
+      void fetchIdentities()
+    }
   }
 }
 
@@ -804,9 +820,27 @@ onMounted(() => {
   }
   if (viewMode.value === 'group') {
     // 恢复持久化的"合影"视图
-    fetchGroupAlbums()
+    const cached = peekCachedGroupAlbums()
+    if (cached) {
+      groupAlbums.value = cached
+      groupLoaded.value = true
+      groupLoading.value = false
+      syncedGroupFacesRev = currentFacesDomainRevision()
+      void fetchGroupAlbums({ silent: true })
+    } else {
+      fetchGroupAlbums()
+    }
   } else {
-    fetchIdentities()
+    const cached = peekCachedIdentitiesList(1, 100, filterOptions.value)
+    if (cached) {
+      identities.value = cached
+      soloLoaded.value = true
+      soloLoading.value = false
+      syncedSoloFacesRev = currentFacesDomainRevision()
+      void fetchIdentities({ silent: true })
+    } else {
+      fetchIdentities()
+    }
   }
 })
 

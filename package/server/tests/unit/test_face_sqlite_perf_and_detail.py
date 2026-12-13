@@ -247,11 +247,14 @@ def test_sqlite_face_queries_use_true_covering_indexes_under_public_gallery_read
                 " ".join(row[3] for row in db.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + sql, params))
                 for sql, params in captured
             ]
-            # 1) listIdentities: both ix_faces_identity_alive and ix_photos_owner_visible_id are true COVERING INDEXes
+            # 1) listIdentities: ix_faces_identity_alive, ix_photos_owner_visible_id, ix_face_identities_owner_list, and ix_faces_cover_sqlite are all true COVERING INDEXes
             assert "COVERING INDEX ix_faces_identity_alive" in plans[0], plans[0]
             assert "COVERING INDEX ix_photos_owner_visible_id" in plans[0], plans[0]
-            # 2) get_identity_with_details: covering index on ix_faces_identity_alive
+            assert "COVERING INDEX ix_face_identities_owner_list" in plans[0], plans[0]
+            assert "COVERING INDEX ix_faces_cover_sqlite" in plans[0], plans[0]
+            # 2) get_identity_with_details: covering index on ix_faces_identity_alive and ix_faces_cover_sqlite
             assert "COVERING INDEX ix_faces_identity_alive" in plans[1], plans[1]
+            assert "COVERING INDEX ix_faces_cover_sqlite" in plans[1], plans[1]
             # 3) get_group_albums: covering indexes on displayable count & relation scan, no huge IN probe
             assert "COVERING INDEX ix_faces_identity_alive" in plans[2], plans[2]
             assert "COVERING INDEX ix_photos_owner_visible_id" in plans[3], plans[3]
@@ -387,3 +390,140 @@ def test_pg_migration_0033_upgrade_and_downgrade_roundtrip(request):
                 tx.rollback()
     finally:
         engine.dispose()
+
+
+def test_sqlite_migration_0036_and_tasks_grouped_status_covering_index(tmp_path):
+    """0036 SQLite migration upgrades face & task covering indexes and makes grouped-status waiting scan covering."""
+    from app.crud import task as crud_task
+    from app.db.models.task import Task, TaskStatus, TaskType
+
+    migration_path = Path(__file__).parents[2] / "alembic_sqlite/versions/query_perf_sqlite_0036.py"
+    spec = importlib.util.spec_from_file_location("query_perf_sqlite_0036", migration_path)
+    migration = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(migration)
+
+    engine = create_engine(f"sqlite:///{(tmp_path / 'mig0036.sqlite').as_posix()}")
+    Base.metadata.create_all(engine)
+    try:
+        with engine.begin() as conn:
+            # Simulate pre-0036 state
+            conn.exec_driver_sql("DROP INDEX IF EXISTS ix_face_identities_owner_list")
+            conn.exec_driver_sql("DROP INDEX IF EXISTS ix_faces_cover_sqlite")
+            conn.exec_driver_sql("DROP INDEX IF EXISTS ix_tasks_pending_error_type")
+            conn.exec_driver_sql(
+                "CREATE INDEX ix_tasks_pending_error_type ON tasks (type, status) WHERE status = 'pending' AND error IS NOT NULL"
+            )
+            with Operations.context(MigrationContext.configure(conn)):
+                migration.upgrade()
+                fi_idx = {idx["name"]: idx["column_names"] for idx in inspect(conn).get_indexes("face_identities")}
+                f_idx = {idx["name"]: idx["column_names"] for idx in inspect(conn).get_indexes("faces")}
+                t_idx = {idx["name"]: idx["column_names"] for idx in inspect(conn).get_indexes("tasks")}
+                assert fi_idx["ix_face_identities_owner_list"] == [
+                    "owner_id", "is_deleted", "is_hidden", "identity_name", "default_face_id", "id",
+                ]
+                assert f_idx["ix_faces_cover_sqlite"] == [
+                    "id", "photo_id", "face_rect", "face_confidence", "recognize_confidence", "is_deleted",
+                ]
+                assert t_idx["ix_tasks_pending_error_type"] == ["type", "status", "error", "next_retry_at"]
+
+                migration.downgrade()
+                restored_t = {idx["name"]: idx["column_names"] for idx in inspect(conn).get_indexes("tasks")}
+                assert restored_t["ix_tasks_pending_error_type"] == ["type", "status"]
+                migration.upgrade()
+
+        with Session(engine) as db:
+            db.add(
+                Task(
+                    id=uuid4(),
+                    type=TaskType.VISUAL_DESCRIPTION,
+                    status=TaskStatus.PENDING,
+                    priority=5,
+                    error="等待 AI 模型：尚未下载",
+                )
+            )
+            db.commit()
+            captured: list[tuple[str, object]] = []
+            event.listen(
+                engine,
+                "before_cursor_execute",
+                lambda c, cur, s, p, ctx, m: captured.append((s, p)) if s.lstrip().upper().startswith("SELECT") else None,
+            )
+            groups = crud_task.get_grouped_status(db, set())
+            vd = next(item for item in groups if item["category"] == TaskType.VISUAL_DESCRIPTION)
+            assert vd["waiting_reason"] == "等待 AI 模型：尚未下载"
+            plans = [
+                " ".join(row[3] for row in db.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + sql, params))
+                for sql, params in captured
+            ]
+            assert any("COVERING INDEX ix_tasks_pending_error_type" in p for p in plans), plans
+            assert any("COVERING INDEX ix_tasks_type_status" in p for p in plans), plans
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.postgres
+def test_pg_migration_0036_upgrade_and_downgrade_roundtrip(request):
+    """Paired PostgreSQL 0036 migration upgrades face_identities & tasks covering indexes and downgrades cleanly."""
+    import os
+
+    if "postgres" not in request.config.getoption("markexpr"):
+        pytest.skip("Select postgres explicitly to use the test server")
+    url = os.environ.get("TS_DB_URL", "")
+    if not url.startswith("postgresql"):
+        pytest.skip("PostgreSQL test server required")
+
+    migration_path = Path(__file__).parents[2] / "alembic/versions/query_perf_pg_0036.py"
+    spec = importlib.util.spec_from_file_location("query_perf_pg_0036", migration_path)
+    migration = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(migration)
+
+    engine = create_engine(url, connect_args={"connect_timeout": 5})
+    try:
+        with engine.connect() as conn:
+            tx = conn.begin()
+            try:
+                schema = "face_pg0036_test_" + uuid4().hex[:8]
+                conn.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+                conn.exec_driver_sql(f'SET LOCAL search_path TO "{schema}"')
+                conn.exec_driver_sql(
+                    "CREATE TABLE face_identities ("
+                    "id uuid PRIMARY KEY, owner_id uuid, is_deleted boolean DEFAULT false, "
+                    "is_hidden boolean DEFAULT false, identity_name varchar(500), default_face_id integer)"
+                )
+                conn.exec_driver_sql(
+                    "CREATE TABLE tasks ("
+                    "id uuid PRIMARY KEY, type varchar(50) NOT NULL, status varchar(20), "
+                    "error text, next_retry_at timestamptz)"
+                )
+                conn.exec_driver_sql(
+                    "CREATE INDEX ix_tasks_pending_error_type ON tasks (type, status) "
+                    "WHERE status = 'pending' AND error IS NOT NULL"
+                )
+                with Operations.context(MigrationContext.configure(conn)):
+                    migration.upgrade()
+                    fi_idx = {
+                        idx["name"]: idx["column_names"]
+                        for idx in inspect(conn).get_indexes("face_identities", schema=schema)
+                    }
+                    t_idx = {
+                        idx["name"]: idx["column_names"]
+                        for idx in inspect(conn).get_indexes("tasks", schema=schema)
+                    }
+                    assert fi_idx["ix_face_identities_owner_list"] == [
+                        "owner_id", "is_deleted", "is_hidden", "identity_name", "default_face_id", "id",
+                    ]
+                    assert t_idx["ix_tasks_pending_error_type"] == ["type", "status", "error", "next_retry_at"]
+
+                    migration.downgrade()
+                    restored_t = {
+                        idx["name"]: idx["column_names"]
+                        for idx in inspect(conn).get_indexes("tasks", schema=schema)
+                    }
+                    assert restored_t["ix_tasks_pending_error_type"] == ["type", "status"]
+            finally:
+                tx.rollback()
+    finally:
+        engine.dispose()
+

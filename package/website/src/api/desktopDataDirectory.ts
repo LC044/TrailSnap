@@ -53,7 +53,8 @@ export interface LegacyDiscovery {
 }
 export interface ImportSpace { requiredBytes: number; freeBytes: number; externalBytes: number; enough: boolean }
 export interface ImportProgress { stage: string; completed: number; total: number }
-export const discoverLegacyLibraries = () => invoke<LegacyDiscovery>('desktop_legacy_discovery')
+export const discoverLegacyLibraries = (startupOnly = false) =>
+  invoke<LegacyDiscovery>('desktop_legacy_discovery', { startupOnly })
 export const dismissLegacyDiscovery = () => invoke<void>('desktop_dismiss_legacy')
 export const checkImportSpace = (sourcePath: string, path: string, copyExternal: boolean) => invoke<ImportSpace>('desktop_import_space', { sourcePath, path, copyExternal })
 export const resumeDesktopImport = () => invoke<void>('desktop_resume_import')

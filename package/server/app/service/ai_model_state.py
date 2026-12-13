@@ -6,7 +6,6 @@ import time
 import aiohttp
 import httpx
 import requests
-from openai import APIStatusError, APITimeoutError
 from urllib3.exceptions import ReadTimeoutError
 
 from app.core.ai_endpoint import normalize_ai_api_url
@@ -149,23 +148,31 @@ def inference_timeout_message(detail=None):
     return f"{INFERENCE_TIMEOUT_PREFIX}（{detail}）" if detail else INFERENCE_TIMEOUT_PREFIX
 
 
+def _openai_timeout_types():
+    from openai import APIStatusError, APITimeoutError
+
+    return APIStatusError, APITimeoutError
+
+
 def inference_timeout_error(error):
     '''Return the retry reason for an inference request that timed out.'''
     if isinstance(error, aiohttp.ClientResponseError):
         return inference_timeout_message("HTTP 504") if error.status == 504 else None
-    if isinstance(error, (requests.HTTPError, httpx.HTTPStatusError, APIStatusError)):
+    is_openai_err = type(error).__module__.startswith("openai")
+    api_status_err, api_timeout_err = _openai_timeout_types() if is_openai_err else ((), ())
+    if isinstance(error, (requests.HTTPError, httpx.HTTPStatusError, api_status_err)):
         response = error.response
         return inference_timeout_message("HTTP 504") if response is not None and response.status_code == 504 else None
     # requests wraps timeouts while reading the response body as ConnectionError.
     if isinstance(error, requests.ConnectionError) and error.args and isinstance(error.args[0], ReadTimeoutError):
         return inference_timeout_message()
-    transport_error = error.__cause__ if isinstance(error, APITimeoutError) else error
+    transport_error = error.__cause__ if (api_timeout_err and isinstance(error, api_timeout_err)) else error
     if isinstance(transport_error, (
         aiohttp.ConnectionTimeoutError, requests.ConnectTimeout,
         httpx.ConnectTimeout, httpx.PoolTimeout, httpx.WriteTimeout,
     )):
         return None
-    if isinstance(error, (TimeoutError, requests.Timeout, httpx.TimeoutException, APITimeoutError)):
+    if isinstance(error, (TimeoutError, requests.Timeout, httpx.TimeoutException, api_timeout_err)):
         return inference_timeout_message()
     return None
 

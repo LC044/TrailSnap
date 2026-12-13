@@ -136,24 +136,52 @@ export async function initializeServerConfig(): Promise<void> {
   if (initialized) return
   if (isTauriApp()) {
     const { invoke } = await import('@tauri-apps/api/core')
-    let deadline = Date.now() + 60_000
-    while (Date.now() < deadline) {
-      const status = await invoke<DesktopRuntimeStatusSnapshot>('desktop_runtime_status')
-      // Moving a large library can take longer than the normal service timeout.
-      if (status.phase === 'migrating' || status.phase === 'starting') deadline = Date.now() + 60_000
-      syncBootMigrationUi(status, () => invoke<void>('desktop_cancel_migration'))
-      if (status.apiUrl && status.ready) {
-        configuredServerUrl = normalizeServerUrl(status.apiUrl)
-        desktopSessionSecret = status.sessionSecret
-        initialized = true
-        return
-      }
-      if (status.phase === 'failed') {
-        throw new Error(status.message || 'TrailSnap 本地服务启动失败')
-      }
-      await new Promise(resolve => window.setTimeout(resolve, 50))
+    let unlisten: (() => void) | undefined
+    let wakeWaiter: (() => void) | undefined
+    let pushedStatus: DesktopRuntimeStatusSnapshot | null = null
+    try {
+      const { listen } = await import('@tauri-apps/api/event')
+      unlisten = await listen<DesktopRuntimeStatusSnapshot>('desktop-runtime-status', event => {
+        pushedStatus = event.payload
+        wakeWaiter?.()
+      })
+    } catch {
+      // Fallback to invoke polling if event bridge is unavailable in test mocks.
     }
-    throw new Error('Tauri 本地服务未能分配运行端口')
+    try {
+      let deadline = Date.now() + 60_000
+      while (Date.now() < deadline) {
+        const status = pushedStatus ?? (await invoke<DesktopRuntimeStatusSnapshot>('desktop_runtime_status'))
+        pushedStatus = null
+        // Moving a large library can take longer than the normal service timeout.
+        if (status.phase === 'migrating' || status.phase === 'starting') deadline = Date.now() + 60_000
+        syncBootMigrationUi(status, () => invoke<void>('desktop_cancel_migration'))
+        if (status.apiUrl && status.ready) {
+          configuredServerUrl = normalizeServerUrl(status.apiUrl)
+          desktopSessionSecret = status.sessionSecret
+          initialized = true
+          return
+        }
+        if (status.phase === 'failed') {
+          throw new Error(status.message || 'TrailSnap 本地服务启动失败')
+        }
+        await new Promise<void>(resolve => {
+          let settled = false
+          const finish = () => {
+            if (settled) return
+            settled = true
+            wakeWaiter = undefined
+            window.clearTimeout(timer)
+            resolve()
+          }
+          const timer = window.setTimeout(finish, 50)
+          wakeWaiter = finish
+        })
+      }
+      throw new Error('Tauri 本地服务未能分配运行端口')
+    } finally {
+      unlisten?.()
+    }
   }
   let saved = ''
   try {

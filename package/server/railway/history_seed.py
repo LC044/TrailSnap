@@ -55,19 +55,33 @@ def import_history_seed(cache=None, directory=None):
     cache = cache or HistoryCache()
     directory = Path(directory) if directory is not None else seed_directory()
     manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+    status = cache.status()
     snapshot_path = directory / manifest['snapshot']['file']
     if snapshot_path.is_file():
-        loader = lambda file: (directory / file).read_bytes()
-    else:
-        # Source checkouts do not contain full snapshots. Docker builds fetch the
-        # immutable Release asset into the image; local/dev startup can fetch it too.
-        from railway.history_cache import read_feed
-        manifest, loader = read_feed()
+        if status['schema_version'] != manifest['schema_version'] or status['sequence'] < manifest['sequence']:
+            cache.sync(dict(manifest, deltas=[]), lambda file: (directory / file).read_bytes())
+            return cache.status()
+        return status
+    # Source checkouts do not contain full snapshots. Only fetch from the remote
+    # feed on startup if the local cache has not yet reached the bundled manifest.
+    if status['schema_version'] == manifest['schema_version'] and status['sequence'] >= manifest['sequence']:
+        return status
+    from railway.history_cache import read_feed
+    manifest, loader = read_feed()
     # Upgrading/downgrading an image must never roll back a newer user cache.
-    status = cache.status()
     if status['schema_version'] != manifest['schema_version'] or status['sequence'] < manifest['sequence']:
         cache.sync(dict(manifest, deltas=[]), loader)
     return cache.status()
+
+
+def _has_projected_stations() -> bool:
+    try:
+        from railway.db.models.models import Station
+        from railway.db.session import SessionLocal
+        with SessionLocal() as db:
+            return db.query(Station.station_id).limit(1).first() is not None
+    except Exception:
+        return False
 
 
 def ensure_history_seed():
@@ -75,7 +89,10 @@ def ensure_history_seed():
     cache = HistoryCache()
     result = import_history_seed(cache)
     # Projection belongs to the target relational database. Reapply on startup
-    # even when its volume was recreated independently of the history cache.
-    project_stations(cache=cache)
-    cache.mark_projected(result['sequence'])
+    # when the feed sequence advanced or when the relational volume was recreated
+    # independently of the history cache; skip redundant O(stations) ORM work
+    # on ordinary warm restarts.
+    if cache.projected_sequence() < result['sequence'] or not _has_projected_stations():
+        project_stations(cache=cache)
+        cache.mark_projected(result['sequence'])
     return result

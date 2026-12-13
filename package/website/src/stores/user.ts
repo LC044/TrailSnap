@@ -74,7 +74,11 @@ export const useUserStore = defineStore('user', () => {
   const initializeDesktopSession = async () => {
     const session = await authService.createDesktopSession();
     setToken(session.access_token);
-    await getUserInfo();
+    if (session.user && session.user.id) {
+      userInfo.value = session.user;
+    } else {
+      await getUserInfo();
+    }
   };
 
   const getUserInfo = async () => {

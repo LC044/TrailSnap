@@ -15,6 +15,7 @@ import { usePhotosPageStore } from '@/stores/photoStore'
 import { useTicketWalletStore } from '@/stores/ticketWalletStore'
 import { useUserStore } from '@/stores/user'
 import { useDataRevisionStore } from '@/stores/dataRevisionStore'
+import { faceApi } from '@/api/face'
 import { locationService } from '@/api/location'
 
 interface NetworkConnectionLike {
@@ -59,8 +60,10 @@ const ROUTE_CHUNK_LOADERS: Record<string, () => Promise<unknown>> = {
 
 const lastIntentPrefetchRev = new Map<string, number>()
 
-export function prefetchRouteTarget(rawHref?: string): void {
-  if (!rawHref || !canPrefetchOnIntent()) return
+export function prefetchRouteTarget(rawHref?: string, forceClickIntent = false): void {
+  if (!rawHref) return
+  if (!forceClickIntent && !canPrefetchOnIntent()) return
+  if (forceClickIntent && typeof navigator !== 'undefined' && navigator.onLine === false) return
   const path = rawHref.split('?')[0]?.split('#')[0] || ''
   if (!path) return
 
@@ -73,7 +76,7 @@ export function prefetchRouteTarget(rawHref?: string): void {
   if (!userStore.token) return
 
   const revisionStore = useDataRevisionStore()
-  if (revisionStore.isScanBurstActive) return
+  if (!forceClickIntent && revisionStore.isScanBurstActive) return
 
   if (path === '/photos') {
     const rev = revisionStore.revisions.photos
@@ -127,6 +130,14 @@ export function prefetchRouteTarget(rawHref?: string): void {
     return
   }
 
+  if (path === '/album/people') {
+    const rev = Math.max(revisionStore.revisions.faces, revisionStore.revisions.photos)
+    if (lastIntentPrefetchRev.get(path) === rev) return
+    lastIntentPrefetchRev.set(path, rev)
+    void faceApi.prefetchPeopleDefaultView().catch(() => {})
+    return
+  }
+
   if (path === '/album/location') {
     const rev = Math.max(revisionStore.revisions.locations, revisionStore.revisions.photos)
     if (lastIntentPrefetchRev.get(path) === rev) return
@@ -158,7 +169,7 @@ export function useNavPrefetch(hoverIntentDelayMs = 70) {
   const onNavPointerDown = (href?: string) => {
     cancelHoverPrefetch()
     if (!href) return
-    prefetchRouteTarget(href)
+    prefetchRouteTarget(href, true)
   }
 
   onBeforeUnmount(cancelHoverPrefetch)

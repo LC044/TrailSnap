@@ -83,7 +83,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     # Keep the console subsystem so redirected diagnostics remain available in
     # server.err.log. The Tauri shell starts this executable with Windows'
     # CREATE_NO_WINDOW flag, so no console is shown to the user.
@@ -95,7 +95,7 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name="trailsnap-server",
 )
