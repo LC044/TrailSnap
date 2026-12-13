@@ -153,7 +153,8 @@
 
       <PhotoSelectorDialog
         v-model="showCoverSelector"
-        :store="selectionStore"
+        :store="coverPickerStore"
+        :album-id="albumId"
         :title="'选择 ' + (album?.title || '') + ' 的封面'"
         single-select
         @select="handleCoverSelected"
@@ -173,6 +174,7 @@ import { useWindowSize } from '@vueuse/core'
 import { useAlbumStore } from '@/stores/albumStore'
 import { usePhotoStore } from '@/stores/photoStore'
 import { useSelectionStore } from '@/stores/selectionStore'
+import { useAlbumCoverPickerStore } from '@/stores/albumCoverPickerStore'
 import { albumService } from '@/api/album'
 import { BookOpen, Folder, ImagePlus, Images, MoreVertical, Edit2, Trash2, Wrench, Tag, Image as ImageIcon } from 'lucide-vue-next'
 import AdaptiveMenu from '@/components/ui/AdaptiveMenu.vue'
@@ -187,6 +189,8 @@ const albumStore = useAlbumStore()
 const userStore = useUserStore()
 const photoStore = usePhotoStore()
 const selectionStore = useSelectionStore()
+// 封面只能从本相册照片中选：独立 store，避免与“添加照片”（全部照片）共用上下文
+const coverPickerStore = useAlbumCoverPickerStore()
 const albumId = route.params.id as string
 
 // State
