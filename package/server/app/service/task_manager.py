@@ -633,17 +633,25 @@ class TaskManager:
             db = SessionLocal()
             try:
                 tasks = []
+                seen_ids = set()
                 for status_val in (TaskStatus.PROCESSING, TaskStatus.PENDING):
                     remaining = 200 - len(tasks)
                     if remaining <= 0:
                         break
-                    tasks.extend(
+                    rows = (
                         db.query(Task)
                         .filter(Task.status == status_val)
                         .order_by(Task.priority.desc(), Task.created_at.asc())
                         .limit(remaining)
                         .all()
                     )
+                    for row in rows:
+                        row_id = getattr(row, 'id', None)
+                        if row_id is not None:
+                            if row_id in seen_ids:
+                                continue
+                            seen_ids.add(row_id)
+                        tasks.append(row)
                 for task in tasks:
                     try:
                         self.publish_task_update(task, event='task.updated')
