@@ -1,4 +1,4 @@
-from app.service.ai_model_state import ai_response_error, inference_timeout_error
+from app.service.ai_model_state import ai_response_error, inference_timeout_error, iter_b64_batch_slices
 from app.service.disk_budget import disk_budget
 from app.service.task_strategy import BaseTaskStrategy, TaskStrategyFactory
 from app.db.models.task import TaskType
@@ -172,112 +172,115 @@ class RecognizeFaceStrategy(BaseTaskStrategy):
                 # Batch AI request
                 api_url = f"{config_manager.get_user_config(owner_id, db).ai.ai_api_url}/face/face-recognition"
                 async with aiohttp.ClientSession() as session:
-                    async with session.post(api_url, json={"images": b64_images}) as resp:
-                        if resp.status == 200:
-                            result_data = await resp.json()
-                            ai_results = result_data.get('results', [])
+                    for start, end in iter_b64_batch_slices(b64_images):
+                        sub_tasks = valid_tasks[start:end]
+                        sub_photos = valid_photos[start:end]
+                        async with session.post(api_url, json={"images": b64_images[start:end]}) as resp:
+                            if resp.status == 200:
+                                result_data = await resp.json()
+                                ai_results = result_data.get('results', [])
 
-                            cluster_service = FaceClusterService(db, owner_id)
-                            threshold = config_manager.get_user_config(owner_id, db).ai.face_recognition_threshold
-                            batch_has_unassigned = False
-                            completed_ids = []
+                                cluster_service = FaceClusterService(db, owner_id)
+                                threshold = config_manager.get_user_config(owner_id, db).ai.face_recognition_threshold
+                                batch_has_unassigned = False
+                                completed_ids = []
 
-                            for idx, task in enumerate(valid_tasks):
-                                photo = valid_photos[idx]
-                                ai_result = ai_results[idx] if idx < len(ai_results) else {}
+                                for idx, task in enumerate(sub_tasks):
+                                    photo = sub_photos[idx]
+                                    ai_result = ai_results[idx] if idx < len(ai_results) else {}
 
-                                # 单张图片在 AI 服务侧处理失败：标记任务失败，跳过该照片
-                                if ai_result.get('error'):
+                                    # 单张图片在 AI 服务侧处理失败：标记任务失败，跳过该照片
+                                    if ai_result.get('error'):
+                                        results.append({
+                                            'task_id': task.id,
+                                            'task_type': task.type,
+                                            'status': 'failed',
+                                            'error': ai_result.get('error')
+                                        })
+                                        continue
+
+                                    faces_data = ai_result.get('faces', [])
+                                    try:
+                                        _validate_face_embeddings(faces_data, threshold)
+                                    except ValueError as error:
+                                        results.append({
+                                            'task_id': task.id, 'task_type': task.type,
+                                            'status': 'failed', 'error': str(error),
+                                        })
+                                        continue
+                                    crud_face.delete_faces_by_photo(db, photo.id, commit=False)
+
+                                    count = 0
+                                    has_unassigned = False
+
+                                    for face_data in faces_data:
+                                        if face_data.get('det_score') < threshold:
+                                            continue
+
+                                        bbox = face_data.get('bbox')
+                                        face = Face(
+                                            photo_id=photo.id,
+                                            face_feature=face_data.get('embedding'),
+                                            face_rect=bbox,
+                                            face_confidence=face_data.get('det_score'),
+                                            recognize_confidence=0.0
+                                        )
+                                        db.add(face)
+                                        db.flush()
+                                        count += 1
+                                        if face.face_feature:
+                                            try:
+                                                # owner_id must be passed: without
+                                                # it the pgvector nearest-neighbour
+                                                # query scans every user's faces.
+                                                assigned_id = cluster_service.assign_face_to_identity(
+                                                    face.id, face.face_feature, owner_id, commit=False
+                                                )
+                                                if not assigned_id:
+                                                    has_unassigned = True
+                                            except Exception as ce:
+                                                logger.error(f"Clustering failed for face {face.id}: {ce}")
+                                                raise
+                                    if has_unassigned:
+                                        # Commit the faces so the clustering task
+                                        # can see them. Clustering itself is now a
+                                        # separate CLUSTER_FACES task registered in
+                                        # handle_completion.
+                                        batch_has_unassigned = True
+
+                                    tasks_status = dict(photo.processed_tasks or {})
+                                    tasks_status['face'] = True
+                                    photo.processed_tasks = tasks_status
+                                    db.add(photo)
+                                    db.flush()
+                                    completed_ids.append(photo.id)
+                                    
+                                        
                                     results.append({
                                         'task_id': task.id,
                                         'task_type': task.type,
-                                        'status': 'failed',
-                                        'error': ai_result.get('error')
+                                        'status': 'completed',
+                                        'result': {
+                                            'status': 'success',
+                                            'faces_found': count,
+                                            'has_unassigned': has_unassigned,
+                                            'owner_id': str(owner_id) if owner_id else None,
+                                        }
                                     })
-                                    continue
 
-                                faces_data = ai_result.get('faces', [])
-                                try:
-                                    _validate_face_embeddings(faces_data, threshold)
-                                except ValueError as error:
-                                    results.append({
-                                        'task_id': task.id, 'task_type': task.type,
-                                        'status': 'failed', 'error': str(error),
-                                    })
-                                    continue
-                                crud_face.delete_faces_by_photo(db, photo.id, commit=False)
-
-                                count = 0
-                                has_unassigned = False
-
-                                for face_data in faces_data:
-                                    if face_data.get('det_score') < threshold:
-                                        continue
-
-                                    bbox = face_data.get('bbox')
-                                    face = Face(
-                                        photo_id=photo.id,
-                                        face_feature=face_data.get('embedding'),
-                                        face_rect=bbox,
-                                        face_confidence=face_data.get('det_score'),
-                                        recognize_confidence=0.0
+                                from app.crud.album import trigger_conditional_albums_update
+                                if owner_id and completed_ids:
+                                    trigger_conditional_albums_update(db, owner_id, completed_ids, commit=False)
+                                db.commit()
+                                if batch_has_unassigned:
+                                    logger.info(
+                                        "Owner %s has unassigned faces; clustering deferred to a CLUSTER_FACES task",
+                                        owner_id,
                                     )
-                                    db.add(face)
-                                    db.flush()
-                                    count += 1
-                                    if face.face_feature:
-                                        try:
-                                            # owner_id must be passed: without
-                                            # it the pgvector nearest-neighbour
-                                            # query scans every user's faces.
-                                            assigned_id = cluster_service.assign_face_to_identity(
-                                                face.id, face.face_feature, owner_id, commit=False
-                                            )
-                                            if not assigned_id:
-                                                has_unassigned = True
-                                        except Exception as ce:
-                                            logger.error(f"Clustering failed for face {face.id}: {ce}")
-                                            raise
-                                if has_unassigned:
-                                    # Commit the faces so the clustering task
-                                    # can see them. Clustering itself is now a
-                                    # separate CLUSTER_FACES task registered in
-                                    # handle_completion.
-                                    batch_has_unassigned = True
-
-                                tasks_status = dict(photo.processed_tasks or {})
-                                tasks_status['face'] = True
-                                photo.processed_tasks = tasks_status
-                                db.add(photo)
-                                db.flush()
-                                completed_ids.append(photo.id)
-                                
-                                    
-                                results.append({
-                                    'task_id': task.id,
-                                    'task_type': task.type,
-                                    'status': 'completed',
-                                    'result': {
-                                        'status': 'success',
-                                        'faces_found': count,
-                                        'has_unassigned': has_unassigned,
-                                        'owner_id': str(owner_id) if owner_id else None,
-                                    }
-                                })
-
-                            from app.crud.album import trigger_conditional_albums_update
-                            if owner_id and completed_ids:
-                                trigger_conditional_albums_update(db, owner_id, completed_ids, commit=False)
-                            db.commit()
-                            if batch_has_unassigned:
-                                logger.info(
-                                    "Owner %s has unassigned faces; clustering deferred to a CLUSTER_FACES task",
-                                    owner_id,
-                                )
-                        else:
-                            err_msg = await ai_response_error(resp)
-                            for task in valid_tasks:
-                                results.append({'task_id': task.id, 'task_type': task.type, 'status': 'failed', 'error': err_msg})
+                            else:
+                                err_msg = await ai_response_error(resp)
+                                for task in sub_tasks:
+                                    results.append({'task_id': task.id, 'task_type': task.type, 'status': 'failed', 'error': err_msg})
                                 
             except Exception as e:
                 db.rollback()

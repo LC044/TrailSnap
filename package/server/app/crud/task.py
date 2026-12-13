@@ -100,8 +100,8 @@ def delete_task(db: Session, task: Task) -> None:
     db.commit()
 
 def get_grouped_status(db: Session, paused_categories: set) -> List[Dict[str, Any]]:
-    from sqlalchemy import func
-    from app.service.ai_model_state import MODEL_RETRY_REASON, WAIT_PREFIX
+    from sqlalchemy import and_, func
+    from app.service.ai_model_state import AI_SERVICE_RETRY_PREFIX, MODEL_RETRY_REASON, WAIT_PREFIX
     stats = []
     categories = [
         TaskType.PROCESS_BASIC, TaskType.EXTRACT_METADATA,
@@ -126,14 +126,23 @@ def get_grouped_status(db: Session, paused_categories: set) -> List[Dict[str, An
                 failed_map[task_type] = count
             else:
                 pending_map[task_type] = pending_map.get(task_type, 0) + count
+        now = datetime.now()
         waiting_rows = db.query(Task.type, func.min(Task.error)).filter(
             Task.status == TaskStatus.PENDING,
             # Match the partial index: tasks without errors need no row fetch.
             Task.error.isnot(None),
-            Task.error.startswith(WAIT_PREFIX),
-            # A generic inference retry expires when the task is eligible
-            # again, even when another task type still owns AI dispatch.
-            or_(Task.error != MODEL_RETRY_REASON, Task.next_retry_at > datetime.now()),
+            or_(
+                and_(
+                    Task.error.startswith(WAIT_PREFIX),
+                    # A generic inference retry expires when the task is eligible
+                    # again, even when another task type still owns AI dispatch.
+                    or_(Task.error != MODEL_RETRY_REASON, Task.next_retry_at > now),
+                ),
+                and_(
+                    Task.error.startswith(AI_SERVICE_RETRY_PREFIX),
+                    Task.next_retry_at > now,
+                ),
+            ),
             Task.type.in_(categories),
         ).group_by(Task.type).all()
         waiting_map = {row[0]: row[1] for row in waiting_rows}

@@ -1,29 +1,51 @@
 ; Capture at include time: __FILEDIR__ inside a macro refers to the generated
 ; installer directory rather than this hooks directory.
 !define TRAILSNAP_HOOK_DIR "${__FILEDIR__}"
+!ifndef TRAILSNAP_INSTALLER_HELPER
+  !define TRAILSNAP_INSTALLER_HELPER "${TRAILSNAP_HOOK_DIR}\..\target\release\trailsnap-launcher.exe"
+!endif
 Var TrailSnapInstanceTag
 Var TrailSnapInstanceName
 Var TrailSnapShortTag
 
-!macro TRAILSNAP_INSTANCE_IDENTITY
+!macro TRAILSNAP_EXTRACT_HELPER
   InitPluginsDir
-  File /oname=$PLUGINSDIR\trailsnap-stop-processes.ps1 "${TRAILSNAP_HOOK_DIR}\stop-installed-processes.ps1"
-  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\trailsnap-stop-processes.ps1" -InstallDirectory "$INSTDIR" -IdentityOnly'
+  ${IfNot} ${FileExists} "$PLUGINSDIR\trailsnap-installer-helper.exe"
+    File "/oname=$PLUGINSDIR\trailsnap-installer-helper.exe" "${TRAILSNAP_INSTALLER_HELPER}"
+  ${EndIf}
+!macroend
+
+!macro TRAILSNAP_INSTANCE_IDENTITY
+  !insertmacro TRAILSNAP_EXTRACT_HELPER
+  Delete "$PLUGINSDIR\trailsnap-instance-tag.txt"
+  nsExec::ExecToStack /TIMEOUT=15000 '"$PLUGINSDIR\trailsnap-installer-helper.exe" --installer-identity "$INSTDIR" --output "$PLUGINSDIR\trailsnap-instance-tag.txt"'
   Pop $0
-  Pop $TrailSnapInstanceTag
+  Pop $1
+  StrCpy $TrailSnapInstanceTag ""
+  ${If} $0 == 0
+  ${AndIf} ${FileExists} "$PLUGINSDIR\trailsnap-instance-tag.txt"
+    FileOpen $2 "$PLUGINSDIR\trailsnap-instance-tag.txt" r
+    FileReadUTF16LE $2 $TrailSnapInstanceTag
+    FileClose $2
+  ${EndIf}
+  StrCpy $TrailSnapInstanceTag $TrailSnapInstanceTag 64
+  StrLen $2 $TrailSnapInstanceTag
   ${If} $0 != 0
+  ${OrIf} $2 != 64
+    ${If} ${Silent}
+    ${OrIf} $PassiveMode = 1
+      SetErrorLevel 1
+    ${EndIf}
     MessageBox MB_OK|MB_ICONSTOP "无法识别安装目录，请选择可写的独立文件夹。" /SD IDOK
     Abort
   ${EndIf}
-  StrCpy $TrailSnapInstanceTag $TrailSnapInstanceTag 64
   StrCpy $TrailSnapShortTag $TrailSnapInstanceTag 8
   ${GetFileName} "$INSTDIR" $TrailSnapInstanceName
 !macroend
 
 !macro TRAILSNAP_STOP_INSTALLED_PROCESSES MODE
-  InitPluginsDir
-  File /oname=$PLUGINSDIR\trailsnap-stop-processes.ps1 "${TRAILSNAP_HOOK_DIR}\stop-installed-processes.ps1"
-  nsExec::ExecToStack /TIMEOUT=20000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\trailsnap-stop-processes.ps1" -InstallDirectory "$INSTDIR" ${MODE}'
+  !insertmacro TRAILSNAP_EXTRACT_HELPER
+  nsExec::ExecToStack /TIMEOUT=20000 '"$PLUGINSDIR\trailsnap-installer-helper.exe" --installer-stop-processes "$INSTDIR" ${MODE}'
   Pop $0
   Pop $1
   ${If} $0 != 0
@@ -36,7 +58,7 @@ Var TrailSnapShortTag
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro TRAILSNAP_INSTANCE_IDENTITY
-  !insertmacro TRAILSNAP_STOP_INSTALLED_PROCESSES "-PrepareInstall"
+  !insertmacro TRAILSNAP_STOP_INSTALLED_PROCESSES "--prepare-install"
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -69,8 +91,8 @@ Var TrailSnapShortTag
   ; Tauri's existing shortcuts/updater launch this filename. Keep it as a
   ; launcher alias; the actual shell now lives in app/<build-id>.
   CopyFiles /SILENT "$INSTDIR\portable-launcher.exe" "$INSTDIR\trailsnap-desktop.exe"
-  File /oname=$PLUGINSDIR\trailsnap-migrate-identity.ps1 "${TRAILSNAP_HOOK_DIR}\migrate-installed-identity.ps1"
-  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\trailsnap-migrate-identity.ps1" -InstallDirectory "$INSTDIR" -InstanceTag "$TrailSnapInstanceTag" -ProductName "${PRODUCTNAME}"'
+  !insertmacro TRAILSNAP_EXTRACT_HELPER
+  nsExec::ExecToStack /TIMEOUT=15000 '"$PLUGINSDIR\trailsnap-installer-helper.exe" --installer-migrate-identity --install-directory "$INSTDIR" --instance-tag "$TrailSnapInstanceTag" --product-name "${PRODUCTNAME}"'
   Pop $0
   Pop $1
   ${If} $0 != 0
@@ -78,13 +100,12 @@ Var TrailSnapShortTag
   ${EndIf}
   ; The helper has exited and the immutable build is ready. Remove its temporary
   ; backend payload rather than retaining a second complete Python runtime.
-  !insertmacro TRAILSNAP_STOP_INSTALLED_PROCESSES "-CleanupInstallResources"
+  !insertmacro TRAILSNAP_STOP_INSTALLED_PROCESSES "--cleanup-install-resources"
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  InitPluginsDir
-  File /oname=$PLUGINSDIR\trailsnap-remove-programs.ps1 "${TRAILSNAP_HOOK_DIR}\remove-instance-programs.ps1"
-  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\trailsnap-remove-programs.ps1" -InstallDirectory "$INSTDIR"'
+  !insertmacro TRAILSNAP_EXTRACT_HELPER
+  nsExec::ExecToStack /TIMEOUT=20000 '"$PLUGINSDIR\trailsnap-installer-helper.exe" --installer-remove-programs "$INSTDIR"'
   Pop $0
   Pop $1
   ${If} $0 != 0

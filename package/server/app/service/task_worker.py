@@ -26,7 +26,12 @@ from app.crud import task as crud_task
 
 from app.service.task_strategy import TaskStrategyFactory
 from app.service.ai_model_state import (
-    INFERENCE_TIMEOUT_PREFIX, WAIT_PREFIX, inference_timeout_error, inference_timeout_message,
+    AI_SERVICE_RETRY_PREFIX,
+    INFERENCE_TIMEOUT_PREFIX,
+    WAIT_PREFIX,
+    inference_timeout_error,
+    inference_timeout_message,
+    is_payload_limit_error,
 )
 from app.service.adaptive_limiter import AdaptiveResourceLimiter
 from app.service.task_runtime import await_owned
@@ -730,7 +735,11 @@ class TaskWorker:
                             Task.priority >= INTERACTIVE_TASK_PRIORITY,
                         ) & or_(
                             Task.error.is_(None),
-                            ~(Task.error.startswith(WAIT_PREFIX) | Task.error.startswith(INFERENCE_TIMEOUT_PREFIX)),
+                            ~(
+                                Task.error.startswith(WAIT_PREFIX)
+                                | Task.error.startswith(AI_SERVICE_RETRY_PREFIX)
+                                | Task.error.startswith(INFERENCE_TIMEOUT_PREFIX)
+                            ),
                             Task.next_retry_at.is_(None),
                             Task.next_retry_at <= datetime.now(),
                         ),
@@ -1203,6 +1212,8 @@ class TaskWorker:
     @staticmethod
     def _is_retryable_error(error: Any) -> bool:
         message = str(error or '')
+        if is_payload_limit_error(message):
+            return False
         if message.startswith(INFERENCE_TIMEOUT_PREFIX):
             return True
         text = message.lower()
@@ -1221,7 +1232,7 @@ class TaskWorker:
     @staticmethod
     def _is_model_preparing_error(error: Any) -> bool:
         message = str(error or '')
-        if message.startswith(INFERENCE_TIMEOUT_PREFIX):
+        if message.startswith(INFERENCE_TIMEOUT_PREFIX) or is_payload_limit_error(message):
             return False
         text = message.lower()
         return (

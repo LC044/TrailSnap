@@ -699,6 +699,36 @@ def test_handle_completion_dispatches_downstream_tasks(monkeypatch):
     assert len(task_calls) == 6
 
 
+def test_handle_completion_video_dispatches_only_metadata_task(monkeypatch):
+    from app.db.models.photo import FileType
+    from app.db.models.task import TaskType
+
+    strategy = _strategy()
+    db = MagicMock()
+    db_photo = SimpleNamespace(
+        file_type=FileType.video, md5="a" * 32, size=100, width=1920, height=1080, duration=3.0,
+        processed_tasks={},
+    )
+    db.get.return_value = db_photo
+    worker = MagicMock()
+    worker.scan_status = {"added": 0, "processed_files": 0}
+
+    photo_id = uuid4()
+    user_id = str(uuid4())
+    data = _photo_create_data(photo_id, user_id)
+    data["photo"].file_type = FileType.video
+    item = {"status": "completed", "task_id": uuid4(), "result": {"photo_create_data": data}}
+
+    monkeypatch.setattr("app.crud.photo.batch_create_photos", lambda *a, **kw: {str(photo_id)})
+
+    added_tasks = []
+    db.add.side_effect = lambda obj: added_tasks.append(obj) if type(obj).__name__ == "Task" else None
+
+    _run(strategy.handle_completion(worker, [item], db))
+
+    assert [t.type for t in added_tasks] == [TaskType.EXTRACT_METADATA]
+
+
 def test_handle_completion_no_eligible_photos_returns_early():
     strategy = _strategy()
     db = MagicMock()

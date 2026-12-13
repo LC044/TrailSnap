@@ -1,4 +1,4 @@
-from app.service.ai_model_state import ai_response_error, inference_timeout_error
+from app.service.ai_model_state import ai_response_error, inference_timeout_error, iter_b64_batch_slices
 from app.service.disk_budget import disk_budget
 from app.service.task_strategy import BaseTaskStrategy, TaskStrategyFactory
 from app.db.models.task import TaskType
@@ -174,77 +174,81 @@ class OcrStrategy(BaseTaskStrategy):
 
                 api_url = f"{config_manager.get_user_config(owner_id, db).ai.ai_api_url}/ocr/predict"
                 async with aiohttp.ClientSession() as session:
-                    async with session.post(api_url, json={"images": b64_images}, timeout=aiohttp.ClientTimeout(total=120)) as resp:
-                        if resp.status == 200:
-                            result_data = await resp.json()
-                            # AI 返回 {"results": [{"ocrResults": [...], "dataInfo": [], "error"?: ...}, ...]}
-                            ai_results = result_data.get('results', [])
+                    for start, end in iter_b64_batch_slices(b64_images):
+                        sub_tasks = valid_tasks[start:end]
+                        sub_photos = valid_photos[start:end]
+                        sub_dimensions = dimensions[start:end]
+                        async with session.post(api_url, json={"images": b64_images[start:end]}, timeout=aiohttp.ClientTimeout(total=120)) as resp:
+                            if resp.status == 200:
+                                result_data = await resp.json()
+                                # AI 返回 {"results": [{"ocrResults": [...], "dataInfo": [], "error"?: ...}, ...]}
+                                ai_results = result_data.get('results', [])
 
-                            for idx, task in enumerate(valid_tasks):
-                                photo = valid_photos[idx]
-                                width, height = dimensions[idx]
-                                res_item = ai_results[idx] if idx < len(ai_results) else {}
+                                for idx, task in enumerate(sub_tasks):
+                                    photo = sub_photos[idx]
+                                    width, height = sub_dimensions[idx]
+                                    res_item = ai_results[idx] if idx < len(ai_results) else {}
 
-                                # 单张图片在 AI 服务侧处理失败：标记任务失败，跳过该照片
-                                if res_item.get('error'):
+                                    # 单张图片在 AI 服务侧处理失败：标记任务失败，跳过该照片
+                                    if res_item.get('error'):
+                                        results.append({
+                                            'task_id': task.id,
+                                            'task_type': task.type,
+                                            'status': 'failed',
+                                            'error': res_item.get('error')
+                                        })
+                                        continue
+
+                                    # ocrResults 是 list（detect_text 返回单元素列表），取第一个
+                                    ocr_list = res_item.get('ocrResults', [])
+                                    ocr_item = ocr_list[0] if ocr_list else {}
+                                    pruned_result = ocr_item.get('prunedResult', {})
+                                    rec_texts = pruned_result.get('rec_texts', [])
+                                    rec_scores = pruned_result.get('rec_scores', [])
+                                    rec_polys = pruned_result.get('rec_polys', [])
+
+                                    crud_ocr.delete_ocr_by_photo_id(db, photo.id, commit=False)
+                                    count = 0
+                                    
+                                    for i, text in enumerate(rec_texts):
+                                        score = rec_scores[i] if i < len(rec_scores) else 0.0
+                                        poly = rec_polys[i] if i < len(rec_polys) else []
+                                        norm_poly = []
+                                        if width and height and width > 0 and height > 0:
+                                            for point in poly:
+                                                norm_poly.append([
+                                                    point[0] / width,
+                                                    point[1] / height
+                                                ])
+                                        else:
+                                            norm_poly = poly
+                                            
+                                        crud_ocr.create_ocr(
+                                            db,
+                                            OCRCreate(
+                                                photo_id=photo.id,
+                                                text=text,
+                                                text_score=score,
+                                                polygon=norm_poly
+                                            ), commit=False
+                                        )
+                                        count += 1
+                                    tasks_status = dict(photo.processed_tasks or {})
+                                    tasks_status['ocr'] = True
+                                    photo.processed_tasks = tasks_status
+                                    db.add(photo)
+
                                     results.append({
                                         'task_id': task.id,
                                         'task_type': task.type,
-                                        'status': 'failed',
-                                        'error': res_item.get('error')
+                                        'status': 'completed',
+                                        'result': {'status': 'success', 'texts_found': count}
                                     })
-                                    continue
-
-                                # ocrResults 是 list（detect_text 返回单元素列表），取第一个
-                                ocr_list = res_item.get('ocrResults', [])
-                                ocr_item = ocr_list[0] if ocr_list else {}
-                                pruned_result = ocr_item.get('prunedResult', {})
-                                rec_texts = pruned_result.get('rec_texts', [])
-                                rec_scores = pruned_result.get('rec_scores', [])
-                                rec_polys = pruned_result.get('rec_polys', [])
-
-                                crud_ocr.delete_ocr_by_photo_id(db, photo.id, commit=False)
-                                count = 0
-                                
-                                for i, text in enumerate(rec_texts):
-                                    score = rec_scores[i] if i < len(rec_scores) else 0.0
-                                    poly = rec_polys[i] if i < len(rec_polys) else []
-                                    norm_poly = []
-                                    if width and height and width > 0 and height > 0:
-                                        for point in poly:
-                                            norm_poly.append([
-                                                point[0] / width,
-                                                point[1] / height
-                                            ])
-                                    else:
-                                        norm_poly = poly
-                                        
-                                    crud_ocr.create_ocr(
-                                        db,
-                                        OCRCreate(
-                                            photo_id=photo.id,
-                                            text=text,
-                                            text_score=score,
-                                            polygon=norm_poly
-                                        ), commit=False
-                                    )
-                                    count += 1
-                                tasks_status = dict(photo.processed_tasks or {})
-                                tasks_status['ocr'] = True
-                                photo.processed_tasks = tasks_status
-                                db.add(photo)
-
-                                results.append({
-                                    'task_id': task.id,
-                                    'task_type': task.type,
-                                    'status': 'completed',
-                                    'result': {'status': 'success', 'texts_found': count}
-                                })
-                            db.commit()
-                        else:
-                            err_msg = await ai_response_error(resp)
-                            for task in valid_tasks:
-                                results.append({'task_id': task.id, 'task_type': task.type, 'status': 'failed', 'error': err_msg})
+                                db.commit()
+                            else:
+                                err_msg = await ai_response_error(resp)
+                                for task in sub_tasks:
+                                    results.append({'task_id': task.id, 'task_type': task.type, 'status': 'failed', 'error': err_msg})
 
             except Exception as e:
                 db.rollback()

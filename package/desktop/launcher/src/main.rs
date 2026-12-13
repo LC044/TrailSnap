@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod dispatch;
+mod installer_support;
 #[path = "../../src-tauri/src/legacy_ai.rs"]
 mod legacy_ai;
 #[path = "../../src-tauri/src/library_link.rs"]
@@ -884,6 +885,9 @@ fn run() -> Result<(), String> {
 }
 
 fn main() {
+    if let Some(code) = installer_support::try_handle_cli() {
+        std::process::exit(code);
+    }
     let result = dispatch::bootstrap().and_then(|delegated| {
         if delegated {
             Ok(())

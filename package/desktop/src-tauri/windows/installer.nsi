@@ -195,6 +195,24 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE TrailSnapDirectorySelected
 !insertmacro MUI_PAGE_DIRECTORY
 Function TrailSnapDirectorySelected
+  ${IfNot} ${Silent}
+  ${AndIf} $PassiveMode != 1
+  ${AndIfNot} ${FileExists} "$INSTDIR\instance.json"
+  ${AndIfNot} ${FileExists} "$INSTDIR\portable.json"
+    ${GetParent} "$INSTDIR" $0
+    ${GetFileName} "$INSTDIR" $1
+    ${If} $0 != ""
+    ${AndIf} $1 == "${PRODUCTNAME}"
+      ${If} ${FileExists} "$0\instance.json"
+      ${OrIf} ${FileExists} "$0\portable.json"
+        MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "检测到上级目录“$0”中已有行影集（浏览文件夹时自动追加了“\${PRODUCTNAME}”子目录）。$\r$\n$\r$\n是否直接覆盖升级“$0”并保留现有照片与设置？$\r$\n（选“是”升级原文件夹；选“否”安装到新子目录；选“取消”返回重选）" /SD IDNO IDYES trailsnap_use_parent_instance IDNO trailsnap_keep_child_instance
+        Abort
+        trailsnap_use_parent_instance:
+          StrCpy $INSTDIR "$0"
+        trailsnap_keep_child_instance:
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
   !insertmacro TRAILSNAP_INSTANCE_IDENTITY
 FunctionEnd
 
@@ -289,17 +307,33 @@ Function .onInit
     !endif
 
     ; An explicit /D is authoritative. Otherwise upgrade the one known install.
-    InitPluginsDir
-    File /oname=$PLUGINSDIR\trailsnap-find-install.ps1 "${TRAILSNAP_HOOK_DIR}\find-installed-directory.ps1"
-    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\trailsnap-find-install.ps1" -ProductName "${PRODUCTNAME}" -OutputFile "$PLUGINSDIR\trailsnap-install-path.txt"'
+    !insertmacro TRAILSNAP_EXTRACT_HELPER
+    Delete "$PLUGINSDIR\trailsnap-install-path.txt"
+    nsExec::ExecToStack /TIMEOUT=15000 '"$PLUGINSDIR\trailsnap-installer-helper.exe" --installer-find-installs --product-name "${PRODUCTNAME}" --output "$PLUGINSDIR\trailsnap-install-path.txt"'
     Pop $0
     Pop $1
     StrCpy $1 ""
-    FileOpen $2 "$PLUGINSDIR\trailsnap-install-path.txt" r
-    FileReadUTF16LE $2 $1
-    FileClose $2
+    ${If} ${FileExists} "$PLUGINSDIR\trailsnap-install-path.txt"
+      FileOpen $2 "$PLUGINSDIR\trailsnap-install-path.txt" r
+      ClearErrors
+      trailsnap_read_install_paths:
+        FileReadUTF16LE $2 $3
+        ${If} ${Errors}
+          Goto trailsnap_done_install_paths
+        ${EndIf}
+        ${TrimNewLines} $3 $3
+        ${If} $3 != ""
+          ${If} $1 == ""
+            StrCpy $1 "$3"
+          ${Else}
+            StrCpy $1 "$1$\r$\n$3"
+          ${EndIf}
+        ${EndIf}
+        Goto trailsnap_read_install_paths
+      trailsnap_done_install_paths:
+      FileClose $2
+    ${EndIf}
     ${If} $0 == 0
-      ${TrimNewLines} $1 $1
       ${If} $1 != ""
         StrCpy $INSTDIR $1
       ${EndIf}
@@ -309,11 +343,14 @@ Function .onInit
         SetErrorLevel 1
         Abort
       ${EndIf}
-      MessageBox MB_OK|MB_ICONINFORMATION "发现多个行影集安装，请在下一页选择要升级的原安装目录。$\r$\n$1"
+      MessageBox MB_OK|MB_ICONINFORMATION "发现多个行影集安装，请在下一页选择要升级的原安装目录。$\r$\n$1" /SD IDOK
     ${Else}
-      MessageBox MB_OK|MB_ICONSTOP "无法检查原安装位置。请选择明确的安装目录后重试。" /SD IDOK
-      SetErrorLevel 1
-      Abort
+      ${If} ${Silent}
+      ${OrIf} $PassiveMode = 1
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "未能自动检查原安装位置，请在向导中手动选择安装目录（升级便携版或原安装时请选择原行影集文件夹）。" /SD IDOK
     ${EndIf}
   ${EndIf}
 

@@ -1,5 +1,5 @@
 from app.service.tasks.photo_generator import generate_photo_tasks
-from app.service.ai_model_state import ai_response_error, inference_timeout_error
+from app.service.ai_model_state import ai_response_error, inference_timeout_error, iter_b64_batch_slices
 from app.service.disk_budget import disk_budget
 from app.service.task_strategy import BaseTaskStrategy, TaskStrategyFactory
 from app.db.models.task import TaskType, DEFAULT_PRIORITIES
@@ -148,55 +148,58 @@ class ImageEmbeddingStrategy(BaseTaskStrategy):
                     expected_models = {t.payload.get('model') for t in valid_tasks if t.payload.get('model')}
                     if len(expected_models) > 1:
                         raise ValueError('Conflicting embedding models in one batch')
-                    payload = {"images": b64_images}
-                    if expected_models:
-                        payload['model'] = next(iter(expected_models))
-                    async with session.post(api_url, json=payload) as resp:
-                        if resp.status == 200:
-                            ai_results = await resp.json() # List[List[float]]
-                            
-                            vectors = db.query(ImageVector).filter(ImageVector.photo_id.in_([p.id for p in valid_photos])).all()
-                            vector_map = {v.photo_id: v for v in vectors}
-                            classified_photos = []
-                            for idx, task in enumerate(valid_tasks):
-                                photo = valid_photos[idx]
-                                embedding = ai_results[idx] if idx < len(ai_results) else []
+                    for start, end in iter_b64_batch_slices(b64_images):
+                        sub_tasks = valid_tasks[start:end]
+                        sub_photos = valid_photos[start:end]
+                        payload = {"images": b64_images[start:end]}
+                        if expected_models:
+                            payload['model'] = next(iter(expected_models))
+                        async with session.post(api_url, json=payload) as resp:
+                            if resp.status == 200:
+                                ai_results = await resp.json() # List[List[float]]
                                 
-                                if embedding:
-                                    vector = vector_map.get(photo.id)
-                                    if not vector:
-                                        vector = ImageVector(photo_id=photo.id)
-                                        db.add(vector)
-                                        vector_map[photo.id] = vector
-                                    vector.embedding = embedding
-                                    vector.model_name = self._response_model(resp, payload.get('model'))
+                                vectors = db.query(ImageVector).filter(ImageVector.photo_id.in_([p.id for p in sub_photos])).all()
+                                vector_map = {v.photo_id: v for v in vectors}
+                                classified_photos = []
+                                for idx, task in enumerate(sub_tasks):
+                                    photo = sub_photos[idx]
+                                    embedding = ai_results[idx] if idx < len(ai_results) else []
                                     
-                                    tasks_status = dict(photo.processed_tasks or {})
-                                    tasks_status['image_embedding'] = True
-                                    photo.processed_tasks = tasks_status
-                                    db.add(photo)
-                                    classified_photos.append(photo)
-                                    
-                                    results.append({
-                                        'task_id': task.id,
-                                        'task_type': task.type,
-                                        'status': 'completed',
-                                        'result': {'status': 'success', 'embedding_size': len(embedding)}
-                                    })
-                                else:
-                                    results.append({
-                                        'task_id': task.id,
-                                        'task_type': task.type,
-                                        'status': 'failed',
-                                        'error': 'No embedding returned'
-                                    })
-                            from app.service.clip_classification import enqueue_photos
-                            enqueue_photos(db, classified_photos, model=self._response_model(resp, payload.get('model')))
-                            db.commit()
-                        else:
-                            err_msg = await ai_response_error(resp)
-                            for task in valid_tasks:
-                                results.append({'task_id': task.id, 'task_type': task.type, 'status': 'failed', 'error': err_msg})
+                                    if embedding:
+                                        vector = vector_map.get(photo.id)
+                                        if not vector:
+                                            vector = ImageVector(photo_id=photo.id)
+                                            db.add(vector)
+                                            vector_map[photo.id] = vector
+                                        vector.embedding = embedding
+                                        vector.model_name = self._response_model(resp, payload.get('model'))
+                                        
+                                        tasks_status = dict(photo.processed_tasks or {})
+                                        tasks_status['image_embedding'] = True
+                                        photo.processed_tasks = tasks_status
+                                        db.add(photo)
+                                        classified_photos.append(photo)
+                                        
+                                        results.append({
+                                            'task_id': task.id,
+                                            'task_type': task.type,
+                                            'status': 'completed',
+                                            'result': {'status': 'success', 'embedding_size': len(embedding)}
+                                        })
+                                    else:
+                                        results.append({
+                                            'task_id': task.id,
+                                            'task_type': task.type,
+                                            'status': 'failed',
+                                            'error': 'No embedding returned'
+                                        })
+                                from app.service.clip_classification import enqueue_photos
+                                enqueue_photos(db, classified_photos, model=self._response_model(resp, payload.get('model')))
+                                db.commit()
+                            else:
+                                err_msg = await ai_response_error(resp)
+                                for task in sub_tasks:
+                                    results.append({'task_id': task.id, 'task_type': task.type, 'status': 'failed', 'error': err_msg})
                                 
             except Exception as e:
                 db.rollback()

@@ -1,5 +1,5 @@
 from app.service.tasks.photo_generator import generate_photo_tasks
-from app.service.ai_model_state import ai_response_error, inference_timeout_error
+from app.service.ai_model_state import ai_response_error, inference_timeout_error, iter_b64_batch_slices
 from app.service.disk_budget import disk_budget
 from app.service.task_strategy import BaseTaskStrategy, TaskStrategyFactory
 from app.db.models.task import DEFAULT_PRIORITIES
@@ -198,26 +198,29 @@ class RecognizeTicketStrategy(BaseTaskStrategy):
 
                 api_url = f"{config_manager.get_user_config(owner_id, db).ai.ai_api_url}/tickets/predict"
                 async with aiohttp.ClientSession() as session:
-                    async with session.post(api_url, json={"images": b64_images}) as response:
-                        if response.status == 200:
-                            result_data = await response.json()
-                            ai_results = result_data.get('results', [])
-                            if not isinstance(ai_results, list):
-                                raise ValueError('识别服务返回的结果格式无效，请重试')
+                    for start, end in iter_b64_batch_slices(b64_images):
+                        sub_tasks = valid_tasks[start:end]
+                        sub_photos = valid_photos[start:end]
+                        async with session.post(api_url, json={"images": b64_images[start:end]}) as response:
+                            if response.status == 200:
+                                result_data = await response.json()
+                                ai_results = result_data.get('results', [])
+                                if not isinstance(ai_results, list):
+                                    raise ValueError('识别服务返回的结果格式无效，请重试')
 
-                            for idx, task in enumerate(valid_tasks):
-                                photo = valid_photos[idx]
-                                res_item = ai_results[idx] if idx < len(ai_results) else None
-                                result = await self.save_recognition_result(photo, res_item, db)
-                                results.append({
-                                    'task_id': task.id, 'task_type': task.type,
-                                    'status': 'failed' if result['status'] == 'failed' else 'completed',
-                                    'result': result, 'error': result.get('error'),
-                                })
-                        else:
-                            err_msg = await ai_response_error(response)
-                            for task in valid_tasks:
-                                results.append({'task_id': task.id, 'task_type': task.type, 'status': 'failed', 'error': err_msg})
+                                for idx, task in enumerate(sub_tasks):
+                                    photo = sub_photos[idx]
+                                    res_item = ai_results[idx] if idx < len(ai_results) else None
+                                    result = await self.save_recognition_result(photo, res_item, db)
+                                    results.append({
+                                        'task_id': task.id, 'task_type': task.type,
+                                        'status': 'failed' if result['status'] == 'failed' else 'completed',
+                                        'result': result, 'error': result.get('error'),
+                                    })
+                            else:
+                                err_msg = await ai_response_error(response)
+                                for task in sub_tasks:
+                                    results.append({'task_id': task.id, 'task_type': task.type, 'status': 'failed', 'error': err_msg})
                                 
             except Exception as e:
                 db.rollback()
