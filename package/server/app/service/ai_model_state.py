@@ -16,6 +16,19 @@ WAIT_PREFIX = "等待 AI 模型："
 MODEL_RETRY_REASON = f"{WAIT_PREFIX}模型尚未就绪，就绪后自动继续；请在设置 → AI 模型管理查看下载状态"
 AI_SERVICE_RETRY_PREFIX = "AI 服务尚未就绪（HTTP "
 INFERENCE_TIMEOUT_PREFIX = "AI 推理超时"
+# Keep JSON image batches comfortably under the 128 MiB Desktop AI Gateway cap
+# while isolating any single oversized fallback file into its own 1-item call.
+MAX_AI_BATCH_B64_BYTES = 64 * 1024 * 1024
+_PAYLOAD_LIMIT_MARKERS = (
+    "length limit exceeded",
+    "payload too large",
+    "request entity too large",
+    "content too large",
+    "ai service error: 413",
+    "http 413",
+    "status 413",
+    "status_code=413",
+)
 DEPENDENCIES = {
     TaskType.CLASSIFY_IMAGE: ("classification",),
     TaskType.RECOGNIZE_FACE: ("face",),
@@ -157,6 +170,37 @@ def inference_timeout_error(error):
     return None
 
 
+def is_payload_limit_error(error) -> bool:
+    text = str(error or "").lower()
+    return any(marker in text for marker in _PAYLOAD_LIMIT_MARKERS)
+
+
+def iter_b64_batch_slices(b64_images, max_bytes: int = MAX_AI_BATCH_B64_BYTES):
+    """Yield ``(start, end)`` slices bounded by ``max_bytes`` of Base64 payload.
+
+    Oversized individual items (>= ``max_bytes``) are emitted in their own
+    1-item slice so they never drag neighboring valid items into a 413 error.
+    """
+    total = len(b64_images)
+    if total == 0:
+        return
+    start = 0
+    acc = 0
+    for idx, img in enumerate(b64_images):
+        size = len(img)
+        if idx > start and acc + size > max_bytes:
+            yield start, idx
+            start = idx
+            acc = 0
+        acc += size
+        if acc >= max_bytes:
+            yield start, idx + 1
+            start = idx + 1
+            acc = 0
+    if start < total:
+        yield start, total
+
+
 async def ai_response_error(response):
     """Keep useful service details, while bounding persisted error size."""
     try:
@@ -170,6 +214,6 @@ async def ai_response_error(response):
     suffix = f": {str(detail)[:1000]}" if detail else ""
     if response.status == 504:
         return inference_timeout_message("HTTP 504") + suffix
-    if response.status in (502, 503):
+    if response.status in (502, 503) and not is_payload_limit_error(detail):
         return f"{AI_SERVICE_RETRY_PREFIX}{response.status}），恢复后自动继续{suffix}"
     return f"AI Service error: {response.status}{suffix}"

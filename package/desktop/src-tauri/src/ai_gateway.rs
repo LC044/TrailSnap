@@ -482,6 +482,40 @@ impl AIGateway {
     }
 }
 
+#[derive(Debug)]
+struct GatewayError {
+    status: StatusCode,
+    message: String,
+}
+
+impl GatewayError {
+    fn unavailable(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            message: message.into(),
+        }
+    }
+
+    fn body_read(error: axum::Error) -> Self {
+        let detail = error.to_string();
+        let status = if detail.to_ascii_lowercase().contains("length limit exceeded") {
+            StatusCode::PAYLOAD_TOO_LARGE
+        } else {
+            StatusCode::BAD_REQUEST
+        };
+        Self {
+            status,
+            message: format!("读取 AI 请求失败：{detail}"),
+        }
+    }
+}
+
+impl From<String> for GatewayError {
+    fn from(message: String) -> Self {
+        Self::unavailable(message)
+    }
+}
+
 async fn proxy(
     State(gateway): State<AIGateway>,
     method: Method,
@@ -491,7 +525,7 @@ async fn proxy(
 ) -> Response {
     match proxy_inner(&gateway, method, uri, headers, body).await {
         Ok(response) => response,
-        Err(error) => json_error(StatusCode::SERVICE_UNAVAILABLE, &error),
+        Err(error) => json_error(error.status, &error.message),
     }
 }
 
@@ -501,7 +535,7 @@ async fn proxy_inner(
     uri: Uri,
     headers: HeaderMap,
     body: Body,
-) -> Result<Response, String> {
+) -> Result<Response, GatewayError> {
     // Observing maintenance must not start a sidecar or join the requests being
     // drained. Only this exact read-only endpoint may bypass admission.
     let maintenance = gateway.admission.lock().expect("AI admission poisoned").0;
@@ -511,7 +545,7 @@ async fn proxy_inner(
             let response = reqwest::Client::builder()
                 .no_proxy()
                 .build()
-                .map_err(|e| e.to_string())?
+                .map_err(|e| GatewayError::unavailable(e.to_string()))?
                 .get(format!("http://127.0.0.1:{port}/ai/models"))
                 .timeout(Duration::from_secs(5))
                 .send()
@@ -565,14 +599,14 @@ async fn proxy_inner(
     );
     let bytes = to_bytes(body, 128 * 1024 * 1024)
         .await
-        .map_err(|error| format!("读取 AI 请求失败：{error}"))?;
+        .map_err(GatewayError::body_read)?;
     let client = reqwest::Client::builder()
         .no_proxy()
         .build()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| GatewayError::unavailable(error.to_string()))?;
     let mut request = client.request(
         reqwest::Method::from_bytes(method.as_str().as_bytes())
-            .map_err(|error| error.to_string())?,
+            .map_err(|error| GatewayError::unavailable(error.to_string()))?,
         url,
     );
     for (name, value) in headers.iter() {
@@ -584,8 +618,8 @@ async fn proxy_inner(
         .body(bytes)
         .send()
         .await
-        .map_err(|error| format!("AI Sidecar 请求失败：{error}"))?;
-    forward_response_tracked(upstream, Some(guard))
+        .map_err(|error| GatewayError::unavailable(format!("AI Sidecar 请求失败：{error}")))?;
+    forward_response_tracked(upstream, Some(guard)).map_err(GatewayError::unavailable)
 }
 
 fn is_hop_by_hop(name: &str, headers: &HeaderMap) -> bool {
@@ -968,6 +1002,48 @@ mod tests {
         assert_eq!(cancel_calls.load(Ordering::SeqCst), 1);
         assert!(gateway.running_port().is_none());
         server.abort();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn oversized_request_body_returns_payload_too_large_instead_of_503() {
+        let root = std::env::temp_dir().join(format!("trailsnap-gateway-limit-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let gateway = AIGateway::new(root.clone(), root.clone(), std::process::id());
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "ai_gateway::tests::sidecar_sleep_fixture",
+                "--ignored",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
+        let child = command.spawn().unwrap();
+        *gateway.sidecar.lock().unwrap() = Some(SidecarProcess { child, port: 9 });
+
+        let chunk = axum::body::Bytes::from(vec![b'a'; 1024 * 1024]);
+        let stream = futures_util::stream::iter((0..129).map(move |_| Ok::<_, std::io::Error>(chunk.clone())));
+        let response = proxy(
+            State(gateway.clone()),
+            Method::POST,
+            "/classification/".parse().unwrap(),
+            HeaderMap::new(),
+            Body::from_stream(stream),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let payload: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 64 * 1024).await.unwrap())
+                .unwrap();
+        assert!(payload["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("length limit exceeded"));
+        gateway.stop_sidecar();
         fs::remove_dir_all(root).unwrap();
     }
 }

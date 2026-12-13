@@ -9,7 +9,7 @@ import math
 import hashlib
 import tempfile
 from uuid import UUID, uuid4
-from app.utils.image_loading import open_image, Image, IMAGE_EXTENSIONS
+from app.utils.image_loading import open_image, Image, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from pillow_heif import register_heif_opener
 
 from app.core.config_manager import config_manager
@@ -337,7 +337,7 @@ class BasicTaskStrategy(BaseTaskStrategy):
             meta = res['meta']
             ext = os.path.splitext(res['file_name'])[1]
             file_type = FileType.image
-            if ext.lower() in ['.mp4', '.mov', '.avi', '.mkv', '.webm']:
+            if ext.lower() in VIDEO_EXTENSIONS:
                 file_type = FileType.video
             if data['is_live_photo'] or res.get('is_motion_photo'):
                 file_type = FileType.live_photo
@@ -464,6 +464,7 @@ class BasicTaskStrategy(BaseTaskStrategy):
                     processed_photos[str(data['photo_id'])] = {
                         'path': data['file_path'],
                         'owner_id': user_id,
+                        'file_type': getattr(data.get('photo'), 'file_type', None),
                         'raw_metadata': data.get('raw_metadata'),
                         'metadata': data.get('metadata'),
                         'is_pre_created': data.get('is_pre_created', False),
@@ -562,6 +563,11 @@ class BasicTaskStrategy(BaseTaskStrategy):
                 payload['raw_metadata_version'] = 1
                 payload['raw_metadata'] = _json_safe_metadata(info['raw_metadata'])
             db.add(Task(type=TaskType.EXTRACT_METADATA, payload=payload, priority=DEFAULT_PRIORITIES[TaskType.EXTRACT_METADATA], status=TaskStatus.PENDING, owner_id=owner_id))
+            effective_file_type = getattr(db_photo, 'file_type', None)
+            if not isinstance(effective_file_type, FileType):
+                effective_file_type = info.get('file_type')
+            if effective_file_type == FileType.video:
+                continue
             # 2. Face Recognition Task
             db.add(Task(type=TaskType.RECOGNIZE_FACE, payload={'file_path': file_path, 'photo_id': photo_id}, priority=DEFAULT_PRIORITIES[TaskType.RECOGNIZE_FACE], status=TaskStatus.PENDING, owner_id=owner_id))
             # 3. OCR Task

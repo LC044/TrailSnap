@@ -211,6 +211,22 @@ def test_get_available_photo_path_falls_back_to_original(isolated_storage, tmp_p
     assert found == str(original)
 
 
+def test_get_available_photo_path_does_not_fall_back_to_raw_video(isolated_storage, tmp_path):
+    user_id = uuid.uuid4()
+    file_id = uuid.uuid4()
+    video = tmp_path / "corrupt.mp4"
+    video.write_bytes(b"raw-video")
+
+    assert get_available_photo_path(user_id, file_id, str(video)) is None
+
+    compact = str(file_id).replace("-", "")
+    preview = isolated_storage / "thumbnails" / compact[:2] / compact[2:4] / f"{compact}.webp"
+    preview.parent.mkdir(parents=True, exist_ok=True)
+    preview.write_bytes(b"webp-frame")
+
+    assert get_available_photo_path(user_id, file_id, str(video)) == str(preview)
+
+
 def test_get_available_photo_path_returns_none_when_all_paths_are_missing(isolated_storage):
     assert get_available_photo_path(uuid.uuid4(), uuid.uuid4(), None) is None
 

@@ -400,10 +400,12 @@ def get_preview_path(user_id: UUID, file_id: UUID) -> Optional[str]:
 
 
 def get_available_photo_path(user_id: UUID, file_id: UUID, original_path: Optional[str]) -> Optional[str]:
-    """Return an existing preview, using the original if generation failed."""
+    """Return an existing preview, using the original image if generation failed."""
     preview_path = get_preview_path(user_id, file_id)
     if preview_path and os.path.exists(preview_path):
         return preview_path
+    if original_path and os.path.splitext(original_path)[1].lower() in VIDEO_EXTENSIONS:
+        return None
     if original_path and os.path.exists(original_path):
         return original_path
     return None
