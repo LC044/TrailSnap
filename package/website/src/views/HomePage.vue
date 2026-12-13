@@ -9,16 +9,15 @@
     </div>
 
     <!-- 杂志式刊头 Masthead -->
-    <header class="lm-home-head">
+    <header class="lm-home-head journal-index-header">
       <div class="lm-home-heading">
-        <p class="lm-eyebrow lm-home-date">
-          <span class="lm-home-pulse" aria-hidden="true"></span>
-          <time :datetime="todayKey">{{ todayLabel }}</time>
-          <span class="lm-home-mood">· {{ solarMood }}</span>
-        </p>
         <div class="lm-home-title-row">
-          <h1 class="lm-display lm-home-title ts-mask" style="--ts-mask-delay: 80ms"><span>影像手记</span></h1>
-          <span class="lm-home-vol lm-mono hidden sm:inline-flex">EDITION {{ today.getFullYear() }}</span>
+          <h1 class="journal-page-title lm-home-title ts-mask" style="--ts-mask-delay: 80ms"><span>影像手记</span></h1>
+          <p class="lm-eyebrow lm-home-date hidden sm:inline-flex">
+            <span class="lm-home-pulse" aria-hidden="true"></span>
+            <time :datetime="todayKey">{{ todayLabel }}</time>
+            <span class="lm-home-mood">· {{ solarMood }}</span>
+          </p>
         </div>
       </div>
 
@@ -44,8 +43,8 @@
         <button
           type="button"
           class="lm-home-round"
-          :aria-label="isDarkMode ? `切换为${currentSkin === 'warm' ? '暖调银盐' : '晨曦纸本'}` : '切换为曜石暗房'"
-          :title="isDarkMode ? `切换为${currentSkin === 'warm' ? '暖调银盐' : '晨曦纸本'}` : '切换为曜石暗房'"
+          :aria-label="isDarkMode ? `切换为${currentSkin === 'warm' ? '暖调银盐' : '经典灰白'}` : '切换为曜石暗房'"
+          :title="isDarkMode ? `切换为${currentSkin === 'warm' ? '暖调银盐' : '经典灰白'}` : '切换为曜石暗房'"
           @click="setMode(isDarkMode ? 'light' : 'dark')"
         >
           <Sun v-if="isDarkMode" class="text-amber-400" />
@@ -527,7 +526,7 @@ const solarMood = computed(() => {
 })
 
 const exploreLinks = [
-  { href: '/annual-report', label: '年度回忆录', desc: '翻阅一年的高光数据画卷', icon: CalendarDays },
+  { href: '/annual-report', label: '2026 年度报告', desc: '开启 16 幕光影旷野与专属分享海报', icon: CalendarDays },
   { href: '/ticket', label: '旅程票夹', desc: '珍藏车票与登机牌存根', icon: Ticket },
   { href: '/moon', label: '月迹月相', desc: '收集不同夜晚拍下的月光', icon: Moon },
   { href: '/swipe-filter', label: '断舍离闪筛', desc: '左右轻滑清理冗余底片', icon: Layers },

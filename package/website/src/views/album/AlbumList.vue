@@ -1,9 +1,8 @@
 <template>
-  <div class="ts-browse-page album-library mx-auto w-full max-w-screen-2xl px-[var(--ts-page-gutter)] pb-6">
+  <div class="ts-browse-page album-library mx-auto w-full max-w-screen-2xl px-[var(--ts-page-gutter)] pb-8">
     <!-- Header -->
-    <div class="ts-browse-header album-masthead flex items-end justify-between gap-3">
+    <header class="journal-index-header album-masthead mb-4 md:mb-6 flex items-center justify-between gap-3">
       <div class="min-w-0">
-        <p class="lm-eyebrow mb-1.5">COLLECTIONS · 影集与回忆</p>
         <h1 class="journal-page-title">相册</h1>
       </div>
       <div class="flex items-center gap-2 shrink-0">
@@ -33,7 +32,7 @@
     </AdaptiveMenu>
         </div>
       </div>
-    </div>
+    </header>
 
     <div v-if="showAlbumSearch" class="album-searchbox">
       <Search aria-hidden="true" />
@@ -980,7 +979,6 @@ const onAlbumTouchStart = (album: Album, event: TouchEvent) => {
 .album-book-more { display: grid; position: absolute; top: 7px; right: 7px; width: 44px; height: 44px; place-items: center; border-radius: 50%; color: #f8fafc; background: rgb(15 23 42 / 68%); }
 .album-book-more:hover { background: #1e293b; }
 .album-book-more svg { width: 19px; }
-.album-masthead { margin-bottom: 16px; padding-block: 24px 14px; border-bottom: 1px solid var(--ts-color-divider); }
 .album-create-button { background: var(--ts-journal-action); color: white; }
 .album-create-button:hover { background: var(--ts-journal-action-hover); color: white; }
 .album-sections > section + section { border-top: 1px solid var(--ts-color-divider); padding-top: 14px; }
@@ -1002,7 +1000,6 @@ const onAlbumTouchStart = (album: Album, event: TouchEvent) => {
   .album-book-more { top: 4px; right: 4px; }
   /* Leave part of the next square cover visible to invite horizontal swiping. */
   .album-library { --album-cover-columns: 2.6; --album-cover-gap: 10px; }
-  .album-library .album-masthead { margin-bottom: 10px; padding-block: 14px 8px; }
   .album-sections { gap: 16px; }
   .album-sections > section > h2 { margin-bottom: 4px; }
   .album-sections > section > h2 > :is(button, a) { position: relative; min-height: 36px; }

@@ -2,48 +2,78 @@
   <div class="ts-settings-page">
     <SettingsPageHeader title="个人资料" description="管理头像、昵称与账号信息" />
 
-    <div class="ts-surface ts-settings-panel">
-      <el-form label-position="top" :model="form" class="max-w-md" @submit.prevent="handleSave">
-        <!-- Avatar Section -->
-        <el-form-item label="头像">
-          <div class="flex flex-col items-start gap-3">
-            <el-avatar :size="80" :src="toServerUrl(form.avatar || defaultAvatar)" class="border-2 border-gray-200 dark:border-gray-700" />
-            <div class="flex flex-col gap-2">
-              <div class="ts-form-actions">
-                <el-upload
-                  :auto-upload="true"
-                  :show-file-list="false"
-                  accept="image/*"
-                  :http-request="handleUploadAvatar"
-                >
-                  <el-button type="primary" plain :loading="uploading || savingAvatar" :disabled="saving || uploading || savingAvatar">本地上传</el-button>
-                </el-upload>
-                <el-button :disabled="saving || uploading || savingAvatar" @click="showGallerySelector = true">从图库选择</el-button>
-              </div>
-              <span class="text-xs text-gray-500 dark:text-gray-400">支持本地上传或从图库选择，确认后自动保存</span>
-            </div>
+    <form class="ts-surface ts-settings-panel" @submit.prevent="handleSave">
+      <!-- 头像与身份横幅行 -->
+      <div class="flex flex-col gap-4 pb-6 border-b ts-divider sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex min-w-0 items-center gap-4">
+          <el-avatar
+            :size="72"
+            :src="toServerUrl(form.avatar || defaultAvatar)"
+            class="shrink-0 border-2 border-gray-200 dark:border-gray-700"
+          />
+          <div class="min-w-0">
+            <p class="truncate text-base font-semibold text-gray-900 dark:text-gray-100">
+              {{ form.nickname || form.username || '我的账号' }}
+            </p>
+            <p v-if="form.username" class="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">
+              @{{ form.username }}
+            </p>
+            <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+              支持本地上传或从图库选择，确认后自动保存
+            </p>
           </div>
-        </el-form-item>
-
-        <el-form-item label="用户名">
-          <el-input v-model="form.username" disabled />
-          <span class="text-xs text-gray-500 dark:text-gray-400 mt-1">用户名不可修改</span>
-        </el-form-item>
-
-        <el-form-item label="邮箱">
-          <el-input v-model="form.email" disabled />
-          <span class="text-xs text-gray-500 dark:text-gray-400 mt-1">邮箱暂不支持修改</span>
-        </el-form-item>
-
-        <el-form-item label="昵称">
-          <el-input v-model="form.nickname" placeholder="请输入昵称" />
-        </el-form-item>
-
-        <div class="mt-2 flex flex-wrap items-center justify-end gap-3 border-t ts-divider pt-3">
-          <el-button type="primary" @click="handleSave" :loading="saving" :disabled="uploading || savingAvatar">保存修改</el-button>
         </div>
-      </el-form>
-    </div>
+
+        <div class="ts-form-actions shrink-0">
+          <el-upload
+            :auto-upload="true"
+            :show-file-list="false"
+            accept="image/*"
+            :http-request="handleUploadAvatar"
+          >
+            <el-button type="primary" plain :loading="uploading || savingAvatar" :disabled="saving || uploading || savingAvatar">本地上传</el-button>
+          </el-upload>
+          <el-button :disabled="saving || uploading || savingAvatar" @click="showGallerySelector = true">从图库选择</el-button>
+        </div>
+      </div>
+
+      <!-- 双栏对齐资料行 -->
+      <div class="divide-y divide-[var(--ts-color-divider)]">
+        <div class="grid gap-2 py-5 sm:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] sm:items-center sm:gap-6">
+          <div class="min-w-0">
+            <label for="profile-nickname" class="block text-sm font-medium text-gray-900 dark:text-gray-100">昵称</label>
+            <p class="ts-muted mt-1 text-xs leading-5">用于导航栏与成员列表展示</p>
+          </div>
+          <div class="min-w-0 max-w-lg">
+            <el-input id="profile-nickname" v-model="form.nickname" placeholder="请输入昵称" />
+          </div>
+        </div>
+
+        <div class="grid gap-2 py-5 sm:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] sm:items-center sm:gap-6">
+          <div class="min-w-0">
+            <label for="profile-username" class="block text-sm font-medium text-gray-900 dark:text-gray-100">用户名</label>
+            <p class="ts-muted mt-1 text-xs leading-5">登录账号标识，创建后不可修改</p>
+          </div>
+          <div class="min-w-0 max-w-lg">
+            <el-input id="profile-username" v-model="form.username" disabled />
+          </div>
+        </div>
+
+        <div class="grid gap-2 py-5 sm:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] sm:items-center sm:gap-6">
+          <div class="min-w-0">
+            <label for="profile-email" class="block text-sm font-medium text-gray-900 dark:text-gray-100">邮箱</label>
+            <p class="ts-muted mt-1 text-xs leading-5">绑定账号邮箱，暂不支持修改</p>
+          </div>
+          <div class="min-w-0 max-w-lg">
+            <el-input id="profile-email" v-model="form.email" disabled />
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-end gap-3 border-t ts-divider pt-4">
+        <el-button type="primary" native-type="submit" :loading="saving" :disabled="uploading || savingAvatar">保存修改</el-button>
+      </div>
+    </form>
 
     <PhotoSelectorDialog
       v-model="showGallerySelector"

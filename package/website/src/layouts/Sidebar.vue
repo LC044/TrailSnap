@@ -422,7 +422,7 @@ const uiStore = useUiStore()
 const notificationStore = useNotificationStore()
 const { isDarkMode, currentSkin, setMode } = injectTheme()
 const { onNavPointerEnter, onNavPointerLeave, onNavPointerDown } = useNavPrefetch()
-const lightSkinLabel = computed(() => (currentSkin.value === 'warm' ? '暖调银盐' : '晨曦纸本'))
+const lightSkinLabel = computed(() => (currentSkin.value === 'warm' ? '暖调银盐' : '经典灰白'))
 
 const toggleDarkroom = () => {
   setMode(isDarkMode.value ? 'light' : 'dark')

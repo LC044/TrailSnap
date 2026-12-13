@@ -109,3 +109,14 @@ test('PWA space follows actual banner height and clears on dismissal', () => {
   assert.match(read('styles/ui.css'), /--ts-pwa-prompt-space/)
   assert.match(read('views/Settings.vue'), /--ts-pwa-prompt-space/)
 })
+
+test('desktop settings delegates page scrolling to ts-main-scroll with a stable global scrollbar gutter', () => {
+  const source = read('views/Settings.vue')
+  assert.doesNotMatch(source, /settings-shell[^"]*md:overflow-y-auto/)
+  assert.match(source, /settings-shell[^"]*relative[^"]*overflow-hidden[^"]*md:h-auto[^"]*md:min-h-full[^"]*md:overflow-visible/)
+  assert.match(source, /settings-workspace[^"]*md:max-w-screen-2xl[^"]*md:px-\[var\(--ts-page-gutter\)\]/)
+  assert.match(
+    read('layouts/MainLayout.vue'),
+    /\.ts-main-scroll:not\(:has\(\.location-immersive,\s*\.photo-diary-mode\)\)\s*\{\s*scrollbar-gutter:\s*stable;/,
+  )
+})

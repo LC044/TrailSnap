@@ -934,7 +934,7 @@ const onStageWheel = (e: WheelEvent) => {
   }, 140)
 }
 
-const { isDarkMode, currentTheme } = injectTheme()
+const { isDarkMode, currentSkin, currentTheme } = injectTheme()
 const isDark = isDarkMode
 
 type MapRouteLine = { coords: [[number, number], [number, number]]; fromName: string; toName: string }
@@ -1226,7 +1226,7 @@ const exportMapImage = () => {
   const url = myMap.getDataURL({
     type: 'png',
     pixelRatio: 3,
-    backgroundColor: isDark.value ? '#090c12' : '#f1eee8',
+    backgroundColor: isDark.value ? '#090c12' : currentSkin.value === 'warm' ? '#f1eee8' : '#f5f6f8',
   })
   const link = document.createElement('a')
   link.href = url
@@ -1437,8 +1437,8 @@ const renderMap = (
       },
       labelLayout: { hideOverlap: true },
       itemStyle: {
-        areaColor: isDarkMode ? '#151d2b' : '#e7e2d7',
-        borderColor: isDarkMode ? 'rgba(148, 163, 184, 0.22)' : '#cbc3b4',
+        areaColor: isDarkMode ? '#151d2b' : currentSkin.value === 'warm' ? '#e7e2d7' : '#e2e8f0',
+        borderColor: isDarkMode ? 'rgba(148, 163, 184, 0.22)' : currentSkin.value === 'warm' ? '#cbc3b4' : '#cbd5e1',
         borderWidth: props.level === 'district' ? 0.45 : 0.8,
       },
       emphasis: {
@@ -1482,10 +1482,10 @@ const renderMap = (
         }
         return `<div style="font-weight:700;font-size:13px">${params.name}</div><div style="font-size:11.5px;margin-top:2px">收录影像 <b>${count.toLocaleString()}</b> 张</div>`
       },
-      backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 254, 251, 0.96)',
-      borderColor: isDarkMode ? 'rgba(148, 163, 184, 0.24)' : 'rgba(28, 25, 23, 0.1)',
+      backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.94)' : currentSkin.value === 'warm' ? 'rgba(255, 254, 251, 0.96)' : 'rgba(255, 255, 255, 0.96)',
+      borderColor: isDarkMode ? 'rgba(148, 163, 184, 0.24)' : currentSkin.value === 'warm' ? 'rgba(28, 25, 23, 0.1)' : 'rgba(15, 23, 42, 0.1)',
       textStyle: {
-        color: isDarkMode ? '#f1f5f9' : '#1c1917',
+        color: isDarkMode ? '#f1f5f9' : currentSkin.value === 'warm' ? '#1c1917' : '#111827',
       },
     },
     visualMap: {
@@ -1665,7 +1665,7 @@ watch(() => props.hoveredRegion, (next, prev) => {
   if (next) highlightMapRegion(next, true)
 })
 
-watch([isDark, currentTheme], () => {
+watch([isDark, currentSkin, currentTheme], () => {
   if (props.viewMode === 'map' && myMap) {
     if (cachedMapData) {
       const geo = getGeoOption()
