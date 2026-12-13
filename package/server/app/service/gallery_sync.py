@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import and_, or_
-from sqlalchemy.orm import Query, Session
+from sqlalchemy.orm import Query, Session, attributes
 
 from app.db.models.photo import Photo
 from app.db.models.task import INTERACTIVE_TASK_PRIORITY, Task, TaskStatus, TaskType
@@ -61,6 +61,10 @@ def import_allowed(user: User, path: str) -> bool:
     return any(contains(root, path) for root in external_roots(user) + managed_roots(user))
 
 
+_DEFAULT_IMPORT_ALLOWED = import_allowed
+CANCELLED_SOURCE_ERROR = '照片来源已移除或文件已失效'
+
+
 def owned_path_tasks(db: Session, owner_id: UUID) -> Query:
     """Include legacy tasks whose owner lives only in their JSON payload."""
     return db.query(Task).filter(
@@ -71,15 +75,31 @@ def owned_path_tasks(db: Session, owner_id: UUID) -> Query:
 
 
 def cancel_path_tasks(db: Session, owner_id: UUID, predicate: Callable[[str], bool]) -> int:
-    count = 0
-    for task in owned_path_tasks(db, owner_id).all():
-        path = (task.payload or {}).get('file_path')
-        if path and predicate(path):
-            task.status = TaskStatus.CANCELLED
-            task.error = '照片来源已移除或文件已失效'
-            count += 1
+    file_path_col = Task.payload['file_path'].as_string()
+    rows = (
+        owned_path_tasks(db, owner_id)
+        .filter(file_path_col.isnot(None))
+        .with_entities(Task.id, file_path_col)
+        .all()
+    )
+    matched_ids = [task_id for task_id, path in rows if path and predicate(path)]
+    if not matched_ids:
+        return 0
+    for offset in range(0, len(matched_ids), 500):
+        chunk = matched_ids[offset:offset + 500]
+        db.query(Task).filter(Task.id.in_(chunk)).update(
+            {Task.status: TaskStatus.CANCELLED, Task.error: CANCELLED_SOURCE_ERROR},
+            synchronize_session=False,
+        )
+    identity_map = getattr(db, 'identity_map', None)
+    if identity_map:
+        matched_set = set(matched_ids)
+        for instance in list(identity_map.values()):
+            if isinstance(instance, Task) and instance.id in matched_set:
+                attributes.set_committed_value(instance, 'status', TaskStatus.CANCELLED)
+                attributes.set_committed_value(instance, 'error', CANCELLED_SOURCE_ERROR)
     db.flush()
-    return count
+    return len(matched_ids)
 
 
 def delete_index(db: Session, owner_id: UUID, photos: Iterable[Photo]) -> int:
