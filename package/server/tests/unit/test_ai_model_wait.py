@@ -445,3 +445,76 @@ def test_real_backlog_wait_is_scoped_and_visible(face_sqlite_session, monkeypatc
     with patch.object(state, "get_model_wait_reason") as probe:
         assert worker._execute_batch_sync([{"id": rows[2].id, "type": rows[2].type}]) == ([], None)
         probe.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", [413, 503])
+async def test_payload_limit_errors_fail_without_infinite_model_wait(status_code):
+    response = SimpleNamespace(
+        status=status_code,
+        text=AsyncMock(return_value='{"detail":"读取 AI 请求失败：length limit exceeded"}'),
+    )
+    error = await state.ai_response_error(response)
+    worker = task_worker.TaskWorker()
+
+    assert not error.startswith(state.AI_SERVICE_RETRY_PREFIX)
+    assert not worker._is_model_preparing_error(error)
+    assert not worker._is_retryable_error(error)
+
+
+def test_service_unavailable_wait_releases_ai_phase_and_surfaces_waiting_reason(
+    face_sqlite_session, monkeypatch
+):
+    from uuid import uuid4
+    from app.crud.task import get_grouped_status
+    from app.db.models.task import Task
+
+    db = face_sqlite_session
+    owner = uuid4()
+    future = datetime.now() + timedelta(seconds=60)
+    service_err = f"{state.AI_SERVICE_RETRY_PREFIX}503），恢复后自动继续: sidecar restarting"
+    waiting_classify = Task(
+        type=TaskType.CLASSIFY_IMAGE,
+        owner_id=owner,
+        status=TaskStatus.PENDING,
+        priority=10,
+        error=service_err,
+        next_retry_at=future,
+        payload={},
+    )
+    ready_face = Task(
+        type=TaskType.RECOGNIZE_FACE,
+        owner_id=owner,
+        status=TaskStatus.PENDING,
+        priority=7,
+        payload={},
+    )
+    db.add_all([waiting_classify, ready_face])
+    db.commit()
+
+    groups = {row["category"]: row for row in get_grouped_status(db, set())}
+    assert groups[TaskType.CLASSIFY_IMAGE]["waiting_reason"] == service_err
+
+    monkeypatch.setattr(task_worker, "SessionLocal", lambda: db)
+    monkeypatch.setattr(db, "close", lambda: None)
+    worker = task_worker.TaskWorker()
+    worker.ai_phase_type = TaskType.CLASSIFY_IMAGE
+
+    batches = worker._fetch_tasks_to_queues_sync([TaskType.CLASSIFY_IMAGE, TaskType.RECOGNIZE_FACE], {})
+    assert worker.ai_phase_type == TaskType.RECOGNIZE_FACE
+    assert len(batches) == 1
+    assert batches[0][1][0]["type"] == TaskType.RECOGNIZE_FACE
+
+    waiting_classify.next_retry_at = datetime.now() - timedelta(seconds=1)
+    db.commit()
+    groups = {row["category"]: row for row in get_grouped_status(db, set())}
+    assert "waiting_reason" not in groups[TaskType.CLASSIFY_IMAGE]
+
+
+def test_iter_b64_batch_slices_isolates_oversized_item_from_neighbors():
+    images = ["a" * 10, "b" * 10, "X" * 100, "c" * 10, "d" * 10]
+    assert list(state.iter_b64_batch_slices(images, max_bytes=50)) == [
+        (0, 2),
+        (2, 3),
+        (3, 5),
+    ]

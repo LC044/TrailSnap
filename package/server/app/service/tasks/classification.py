@@ -1,4 +1,4 @@
-from app.service.ai_model_state import ai_response_error, inference_timeout_error
+from app.service.ai_model_state import ai_response_error, inference_timeout_error, iter_b64_batch_slices
 from app.service.disk_budget import disk_budget
 import traceback
 from uuid import UUID
@@ -151,16 +151,22 @@ class ClassifyImageStrategy(BaseTaskStrategy):
             # logger.info(f"valid tasks num: {len(valid_tasks)}")
             api_url = f"{config_manager.get_user_config(owner_id, db).ai.ai_api_url}/classification/"
             async with aiohttp.ClientSession() as session:
-                async with session.post(api_url, json={"images": b64_images}) as resp:
-                    if resp.status == 200:
-                        result_data = await resp.json()
-                        ai_results = result_data.get('results', [])
-                        ai_batch_results = await self._process_ai_results(valid_tasks, valid_photos, ai_results, photo_ids, db)
-                        results.extend(ai_batch_results)
-                    else:
-                        err_msg = await ai_response_error(resp)
-                        for task in valid_tasks:
-                            results.append({'task_id': task.id, 'task_type': task.type, 'status': 'failed', 'error': err_msg})
+                for start, end in iter_b64_batch_slices(b64_images):
+                    sub_tasks = valid_tasks[start:end]
+                    sub_photos = valid_photos[start:end]
+                    sub_photo_ids = [str(p.id) for p in sub_photos]
+                    async with session.post(api_url, json={"images": b64_images[start:end]}) as resp:
+                        if resp.status == 200:
+                            result_data = await resp.json()
+                            ai_results = result_data.get('results', [])
+                            ai_batch_results = await self._process_ai_results(
+                                sub_tasks, sub_photos, ai_results, sub_photo_ids, db
+                            )
+                            results.extend(ai_batch_results)
+                        else:
+                            err_msg = await ai_response_error(resp)
+                            for task in sub_tasks:
+                                results.append({'task_id': task.id, 'task_type': task.type, 'status': 'failed', 'error': err_msg})
 
         except Exception as e:
             db.rollback()
