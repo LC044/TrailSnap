@@ -21,6 +21,10 @@ class JobScheduler:
     """APScheduler ``BackgroundScheduler`` 的薄包装，集中管理调度生命周期。"""
 
     def __init__(self):
+        for logger_name in ("apscheduler", "apscheduler.scheduler", "apscheduler.executors.default"):
+            aps_logger = logging.getLogger(logger_name)
+            if aps_logger.level == logging.NOTSET:
+                aps_logger.setLevel(logging.WARNING)
         self._scheduler = BackgroundScheduler(
             job_defaults={
                 "coalesce": True,         # 错过的触发合并成一次

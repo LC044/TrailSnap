@@ -163,6 +163,11 @@ def setup_logging(filename="main"):
         logger.handlers = [queue_handler]
         logger.propagate = False
 
+    # Suppress high-frequency APScheduler routine execution logs (e.g. 2s watcher ticks)
+    # while preserving missed-run warnings and unhandled job exceptions.
+    for logger_name in ("apscheduler", "apscheduler.scheduler", "apscheduler.executors.default"):
+        logging.getLogger(logger_name).setLevel(logging.WARNING)
+
     return listener
 
 # Helper to easily log with operation context

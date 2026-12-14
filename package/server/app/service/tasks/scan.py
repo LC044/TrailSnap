@@ -23,8 +23,15 @@ from app.service.gallery_availability import directory_identity, gallery_mounts,
 
 def _within_roots(path: str, roots: List[str]) -> bool:
     """Containment of already canonical keys; no filesystem access."""
-    return any(os.path.splitdrive(root)[0] == os.path.splitdrive(path)[0]
-               and os.path.commonpath([root, path]) == root for root in roots)
+    for root in roots:
+        if os.path.splitdrive(root)[0] != os.path.splitdrive(path)[0]:
+            continue
+        try:
+            if os.path.commonpath([root, path]) == root:
+                return True
+        except ValueError:
+            continue
+    return False
 
 def _compile_folder_patterns(patterns: Optional[List[str]]) -> List[re.Pattern]:
     """Compile valid folder-name exclusion patterns (regex)."""

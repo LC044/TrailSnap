@@ -118,3 +118,53 @@ def test_stop_swallows_shutdown_exception(fresh_scheduler):
         # Must not raise.
         fresh_scheduler.stop()
     assert fresh_scheduler._started is False
+
+
+def test_apscheduler_routine_info_logs_are_suppressed_while_warnings_remain(monkeypatch, tmp_path):
+    import json
+    import logging
+    from app.core import logger as logger_module
+
+    root = logging.getLogger()
+    named = ["uvicorn", "uvicorn.access", "uvicorn.error", "fastapi"]
+    aps_names = ["apscheduler", "apscheduler.scheduler", "apscheduler.executors.default"]
+    old_handlers = {name: list(logging.getLogger(name).handlers) for name in named}
+    old_levels = {name: logging.getLogger(name).level for name in aps_names}
+    old_root_handlers = list(root.handlers)
+    monkeypatch.setattr(logger_module, "LOG_DIR", str(tmp_path))
+
+    try:
+        for name in aps_names:
+            logging.getLogger(name).setLevel(logging.NOTSET)
+        scheduler = JobScheduler()
+        assert scheduler is not None
+        assert logging.getLogger("apscheduler.executors.default").getEffectiveLevel() >= logging.WARNING
+
+        listener = logger_module.setup_logging(filename="scheduler-noise")
+        logging.getLogger("apscheduler.executors.default").info(
+            'Running job "ExternalGalleryWatcher.tick (trigger: interval[0:00:02])"',
+        )
+        logging.getLogger("apscheduler.executors.default").info(
+            'Job "ExternalGalleryWatcher.tick" executed successfully',
+        )
+        logging.getLogger("apscheduler.executors.default").warning(
+            'Run time of job "ExternalGalleryWatcher.tick" was missed by 0:00:05',
+        )
+        logging.getLogger("app.service.scheduler").info("JobScheduler started.")
+        listener.stop()
+
+        log_files = list(tmp_path.glob("scheduler-noise-*.log"))
+        assert len(log_files) == 1
+        messages = [
+            json.loads(line)["message"]
+            for line in log_files[0].read_text(encoding="utf-8").splitlines()
+        ]
+        assert not any("Running job" in msg or "executed successfully" in msg for msg in messages)
+        assert any("was missed by" in msg for msg in messages)
+        assert "JobScheduler started." in messages
+    finally:
+        root.handlers = old_root_handlers
+        for name, handlers in old_handlers.items():
+            logging.getLogger(name).handlers = handlers
+        for name, level in old_levels.items():
+            logging.getLogger(name).setLevel(level)
