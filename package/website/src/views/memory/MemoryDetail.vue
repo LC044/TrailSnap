@@ -130,8 +130,41 @@
         <el-form-item label="标题"><el-input v-model="form.title" maxlength="255" show-word-limit /></el-form-item>
         <el-form-item label="故事"><el-input v-model="form.story" type="textarea" :rows="5" maxlength="50000" /></el-form-item>
         <div class="grid gap-3 sm:grid-cols-2">
-          <el-form-item label="开始时间"><UnifiedDatePicker v-model="form.start_time" type="datetime" class="!w-full" /></el-form-item>
-          <el-form-item label="结束时间"><UnifiedDatePicker v-model="form.end_time" type="datetime" class="!w-full" /></el-form-item>
+          <el-form-item label="开始日期">
+            <UnifiedDatePicker
+              v-model="form.start_date"
+              type="date"
+              format="YYYY年MM月DD日"
+              value-format="YYYY-MM-DD"
+              placeholder="选择开始日期"
+              :max="form.end_date || undefined"
+              class="!w-full"
+              @change="handleStartDateChange"
+            />
+          </el-form-item>
+          <el-form-item label="结束日期">
+            <UnifiedDatePicker
+              v-model="form.end_date"
+              type="date"
+              format="YYYY年MM月DD日"
+              value-format="YYYY-MM-DD"
+              placeholder="选择结束日期"
+              :min="form.start_date || undefined"
+              class="!w-full"
+              @change="handleEndDateChange"
+            />
+          </el-form-item>
+        </div>
+        <div
+          v-if="form.start_date || form.end_date"
+          class="-mt-1 mb-4 rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 dark:border-gray-700 dark:bg-gray-800/70"
+        >
+          <el-checkbox v-model="form.sync_photos_by_time" @change="handleSyncToggle">
+            同步更新该日期范围内的关联照片
+          </el-checkbox>
+          <p class="mt-0.5 pl-6 text-xs text-gray-500 dark:text-gray-400">
+            开启后会按所选自然日重新纳入图库照片并移出范围外照片；保存后仍可手动选择移除多余照片。
+          </p>
         </div>
         <el-form-item label="地点（用顿号分隔）"><el-input v-model="form.places" placeholder="杭州、西湖" /></el-form-item>
         <el-form-item label="封面">
@@ -168,9 +201,10 @@ import { useAppBack } from '@/composables/useAppBack'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, CalendarDays, Check, CheckCircle2, Circle, Images, ListChecks, MapPin, MoreHorizontal, Network, Pencil, Play, Sparkles, Split, Trash2, Users } from 'lucide-vue-next'
 import { memoryApi } from '@/api/memory'
-import type { MemoryItem, MemoryPhoto } from '@/types/memory'
+import type { MemoryItem, MemoryPhoto, MemoryUpdatePayload } from '@/types/memory'
 import type { AlbumImage } from '@/types/album'
 import { thumbnailUrl } from '@/utils/mediaUrl'
+import { formatPickerDate, parsePickerDate } from '@/utils/pickerDate'
 import { toServerUrl } from '@/config/server'
 import PhotoLightbox from '@/components/PhotoLightbox.vue'
 
@@ -196,7 +230,22 @@ const splitVisible = ref(false)
 const splitIndex = ref(1)
 const splitTitles = ref(['第一段记忆', '第二段记忆'])
 const splitting = ref(false)
-const form = reactive({ title: '', story: '', start_time: null as Date | null, end_time: null as Date | null, places: '', cover_photo_id: '' })
+const form = reactive({
+  title: '',
+  story: '',
+  start_date: '',
+  end_date: '',
+  sync_photos_by_time: false,
+  places: '',
+  cover_photo_id: '',
+})
+const initialDates = reactive({ start: '', end: '' })
+let syncTouchedByUser = false
+
+function extractLocalDay(value: string | null | undefined): string {
+  if (!value) return ''
+  return formatPickerDate(parsePickerDate(value), 'YYYY-MM-DD')
+}
 
 const photoGroups = computed(() => {
   const groups = new Map<string, MemoryPhoto[]>()
@@ -230,8 +279,8 @@ const isStoryGenerating = computed(() => generatingStory.value || memory.value?.
 
 function formatRange(start: string | null, end: string | null) {
   if (!start) return '时间待确认'
-  const first = new Date(start).toLocaleDateString('zh-CN')
-  const last = end ? new Date(end).toLocaleDateString('zh-CN') : first
+  const first = parsePickerDate(start).toLocaleDateString('zh-CN')
+  const last = end ? parsePickerDate(end).toLocaleDateString('zh-CN') : first
   return first === last ? first : `${first} — ${last}`
 }
 async function load() {
@@ -261,28 +310,81 @@ function scheduleStoryPoll() {
     }
   }, 2500)
 }
+function syncAutoToggle() {
+  if (syncTouchedByUser) return
+  const hasAnyDate = Boolean(form.start_date || form.end_date)
+  const changed = form.start_date !== initialDates.start || form.end_date !== initialDates.end
+  form.sync_photos_by_time = hasAnyDate && changed
+}
+function handleStartDateChange(val: string | null) {
+  form.start_date = val || ''
+  if (form.start_date && !form.end_date) {
+    form.end_date = form.start_date
+  }
+  syncAutoToggle()
+}
+function handleEndDateChange(val: string | null) {
+  form.end_date = val || ''
+  if (form.end_date && !form.start_date) {
+    form.start_date = form.end_date
+  }
+  syncAutoToggle()
+}
+function handleSyncToggle() {
+  syncTouchedByUser = true
+}
 function openEdit() {
   if (!memory.value) return
+  const startDay = extractLocalDay(memory.value.start_time)
+  const endDay = extractLocalDay(memory.value.end_time) || startDay
+  initialDates.start = startDay
+  initialDates.end = endDay
+  syncTouchedByUser = false
   form.title = memory.value.title
   form.story = memory.value.story || ''
-  form.start_time = memory.value.start_time ? new Date(memory.value.start_time) : null
-  form.end_time = memory.value.end_time ? new Date(memory.value.end_time) : null
+  form.start_date = startDay
+  form.end_date = endDay
+  form.sync_photos_by_time = false
   form.places = memory.value.places.map(item => item.name).join('、')
   form.cover_photo_id = memory.value.cover_photo_id || ''
   editVisible.value = true
 }
 async function saveEdit() {
   if (!memory.value || !form.title.trim()) return
+  if (form.start_date && form.end_date && form.start_date > form.end_date) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
   saving.value = true
   try {
-    memory.value = await memoryApi.update(memory.value.id, {
-      title: form.title.trim(), story: form.story,
-      start_time: form.start_time?.toISOString(), end_time: form.end_time?.toISOString(),
+    const datesChanged = form.start_date !== initialDates.start || form.end_date !== initialDates.end
+    const payload: MemoryUpdatePayload = {
+      title: form.title.trim(),
+      story: form.story,
       place_names: form.places.split(/[、,，]/).map(item => item.trim()).filter(Boolean),
-      cover_photo_id: form.cover_photo_id || undefined,
-    })
+    }
+    if (datesChanged || form.sync_photos_by_time) {
+      const startDay = form.start_date || form.end_date
+      const endDay = form.end_date || form.start_date
+      if (startDay) {
+        payload.start_time = `${startDay}T00:00:00`
+        payload.end_time = `${endDay}T23:59:59`
+        if (form.sync_photos_by_time) {
+          payload.sync_photos_by_time = true
+        }
+      } else {
+        payload.start_time = undefined
+        payload.end_time = undefined
+      }
+    }
+    if (form.cover_photo_id && form.cover_photo_id !== (memory.value.cover_photo_id || '')) {
+      payload.cover_photo_id = form.cover_photo_id
+    }
+    memory.value = await memoryApi.update(memory.value.id, payload)
     editVisible.value = false
     ElMessage.success('记忆已更新')
+  } catch {
+    // Request interceptor displays API error detail; guard against unhandled rejection.
   } finally { saving.value = false }
 }
 async function confirmMemory() { if (memory.value) { memory.value = await memoryApi.confirm(memory.value.id); ElMessage.success('已保存为我的记忆') } }
@@ -377,7 +479,7 @@ onUnmounted(() => { disposed = true; if (storyPollTimer) clearTimeout(storyPollT
 <style scoped>
 .memory-spread-page { width: 100%; max-width: 1540px; min-height: 100%; margin-inline: auto; padding: 14px var(--ts-page-gutter) 38px; }
 .memory-spread-controls, .memory-spread-tools { display: flex; align-items: center; gap: 8px; }
-.memory-spread-controls { justify-content: space-between; margin-bottom: 14px; }
+.memory-spread-controls { position: sticky; top: 0; z-index: 20; justify-content: space-between; margin: -14px calc(-1 * var(--ts-page-gutter)) 14px; padding: 10px var(--ts-page-gutter); background: color-mix(in srgb, var(--ts-color-page) 86%, transparent); backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%); }
 .memory-tool { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--ts-color-border); border-radius: 999px; background: var(--ts-color-surface); color: var(--ts-color-text); white-space: nowrap; font-size: 13px; font-weight: 600; transition: background-color 180ms ease; }
 .memory-tool:hover, .memory-tool[aria-pressed='true'] { background: var(--ts-color-surface-muted); }
 .memory-tool:disabled { cursor: wait; opacity: .6; }

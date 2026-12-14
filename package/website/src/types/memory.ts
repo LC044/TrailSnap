@@ -92,3 +92,7 @@ export interface MemoryCreatePayload {
   ticket_refs?: Array<{ type: 'train' | 'flight'; id: string }>
   origin?: 'manual' | 'album' | 'agent'
 }
+
+export interface MemoryUpdatePayload extends Partial<MemoryCreatePayload> {
+  sync_photos_by_time?: boolean
+}

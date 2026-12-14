@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta, timezone
 from typing import Iterable
 from uuid import UUID
 
@@ -343,9 +343,103 @@ def _set_tickets(db: Session, memory: Memory, owner_id: UUID | str, refs: list[d
     memory.tickets = links
 
 
+def _to_naive_local(value: datetime | None) -> datetime | None:
+    """Normalize aware timestamps to naive local wall-clock time to match Photo.photo_time."""
+    if value is None or value.tzinfo is None:
+        return value
+    if value.utcoffset() == timedelta(0):
+        return value.astimezone().replace(tzinfo=None)
+    return value.replace(tzinfo=None)
+
+
+def _sync_photos_for_date_range(db: Session, memory: Memory, owner_id: UUID) -> None:
+    anchor_start = memory.start_time or memory.end_time
+    anchor_end = memory.end_time or memory.start_time
+    if not anchor_start or not anchor_end:
+        raise HTTPException(status_code=400, detail="请先设置开始和结束日期后再同步照片")
+
+    start_day = anchor_start.date()
+    end_day = anchor_end.date()
+    if start_day > end_day:
+        raise HTTPException(status_code=400, detail="开始时间不能晚于结束时间")
+
+    window_start = datetime.combine(start_day, time.min)
+    window_end = datetime.combine(end_day + timedelta(days=1), time.min)
+
+    retained_by_id: dict[UUID, MemoryPhoto] = {}
+    for link in memory.photo_links:
+        photo = link.photo
+        if (
+            photo is not None
+            and not photo.is_deleted
+            and photo.photo_time is not None
+            and window_start <= photo.photo_time < window_end
+        ):
+            retained_by_id[link.photo_id] = link
+
+    base_query = db.query(Photo).filter(
+        Photo.owner_id == owner_id,
+        Photo.is_deleted.is_(False),
+        visible_photo(),
+        Photo.photo_time.isnot(None),
+        Photo.photo_time >= window_start,
+        Photo.photo_time < window_end,
+    )
+    non_screenshot_photos = (
+        base_query.filter(
+            or_(Photo.image_type.is_(None), Photo.image_type != ImageType.SCREENSHOT)
+        )
+        .order_by(Photo.photo_time.asc(), Photo.id.asc())
+        .all()
+    )
+
+    merged_photos: dict[UUID, Photo] = {link.photo_id: link.photo for link in retained_by_id.values()}
+    for photo in non_screenshot_photos:
+        merged_photos.setdefault(photo.id, photo)
+
+    if not merged_photos:
+        fallback_photos = base_query.order_by(Photo.photo_time.asc(), Photo.id.asc()).all()
+        for photo in fallback_photos:
+            merged_photos.setdefault(photo.id, photo)
+
+    if not merged_photos:
+        raise HTTPException(status_code=400, detail="所选日期范围内没有可关联的照片")
+
+    ordered_photos = sorted(
+        merged_photos.values(),
+        key=lambda item: (item.photo_time or datetime.min, str(item.id)),
+    )
+    is_confirmed = memory.status == MemoryStatus.CONFIRMED
+    new_links: list[MemoryPhoto] = []
+    for index, photo in enumerate(ordered_photos):
+        existing_link = retained_by_id.get(photo.id)
+        if existing_link is not None:
+            existing_link.sort_order = index
+            if is_confirmed:
+                existing_link.is_confirmed = True
+            new_links.append(existing_link)
+        else:
+            new_links.append(
+                MemoryPhoto(
+                    photo=photo,
+                    source="user_added",
+                    is_confirmed=is_confirmed,
+                    sort_order=index,
+                )
+            )
+    memory.photo_links = new_links
+
+    valid_ids = [photo.id for photo in ordered_photos]
+    if memory.cover_photo_id not in set(valid_ids):
+        memory.cover_photo_id = _choose_cover(db, valid_ids)
+        memory.cover_source = "system"
+
+
 def create(db: Session, owner_id: UUID, payload: MemoryCreate) -> Memory:
     photos = _owned_photos(db, owner_id, payload.photo_ids)
     times = [photo.photo_time for photo in photos if photo.photo_time]
+    start_time = _to_naive_local(payload.start_time) or (min(times) if times else None)
+    end_time = _to_naive_local(payload.end_time) or (max(times) if times else None)
     memory = Memory(
         owner_id=owner_id,
         status=MemoryStatus.CONFIRMED,
@@ -353,8 +447,8 @@ def create(db: Session, owner_id: UUID, payload: MemoryCreate) -> Memory:
         title=payload.title.strip(), title_source="user",
         story=payload.story, story_source="user" if payload.story else "system",
         cover_photo_id=payload.cover_photo_id or photos[0].id, cover_source="user",
-        start_time=payload.start_time or (min(times) if times else None),
-        end_time=payload.end_time or (max(times) if times else None),
+        start_time=start_time,
+        end_time=end_time,
         time_source="confirmed", confirmed_at=datetime.now(), confidence=1.0,
     )
     _set_photos(memory, photos, source="user_added", confirmed=True)
@@ -368,26 +462,35 @@ def create(db: Session, owner_id: UUID, payload: MemoryCreate) -> Memory:
 
 def update(db: Session, memory: Memory, owner_id: UUID, payload: MemoryUpdate) -> Memory:
     values = payload.model_dump(exclude_unset=True)
+    previous_cover_id = memory.cover_photo_id
+    sync_photos_by_time = bool(values.pop("sync_photos_by_time", False))
+
     if "title" in values:
         memory.title = values.pop("title").strip()
         memory.title_source = "user"
     if "story" in values:
         memory.story = values.pop("story")
         memory.story_source = "user"
-    if "cover_photo_id" in values:
-        cover_id = values.pop("cover_photo_id")
-        if cover_id and not any(link.photo_id == cover_id for link in memory.photo_links):
-            raise HTTPException(status_code=400, detail="封面必须属于记忆照片")
-        memory.cover_photo_id = cover_id
-        memory.cover_source = "user"
     if "start_time" in values or "end_time" in values:
         if "start_time" in values:
-            memory.start_time = values.pop("start_time")
+            memory.start_time = _to_naive_local(values.pop("start_time"))
         if "end_time" in values:
-            memory.end_time = values.pop("end_time")
+            memory.end_time = _to_naive_local(values.pop("end_time"))
         memory.time_source = "confirmed"
     if memory.start_time and memory.end_time and memory.start_time > memory.end_time:
         raise HTTPException(status_code=400, detail="开始时间不能晚于结束时间")
+    if sync_photos_by_time:
+        _sync_photos_for_date_range(db, memory, owner_id)
+    if "cover_photo_id" in values:
+        cover_id = values.pop("cover_photo_id")
+        in_links = any(link.photo_id == cover_id for link in memory.photo_links)
+        if sync_photos_by_time and cover_id == previous_cover_id and not in_links:
+            pass
+        else:
+            if cover_id and not in_links:
+                raise HTTPException(status_code=400, detail="封面必须属于记忆照片")
+            memory.cover_photo_id = cover_id
+            memory.cover_source = "user"
     if "place_names" in values:
         _set_places(memory, values.pop("place_names") or [], confirmed=True)
     if "person_ids" in values:

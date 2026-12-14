@@ -598,19 +598,10 @@ const searchPopupMaxHeight = computed(() => {
 const suggestions = ref<SearchSuggestion[]>([])
 const searchHints = ['海边日落', '猫咪', '雪景', '花园', '城市夜景']
 
-// AI 微服务预热标记（会话级，仅触发一次，避免后续真正搜索时模型冷启动延迟）
-let aiWarmupTriggered = false
+// AI 微服务预热：委托 searchService 统一按冷却窗口节流，后端空闲卸载后再次聚焦可重新预热
 const triggerAiWarmup = () => {
-  if (aiWarmupTriggered) return
-  aiWarmupTriggered = true
-  // fire-and-forget：发送一次极简语义搜索请求，激活后端的 embedding 调用链以预热 AI 微服务
-  searchService
-    .searchByText({ text: 'warmup', limit: 1 })
-    .catch((e) => {
-      // 预热失败不影响后续使用，重置标记以便下次 focus 再试一次
-      aiWarmupTriggered = false
-      console.warn('AI warmup failed:', e)
-    })
+  if (!userStore.token) return
+  void searchService.warmupSearch()
 }
 
 // 自定义导航项

@@ -30,6 +30,7 @@ class MemoryUpdate(BaseModel):
     cover_photo_id: UUID | None = None
     start_time: datetime | None = None
     end_time: datetime | None = None
+    sync_photos_by_time: bool = False
     place_names: list[str] | None = Field(default=None, max_length=20)
     person_ids: list[UUID] | None = Field(default=None, max_length=50)
     ticket_refs: list[dict[str, str]] | None = Field(default=None, max_length=50)

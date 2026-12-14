@@ -1,5 +1,5 @@
 import request from '@/utils/request'
-import type { MemoryCreatePayload, MemoryItem, MemoryListResponse, MemoryStatus } from '@/types/memory'
+import type { MemoryCreatePayload, MemoryItem, MemoryListResponse, MemoryStatus, MemoryUpdatePayload } from '@/types/memory'
 
 export const memoryApi = {
   async list(status: MemoryStatus, skip = 0, limit = 20) {
@@ -22,7 +22,7 @@ export const memoryApi = {
     return response.data
   },
 
-  async update(id: string, payload: Partial<MemoryCreatePayload>) {
+  async update(id: string, payload: MemoryUpdatePayload) {
     const response = await request.patch<MemoryItem>(`/api/memories/${id}`, payload)
     return response.data
   },
