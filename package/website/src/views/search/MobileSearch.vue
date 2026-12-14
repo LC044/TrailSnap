@@ -12,7 +12,7 @@
         </div>
       </div>
       <div class="search-lens-field relative min-w-0 mt-1">
-        <input ref="searchInputRef" v-model="searchText" type="search" aria-label="搜索照片" placeholder="描述画面意境、时间、地点或人物…" class="ts-input search-input w-full rounded-full pl-11 pr-11 shadow-sm" @input="onInput" @keydown.enter.prevent.stop="handleSearch" />
+        <input ref="searchInputRef" v-model="searchText" type="search" aria-label="搜索照片" placeholder="描述画面意境、时间、地点或人物…" class="ts-input search-input w-full rounded-full pl-11 pr-11 shadow-sm" @focus="triggerWarmup" @input="onInput" @keydown.enter.prevent.stop="handleSearch" />
         <Search class="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[var(--ts-journal-focus)]" />
         <button v-if="searchText" class="ts-icon-button ts-button-ghost absolute right-1 top-1/2 -translate-y-1/2 !h-9 !w-9 !rounded-full" aria-label="清空搜索" @click="clearSearch"><X class="h-4 w-4" /></button>
       </div>
@@ -176,6 +176,9 @@ const openModelSearch = () => {
 }
 const searchStore = useSearchStore()
 const albumStore = useAlbumStore()
+const triggerWarmup = () => {
+  void searchService.warmupSearch?.()
+}
 const showExamples = ref(true)
 const overviewLoading = ref(false)
 const overviewError = ref(false)
@@ -192,7 +195,10 @@ const loadOverview = async () => {
   catch { overviewError.value = true }
   finally { overviewLoading.value = false }
 }
-onMounted(loadOverview)
+onMounted(() => {
+  triggerWarmup()
+  void loadOverview()
+})
 const onGroupScroll = (id: keyof SmartAlbumOverview, event: Event) => {
   const element = event.target as HTMLElement
   if (element.scrollWidth - element.scrollLeft - element.clientWidth < 180) void albumStore.loadMoreSection(id)

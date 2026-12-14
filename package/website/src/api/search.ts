@@ -22,6 +22,22 @@ export interface TextSearchRequest {
   end_time?: string;
 }
 
+export const SEARCH_WARMUP_COOLDOWN_MS = 240_000;
+
+let lastSearchWarmAt = 0;
+let warmupPromise: Promise<void> | null = null;
+let nowProvider: () => number = () => Date.now();
+
+export function markSearchWarm(timestamp = nowProvider()) {
+  lastSearchWarmAt = timestamp;
+}
+
+export function resetSearchWarmupState(customNow?: () => number) {
+  lastSearchWarmAt = 0;
+  warmupPromise = null;
+  nowProvider = customNow ?? (() => Date.now());
+}
+
 const searchService = {
   /**
    * Search photos by text
@@ -30,7 +46,35 @@ const searchService = {
     const res = await request.post<SearchResult[]>('/api/search/text', data, {
       timeout: 60000
     });
+    if (!data.type) {
+      markSearchWarm();
+    }
     return res.data;
+  },
+
+  /**
+   * Fire-and-forget semantic search warmup with cooldown & in-flight deduplication.
+   * Re-warms after backend idle unload window (~5 min) while avoiding redundant requests.
+   */
+  warmupSearch(cooldownMs: number = SEARCH_WARMUP_COOLDOWN_MS): Promise<void> {
+    if (warmupPromise) return warmupPromise;
+    const now = nowProvider();
+    if (lastSearchWarmAt > 0 && now - lastSearchWarmAt < cooldownMs) {
+      return Promise.resolve();
+    }
+    warmupPromise = searchService
+      .searchByText({ text: 'warmup', limit: 1 })
+      .then(() => {
+        markSearchWarm();
+      })
+      .catch((err) => {
+        lastSearchWarmAt = 0;
+        console.warn('AI warmup failed:', err);
+      })
+      .finally(() => {
+        warmupPromise = null;
+      });
+    return warmupPromise;
   },
 
   /**

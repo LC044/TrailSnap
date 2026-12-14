@@ -25,35 +25,46 @@
     <ChapterShelf v-if="!isReview" class="memory-chapters" />
 
     <section ref="memoryResults" class="memory-results" aria-label="记忆列表" :aria-busy="store.loading">
-      <div v-if="isReview" class="memory-filters">
-        <nav aria-label="记忆状态">
-          <RouterLink v-for="tab in reviewTabs" :key="tab.status" :to="{ name: 'MemoryList', query: { status: tab.status } }" :aria-current="viewStatus === tab.status ? 'page' : undefined">
-            {{ tab.label }}<span>{{ store.counts[tab.status] }}</span>
+      <div v-if="isReview" class="memory-review-sticky">
+        <div class="memory-filters">
+          <nav aria-label="记忆状态">
+            <RouterLink v-for="tab in reviewTabs" :key="tab.status" :to="{ name: 'MemoryList', query: { status: tab.status } }" :aria-current="viewStatus === tab.status ? 'page' : undefined">
+              {{ tab.label }}<span>{{ store.counts[tab.status] }}</span>
+            </RouterLink>
+          </nav>
+          <div v-if="viewStatus === 'candidate'" class="memory-command-bar">
+            <button type="button" class="memory-command memory-discover" :aria-label="store.discovering ? '正在发现记忆' : '发现记忆'" :disabled="store.discovering" @click="runDiscovery">
+              <RefreshCw :class="{ 'motion-safe:animate-spin': store.discovering }" aria-hidden="true" /><span>{{ store.discovering ? '正在发现…' : '发现记忆' }}</span>
+            </button>
+            <button v-if="canSelect" type="button" class="memory-command memory-batch" :aria-label="selectMode ? '取消选择' : '批量合并'" :aria-pressed="selectMode" @click="toggleSelectMode">
+              <ListChecks aria-hidden="true" /><span>{{ selectMode ? '取消选择' : '批量合并' }}</span>
+            </button>
+          </div>
+        </div>
+        <div v-if="selectMode" class="memory-selection" data-testid="memory-merge-bar">
+          <span aria-live="polite">已选 {{ selectedIds.length }} 段记忆</span>
+          <div class="memory-command-bar">
+            <button type="button" class="ts-button ts-button-ghost ts-button-sm" @click="toggleSelectMode">取消选择</button>
+            <button type="button" class="ts-button ts-button-primary ts-button-sm" :disabled="selectedIds.length < 2" @click="openMerge">合并</button>
+          </div>
+        </div>
+      </div>
+      <template v-else>
+        <div class="memory-section-heading">
+          <h2>我的记忆 <span>{{ store.counts.confirmed }}</span></h2>
+          <RouterLink :to="{ name: 'MemoryList', query: { status: 'candidate' } }" class="memory-review-link">
+            <ListFilter aria-hidden="true" />整理记忆<ChevronRight aria-hidden="true" />
           </RouterLink>
-        </nav>
-        <div v-if="viewStatus === 'candidate'" class="memory-command-bar">
-          <button type="button" class="memory-command memory-discover" :aria-label="store.discovering ? '正在发现记忆' : '发现记忆'" :disabled="store.discovering" @click="runDiscovery">
-            <RefreshCw :class="{ 'motion-safe:animate-spin': store.discovering }" aria-hidden="true" /><span>{{ store.discovering ? '正在发现…' : '发现记忆' }}</span>
-          </button>
-          <button v-if="canSelect" type="button" class="memory-command memory-batch" :aria-label="selectMode ? '取消选择' : '批量合并'" :aria-pressed="selectMode" @click="toggleSelectMode">
-            <ListChecks aria-hidden="true" /><span>{{ selectMode ? '取消选择' : '批量合并' }}</span>
-          </button>
         </div>
-      </div>
-      <div v-else class="memory-section-heading">
-        <h2>我的记忆 <span>{{ store.counts.confirmed }}</span></h2>
-        <RouterLink :to="{ name: 'MemoryList', query: { status: 'candidate' } }" class="memory-review-link">
-          <ListFilter aria-hidden="true" />整理记忆<ChevronRight aria-hidden="true" />
-        </RouterLink>
-      </div>
 
-      <div v-if="selectMode" class="memory-selection">
-        <span aria-live="polite">已选 {{ selectedIds.length }} 段记忆</span>
-        <div class="memory-command-bar">
-          <button v-if="!isReview" type="button" class="ts-button ts-button-ghost" @click="toggleSelectMode">取消选择</button>
-          <button type="button" class="ts-button ts-button-secondary" :disabled="selectedIds.length < 2" @click="openMerge">合并</button>
+        <div v-if="selectMode" class="memory-selection memory-selection--sticky" data-testid="memory-merge-bar">
+          <span aria-live="polite">已选 {{ selectedIds.length }} 段记忆</span>
+          <div class="memory-command-bar">
+            <button type="button" class="ts-button ts-button-ghost ts-button-sm" @click="toggleSelectMode">取消选择</button>
+            <button type="button" class="ts-button ts-button-primary ts-button-sm" :disabled="selectedIds.length < 2" @click="openMerge">合并</button>
+          </div>
         </div>
-      </div>
+      </template>
       <div v-if="store.loading" :class="recordsClass" role="status" aria-label="正在加载记忆">
         <div v-for="index in 3" :key="index" class="memory-record-skeleton"></div>
       </div>
@@ -340,7 +351,9 @@ onMounted(() => {
 .memory-review-link:hover { color: var(--ts-color-text); background: var(--ts-color-surface-muted); }
 .memory-review-link svg { width: 15px; height: 15px; }
 
-.memory-filters { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 12px; padding-block: 5px; border-bottom: 1px solid var(--ts-color-divider); background: var(--ts-color-page); }
+.memory-review-sticky { position: sticky; top: 0; z-index: 20; margin-bottom: 12px; padding-bottom: 4px; background: color-mix(in srgb, var(--ts-color-page) 88%, transparent); backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%); }
+.memory-filters { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-block: 5px; border-bottom: 1px solid var(--ts-color-divider); }
+.memory-review-sticky .memory-selection { margin-top: 8px; margin-bottom: 4px; }
 .memory-filters nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .memory-filters nav a { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 0 10px; border-radius: 8px; color: var(--ts-color-text-secondary); font-size: 13px; white-space: nowrap; }
 .memory-filters nav a:hover, .memory-batch[aria-pressed='true'] { background: var(--ts-color-surface-muted); }
@@ -349,7 +362,8 @@ onMounted(() => {
 .memory-filters nav a span { border-radius: 5px; padding-inline: 5px; background: var(--ts-color-surface-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .memory-filters nav a[aria-current='page'] span { background: var(--ts-journal-active); }
 .memory-batch, .memory-discover { flex-shrink: 0; }
-.memory-selection { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 12px; padding: 6px 10px 6px 14px; border-radius: 10px; background: var(--ts-journal-active); font-size: 13px; }
+.memory-selection { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; padding: 8px 10px 8px 14px; border: 1px solid var(--ts-color-border); border-radius: 14px; background: color-mix(in srgb, var(--ts-color-surface-raised) 86%, var(--ts-journal-active)); box-shadow: var(--ts-shadow-glass); font-size: 13px; font-weight: 550; }
+.memory-selection--sticky { position: sticky; top: 8px; z-index: 20; backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%); }
 .memory-collection--review > :is(.memory-results, .memory-masthead) { max-width: 1020px; margin-inline: auto; }
 .memory-records { display: grid; gap: 8px; }
 .memory-records--gallery { grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px), 1fr)); gap: 14px; }

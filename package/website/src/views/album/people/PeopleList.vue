@@ -140,6 +140,105 @@
             <span>{{ isMergeMode ? '完成' : '编辑人物' }}</span>
           </button>
         </div>
+
+        <div
+          v-else-if="viewMode === 'group'"
+          v-glass-refraction
+          class="people-actions flex shrink-0 items-center justify-end ts-liquid-glass ts-glass-toolbar"
+        >
+          <div class="relative flex items-center">
+            <button
+              type="button"
+              aria-label="筛选合影人物"
+              :aria-expanded="groupFilterOpen"
+              data-testid="group-filter-btn"
+              class="people-filter-btn ts-glass-button"
+              :class="{ 'is-filter-active': hasGroupFilter }"
+              @click="groupFilterOpen = !groupFilterOpen"
+            >
+              <FilterIcon class="w-5 h-5" />
+            </button>
+
+            <AdaptiveMenu v-model="groupFilterOpen" title="筛选合影人物">
+              <div class="group-filter-panel">
+                <div class="flex items-center justify-between gap-2 px-1 pb-2 border-b border-[var(--ts-color-divider)]">
+                  <span class="text-xs font-medium text-gray-500 dark:text-gray-400">
+                    {{ hasGroupFilter ? `已选包含 ${groupIncludeIds.length} · 排除 ${groupExcludeIds.length}` : '勾选包含或排除的人物' }}
+                  </span>
+                  <button
+                    v-if="hasGroupFilter"
+                    type="button"
+                    class="text-xs font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
+                    @click="clearGroupFilter"
+                  >
+                    清空
+                  </button>
+                </div>
+
+                <div v-if="groupPeopleOptions.length > 6" class="pt-2">
+                  <input
+                    v-model="groupPersonQuery"
+                    type="search"
+                    aria-label="搜索合影人物"
+                    placeholder="搜索人物姓名…"
+                    class="ts-input w-full !min-h-9 !py-1.5 !text-xs"
+                  />
+                </div>
+
+                <div
+                  v-if="groupPeopleOptions.length === 0"
+                  class="py-6 text-center text-xs text-gray-500 dark:text-gray-400"
+                >
+                  暂无可筛选的合影人物
+                </div>
+                <div
+                  v-else-if="visibleGroupPeopleOptions.length === 0"
+                  class="py-6 text-center text-xs text-gray-500 dark:text-gray-400"
+                >
+                  未找到匹配的人物
+                </div>
+                <div v-else class="group-filter-list mt-1.5 max-h-72 overflow-y-auto space-y-1 pr-0.5">
+                  <div
+                    v-for="person in visibleGroupPeopleOptions"
+                    :key="person.id"
+                    class="group-filter-row flex items-center justify-between gap-2 rounded-xl px-2 py-1.5"
+                  >
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
+                        {{ person.name }}
+                      </p>
+                      <p class="text-[11px] text-gray-500 dark:text-gray-400">
+                        {{ person.groupCount }} 组合影
+                      </p>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-1" role="group" :aria-label="`${person.name}筛选方式`">
+                      <button
+                        type="button"
+                        class="group-filter-pill"
+                        :class="{ 'is-include': groupIncludeIds.includes(person.id) }"
+                        :aria-pressed="groupIncludeIds.includes(person.id)"
+                        :aria-label="`包含 ${person.name}`"
+                        @click="toggleGroupInclude(person.id)"
+                      >
+                        包含
+                      </button>
+                      <button
+                        type="button"
+                        class="group-filter-pill"
+                        :class="{ 'is-exclude': groupExcludeIds.includes(person.id) }"
+                        :aria-pressed="groupExcludeIds.includes(person.id)"
+                        :aria-label="`排除 ${person.name}`"
+                        @click="toggleGroupExclude(person.id)"
+                      >
+                        排除
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </AdaptiveMenu>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -219,6 +318,42 @@
 
     <!-- 合影：组合相册卡片（移动端单列，封面 3:4） -->
     <template v-else>
+      <div
+        v-if="hasGroupFilter && groupAlbums.length > 0"
+        class="mb-4 flex flex-wrap items-center gap-2"
+        data-testid="group-active-filters"
+      >
+        <button
+          v-for="id in groupIncludeIds"
+          :key="`inc-${id}`"
+          type="button"
+          class="group-active-chip group-active-chip--include"
+          :aria-label="`取消包含 ${groupPersonNameMap.get(id) || '未命名'}`"
+          @click="toggleGroupInclude(id)"
+        >
+          <span>包含：{{ groupPersonNameMap.get(id) || '未命名' }}</span>
+          <XIcon class="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+        <button
+          v-for="id in groupExcludeIds"
+          :key="`exc-${id}`"
+          type="button"
+          class="group-active-chip group-active-chip--exclude"
+          :aria-label="`取消排除 ${groupPersonNameMap.get(id) || '未命名'}`"
+          @click="toggleGroupExclude(id)"
+        >
+          <span>排除：{{ groupPersonNameMap.get(id) || '未命名' }}</span>
+          <XIcon class="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="px-2 py-1 text-xs font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100"
+          @click="clearGroupFilter"
+        >
+          清空筛选
+        </button>
+      </div>
+
       <div v-if="!groupLoaded && groupLoading" class="group-grid">
         <div v-for="i in 6" :key="i" class="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700">
           <div class="w-full aspect-[3/4] bg-gray-200 dark:bg-gray-800 animate-pulse"></div>
@@ -234,9 +369,24 @@
         <p class="text-sm opacity-60">识别到多人同框的照片后会自动显示在此处</p>
       </div>
 
+      <div v-else-if="filteredGroupAlbums.length === 0" class="flex flex-col items-center justify-center h-[50vh] text-gray-500 dark:text-gray-400">
+        <div class="p-6 rounded-full bg-gray-100 dark:bg-gray-900 mb-4">
+          <FilterIcon class="w-10 h-10 opacity-25" />
+        </div>
+        <p class="text-lg font-medium text-gray-800 dark:text-gray-200">没有符合筛选条件的合影</p>
+        <p class="text-sm opacity-70 mt-1">尝试减少包含人物或取消排除条件</p>
+        <button
+          type="button"
+          class="ts-button ts-button-secondary ts-button-sm mt-4"
+          @click="clearGroupFilter"
+        >
+          清空筛选
+        </button>
+      </div>
+
       <div v-else class="group-grid">
         <button
-          v-for="album in groupAlbums"
+          v-for="album in filteredGroupAlbums"
           :key="groupAlbumKey(album)"
           type="button"
           class="group text-left rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-sm transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
@@ -342,8 +492,10 @@ import {
   Eye as EyeIcon,
   EyeOff as EyeOffIcon,
   Filter as FilterIcon,
-  Trash2 as TrashIcon, 
+  Trash2 as TrashIcon,
+  X as XIcon,
   EditIcon} from 'lucide-vue-next'
+import AdaptiveMenu from '@/components/ui/AdaptiveMenu.vue'
 import IdentityEditDialog from '@/components/IdentityEditDialog.vue'
 import FaceRescanDialog from '@/components/FaceRescanDialog.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
@@ -389,12 +541,114 @@ const groupAlbums = ref<GroupAlbumItem[]>([])
 const groupLoaded = ref(false)
 const groupDirty = ref(false)
 const soloLoaded = ref(false)
+const groupFilterOpen = ref(false)
+const groupPersonQuery = ref('')
+const groupIncludeIds = ref<string[]>([])
+const groupExcludeIds = ref<string[]>([])
+
+interface GroupPersonOption {
+  id: string
+  name: string
+  groupCount: number
+}
+
+const groupPeopleOptions = computed<GroupPersonOption[]>(() => {
+  const map = new Map<string, GroupPersonOption>()
+  for (const album of groupAlbums.value) {
+    for (const member of album.identities) {
+      const id = member.identity_id
+      const name = member.identity_name?.trim() || '未命名'
+      const existing = map.get(id)
+      if (existing) {
+        existing.groupCount += 1
+        if (existing.name === '未命名' && name !== '未命名') {
+          existing.name = name
+        }
+      } else {
+        map.set(id, { id, name, groupCount: 1 })
+      }
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => {
+    const aNamed = a.name !== '未命名' ? 1 : 0
+    const bNamed = b.name !== '未命名' ? 1 : 0
+    if (aNamed !== bNamed) return bNamed - aNamed
+    if (a.groupCount !== b.groupCount) return b.groupCount - a.groupCount
+    return a.name.localeCompare(b.name, 'zh-CN')
+  })
+})
+
+const groupPersonNameMap = computed(() => {
+  const map = new Map<string, string>()
+  for (const item of groupPeopleOptions.value) {
+    map.set(item.id, item.name)
+  }
+  return map
+})
+
+const visibleGroupPeopleOptions = computed(() => {
+  const keyword = groupPersonQuery.value.trim().toLowerCase()
+  if (!keyword) return groupPeopleOptions.value
+  return groupPeopleOptions.value.filter(item => item.name.toLowerCase().includes(keyword))
+})
+
+const hasGroupFilter = computed(
+  () => groupIncludeIds.value.length > 0 || groupExcludeIds.value.length > 0,
+)
+
+const toggleGroupInclude = (personId: string) => {
+  const idx = groupIncludeIds.value.indexOf(personId)
+  if (idx > -1) {
+    groupIncludeIds.value.splice(idx, 1)
+  } else {
+    groupIncludeIds.value.push(personId)
+    const exIdx = groupExcludeIds.value.indexOf(personId)
+    if (exIdx > -1) groupExcludeIds.value.splice(exIdx, 1)
+  }
+}
+
+const toggleGroupExclude = (personId: string) => {
+  const idx = groupExcludeIds.value.indexOf(personId)
+  if (idx > -1) {
+    groupExcludeIds.value.splice(idx, 1)
+  } else {
+    groupExcludeIds.value.push(personId)
+    const inIdx = groupIncludeIds.value.indexOf(personId)
+    if (inIdx > -1) groupIncludeIds.value.splice(inIdx, 1)
+  }
+}
+
+const clearGroupFilter = () => {
+  groupIncludeIds.value = []
+  groupExcludeIds.value = []
+  groupPersonQuery.value = ''
+}
+
+const filteredGroupAlbums = computed(() => {
+  if (!hasGroupFilter.value) return groupAlbums.value
+  const include = groupIncludeIds.value
+  const excludeSet = new Set(groupExcludeIds.value)
+  return groupAlbums.value.filter((album) => {
+    const memberIds = new Set(album.identities.map(i => i.identity_id))
+    for (const reqId of include) {
+      if (!memberIds.has(reqId)) return false
+    }
+    for (const id of memberIds) {
+      if (excludeSet.has(id)) return false
+    }
+    return true
+  })
+})
+
 const peopleHeaderCountText = computed(() => {
   if (viewMode.value === 'solo') {
     if (!soloLoaded.value || identities.value.length === 0) return ''
     return `共 ${identities.value.length.toLocaleString('zh-CN')} 位`
   }
   if (!groupLoaded.value || groupAlbums.value.length === 0) return ''
+  if (hasGroupFilter.value) {
+    return `筛选 ${filteredGroupAlbums.value.length.toLocaleString('zh-CN')} / ${groupAlbums.value.length.toLocaleString('zh-CN')} 组`
+  }
   return `共 ${groupAlbums.value.length.toLocaleString('zh-CN')} 组`
 })
 let soloFetchSeq = 0
@@ -417,6 +671,7 @@ const switchView = (mode: PeopleViewMode, persist = true) => {
   // 离开批量模式，避免残留选中态
   isMergeMode.value = false
   selectedIds.value = []
+  groupFilterOpen.value = false
   if (mode === 'group') {
     if (!groupLoaded.value) {
       const cached = peekCachedGroupAlbums()
@@ -453,6 +708,9 @@ const fetchGroupAlbums = async ({ silent = false }: { silent?: boolean } = {}) =
     const list = await faceApi.listGroupAlbums()
     if (seq !== groupFetchSeq) return
     groupAlbums.value = list
+    const validIds = new Set(list.flatMap(album => album.identities.map(i => i.identity_id)))
+    groupIncludeIds.value = groupIncludeIds.value.filter(id => validIds.has(id))
+    groupExcludeIds.value = groupExcludeIds.value.filter(id => validIds.has(id))
     groupLoaded.value = true
     groupDirty.value = false
     syncedGroupFacesRev = currentFacesDomainRevision()
@@ -976,8 +1234,91 @@ onActivated(() => {
   background: var(--ts-journal-active);
 }
 
+.people-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  margin-inline: calc(-1 * var(--ts-page-gutter));
+  padding-inline: var(--ts-page-gutter);
+  background: color-mix(in srgb, var(--ts-color-page) 86%, transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+
 .people-actions.is-merging {
   gap: 0.5rem;
+}
+
+.group-filter-panel {
+  width: min(300px, 84vw);
+  padding: 4px 2px;
+}
+
+@media (max-width: 767px) {
+  .group-filter-panel {
+    width: 100%;
+  }
+}
+
+.group-filter-row:hover {
+  background: var(--ts-color-surface-muted);
+}
+
+.group-filter-pill {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--ts-color-border);
+  background: var(--ts-color-surface);
+  color: var(--ts-color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 150ms ease;
+}
+
+.group-filter-pill:hover {
+  border-color: var(--ts-journal-focus);
+  color: var(--ts-color-text);
+}
+
+.group-filter-pill.is-include {
+  border-color: transparent;
+  background: var(--ts-journal-action, var(--theme-primary));
+  color: #ffffff;
+}
+
+.group-filter-pill.is-exclude {
+  border-color: color-mix(in srgb, var(--ts-color-danger) 45%, transparent);
+  background: color-mix(in srgb, var(--ts-color-danger) 14%, var(--ts-color-surface));
+  color: var(--ts-color-danger);
+}
+
+.group-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  transition: opacity 150ms ease;
+}
+
+.group-active-chip:hover {
+  opacity: 0.85;
+}
+
+.group-active-chip--include {
+  border: 1px solid rgba(var(--theme-rgb, 14, 165, 233), 0.35);
+  background: var(--ts-journal-active);
+  color: var(--ts-journal-accent-text);
+}
+
+.group-active-chip--exclude {
+  border: 1px solid color-mix(in srgb, var(--ts-color-danger) 35%, transparent);
+  background: color-mix(in srgb, var(--ts-color-danger) 12%, var(--ts-color-surface));
+  color: var(--ts-color-danger);
 }
 
 @media (min-width: 768px) {

@@ -469,6 +469,9 @@ watch(
   (open) => {
     if (open) {
       activeIndex.value = 0
+      if (userStore.token) {
+        void searchService.warmupSearch()
+      }
       void nextTick(() => inputRef.value?.focus())
     } else {
       query.value = ''

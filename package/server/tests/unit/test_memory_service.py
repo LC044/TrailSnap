@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -7,7 +7,7 @@ from app.db.models.memory import MemoryStatus
 from app.db.models.photo import FileType, ImageType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.user import User
-from app.schemas.memory import MemoryCreate, MemorySplitPart, MemorySplitRequest
+from app.schemas.memory import MemoryCreate, MemorySplitPart, MemorySplitRequest, MemoryUpdate
 from app.service import memory as memory_service
 
 
@@ -162,3 +162,108 @@ def test_merge_and_split_keep_sources_for_audit(face_sqlite_session):
     assert [len(item.photo_links) for item in split] == [2, 2]
     assert all(item.status == MemoryStatus.CONFIRMED for item in split)
     assert memory_service.get_owned(db, merged.id, owner.id).status == MemoryStatus.SUPERSEDED
+
+
+def test_memory_update_preserves_local_dates_without_timezone_drift(face_sqlite_session):
+    db = face_sqlite_session
+    owner = _user(db, "memory-tz-owner")
+    p1 = _photo(db, owner.id, datetime(2026, 5, 1, 2, 30), 1)
+    p2 = _photo(db, owner.id, datetime(2026, 5, 2, 6, 15), 2)
+    db.commit()
+
+    row = memory_service.create(db, owner.id, MemoryCreate(
+        title="五一出行",
+        photo_ids=[p1.id, p2.id],
+    ))
+    assert row.start_time == datetime(2026, 5, 1, 2, 30)
+    assert row.end_time == datetime(2026, 5, 2, 6, 15)
+
+    # Editing non-date fields leaves timestamps completely untouched
+    row = memory_service.update(db, row, owner.id, MemoryUpdate(title="五一杭州行", story="天气晴好"))
+    assert row.start_time == datetime(2026, 5, 1, 2, 30)
+    assert row.end_time == datetime(2026, 5, 2, 6, 15)
+
+    # Explicit non-UTC offset preserves intended local calendar wall-clock time
+    tz_cn = timezone(timedelta(hours=8))
+    row = memory_service.update(
+        db,
+        row,
+        owner.id,
+        MemoryUpdate(
+            start_time=datetime(2026, 5, 1, 0, 0, tzinfo=tz_cn),
+            end_time=datetime(2026, 5, 2, 23, 59, 59, tzinfo=tz_cn),
+        ),
+    )
+    assert row.start_time.tzinfo is None
+    assert row.end_time.tzinfo is None
+    assert row.start_time == datetime(2026, 5, 1, 0, 0)
+    assert row.end_time == datetime(2026, 5, 2, 23, 59, 59)
+
+
+def test_memory_update_syncs_photos_by_day_range_and_rotates_stale_cover(face_sqlite_session):
+    db = face_sqlite_session
+    owner = _user(db, "memory-sync-owner")
+    stranger = _user(db, "memory-sync-stranger")
+
+    day1_a = _photo(db, owner.id, datetime(2026, 5, 1, 9, 0), 1)
+    day1_b = _photo(db, owner.id, datetime(2026, 5, 1, 18, 0), 2)
+    day2_camera = _photo(db, owner.id, datetime(2026, 5, 2, 11, 20), 3, city=None)
+    day2_screenshot = _photo(db, owner.id, datetime(2026, 5, 2, 12, 0), 4)
+    day2_screenshot.image_type = ImageType.SCREENSHOT
+    day3_late = _photo(db, owner.id, datetime(2026, 5, 3, 23, 40), 5)
+    _photo(db, stranger.id, datetime(2026, 5, 2, 15, 0), 99)
+    db.commit()
+
+    row = memory_service.create(
+        db,
+        owner.id,
+        MemoryCreate(
+            title="五一第一天",
+            photo_ids=[day1_a.id, day1_b.id],
+            cover_photo_id=day1_a.id,
+        ),
+    )
+
+    # Without sync_photos_by_time, changing dates keeps existing photo_links
+    row = memory_service.update(
+        db,
+        row,
+        owner.id,
+        MemoryUpdate(
+            start_time=datetime(2026, 5, 2, 0, 0),
+            end_time=datetime(2026, 5, 3, 23, 59, 59),
+            sync_photos_by_time=False,
+        ),
+    )
+    assert {link.photo_id for link in row.photo_links} == {day1_a.id, day1_b.id}
+
+    # With sync_photos_by_time=True (and unchanged old cover_photo_id passed along),
+    # photos sync to May 2..3 (excluding screenshots and stranger photos) and cover auto-rotates
+    row = memory_service.update(
+        db,
+        row,
+        owner.id,
+        MemoryUpdate(
+            start_time=datetime(2026, 5, 2, 0, 0),
+            end_time=datetime(2026, 5, 3, 23, 59, 59),
+            sync_photos_by_time=True,
+            cover_photo_id=day1_a.id,
+        ),
+    )
+    synced_ids = [link.photo_id for link in sorted(row.photo_links, key=lambda l: l.sort_order)]
+    assert synced_ids == [day2_camera.id, day3_late.id]
+    assert row.cover_photo_id in {day2_camera.id, day3_late.id}
+
+    # Empty date range rejects sync rather than leaving a 0-photo memory
+    with pytest.raises(Exception) as exc_info:
+        memory_service.update(
+            db,
+            row,
+            owner.id,
+            MemoryUpdate(
+                start_time=datetime(2026, 5, 10, 0, 0),
+                end_time=datetime(2026, 5, 11, 23, 59, 59),
+                sync_photos_by_time=True,
+            ),
+        )
+    assert getattr(exc_info.value, "status_code", None) == 400
