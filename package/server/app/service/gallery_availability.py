@@ -50,11 +50,47 @@ def gallery_mounts(root, inventory):
     }
 
 
+def is_windows_drive_root_device(mount_key: str, device: object) -> bool:
+    """Return whether ``device`` is a bare Windows drive-letter placeholder matching ``mount_key``."""
+    if not (len(mount_key) == 3 and mount_key[0].isascii() and mount_key[0].isalpha()
+            and mount_key[1] == ":" and mount_key[2] in ("\\", "/")):
+        return False
+    if not isinstance(device, str):
+        return False
+    stripped = device.rstrip("\\/")
+    return len(stripped) == 2 and stripped.lower() == mount_key[:2].lower()
+
+
+def is_windows_volume_guid(device: object) -> bool:
+    return isinstance(device, str) and device.lower().startswith("\\\\?\\volume{")
+
+
+def is_legacy_windows_drive_mount(mount_key: str, expected_identity: object, current_identity: object) -> bool:
+    """Return whether ``expected_identity`` is a pre-listvolumes bare drive entry upgraded to a Volume GUID."""
+    if (not isinstance(expected_identity, (list, tuple)) or len(expected_identity) != 2
+            or not isinstance(current_identity, (list, tuple)) or len(current_identity) != 2):
+        return False
+    exp_device, exp_fs = expected_identity
+    cur_device, cur_fs = current_identity
+    if exp_fs and cur_fs and str(exp_fs).lower() != str(cur_fs).lower():
+        return False
+    return is_windows_drive_root_device(mount_key, exp_device) and is_windows_volume_guid(cur_device)
+
+
+def mount_matches(mount_key: str, expected_identity: object, current_identity: object) -> bool:
+    if current_identity is None:
+        return False
+    return current_identity == expected_identity or is_legacy_windows_drive_mount(
+        mount_key, expected_identity, current_identity,
+    )
+
+
 def unavailable_mounts(root, expected, current):
     root_key = gallery_path_key(root)
     return {
         root_key if contains_key(path, root_key) else path
-        for path, identity in expected.items() if current.get(path) != identity
+        for path, identity in expected.items()
+        if not mount_matches(path, identity, current.get(path))
     }
 
 
