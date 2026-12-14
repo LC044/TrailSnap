@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 const ts = require('typescript')
-const { ref, reactive, computed } = require('vue')
+const { ref, reactive, computed, watch } = require('vue')
 
 const srcRoot = path.resolve(__dirname, '../../src')
 
@@ -242,6 +242,7 @@ test('AC-04: PeopleList group album filter supports include intersection, exclud
   const context = {
     ref,
     computed,
+    watch,
     nextTick: async () => {},
     onMounted() {},
     onActivated() {},
@@ -250,6 +251,7 @@ test('AC-04: PeopleList group album filter supports include intersection, exclud
     useRouter: () => ({ push() {} }),
     faceApi: { listGroupAlbums: async () => [], listIdentities: async () => [] },
     mergeIdentityPatch: (a, b) => ({ ...a, ...b }),
+    peekCachedIdentity: () => null,
     peekCachedIdentitiesList: () => null,
     peekCachedGroupAlbums: () => null,
     privacyApi: { movePerson: async () => ({ data: 0 }) },
@@ -358,6 +360,11 @@ test('AC-04: PeopleList group album filter supports include intersection, exclud
   assert.equal(p.hasGroupFilter.value, false)
   assert.equal(p.filteredGroupAlbums.value.length, 4)
   assert.equal(p.peopleHeaderCountText.value, '共 4 组')
+
+  // Regression guard: filter panel fits 100% of AdaptiveMenu container without horizontal overflow, and renders PersonAvatar for unnamed faces
+  assert.match(peopleSource, /:global\(\.ts-desktop-menu:has\(\.group-filter-panel\)\)/)
+  assert.match(peopleSource, /\.group-filter-panel\s*\{[\s\S]*?width:\s*100%;/)
+  assert.match(peopleSource, /<PersonAvatar :person="person\.avatarPerson"/)
 })
 
 test('AC-05: PeopleList toolbar/merge bar and MemoryList merge bar are sticky across desktop and mobile viewports', () => {

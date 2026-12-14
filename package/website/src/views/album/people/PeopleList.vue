@@ -197,19 +197,22 @@
                 >
                   未找到匹配的人物
                 </div>
-                <div v-else class="group-filter-list mt-1.5 max-h-72 overflow-y-auto space-y-1 pr-0.5">
+                <div v-else class="group-filter-list mt-1.5 max-h-72 overflow-y-auto overflow-x-hidden space-y-1 pr-0.5">
                   <div
                     v-for="person in visibleGroupPeopleOptions"
                     :key="person.id"
-                    class="group-filter-row flex items-center justify-between gap-2 rounded-xl px-2 py-1.5"
+                    class="group-filter-row flex min-w-0 items-center justify-between gap-2.5 rounded-xl px-2 py-1.5"
                   >
-                    <div class="min-w-0 flex-1">
-                      <p class="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
-                        {{ person.name }}
-                      </p>
-                      <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                        {{ person.groupCount }} 组合影
-                      </p>
+                    <div class="flex min-w-0 flex-1 items-center gap-2.5">
+                      <PersonAvatar :person="person.avatarPerson" class="!w-9 !h-9 shrink-0 !border" />
+                      <div class="min-w-0 flex-1">
+                        <p class="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
+                          {{ person.name }}
+                        </p>
+                        <p class="truncate text-[11px] text-gray-500 dark:text-gray-400">
+                          {{ person.groupCount }} 组合影
+                        </p>
+                      </div>
                     </div>
                     <div class="flex shrink-0 items-center gap-1" role="group" :aria-label="`${person.name}筛选方式`">
                       <button
@@ -331,6 +334,7 @@
           :aria-label="`取消包含 ${groupPersonNameMap.get(id) || '未命名'}`"
           @click="toggleGroupInclude(id)"
         >
+          <PersonAvatar :person="groupAvatarMap.get(id) || { cover_photo: null }" class="!w-5 !h-5 shrink-0 !border-0 -ml-1" />
           <span>包含：{{ groupPersonNameMap.get(id) || '未命名' }}</span>
           <XIcon class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
@@ -342,6 +346,7 @@
           :aria-label="`取消排除 ${groupPersonNameMap.get(id) || '未命名'}`"
           @click="toggleGroupExclude(id)"
         >
+          <PersonAvatar :person="groupAvatarMap.get(id) || { cover_photo: null }" class="!w-5 !h-5 shrink-0 !border-0 -ml-1" />
           <span>排除：{{ groupPersonNameMap.get(id) || '未命名' }}</span>
           <XIcon class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
@@ -475,9 +480,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onActivated, nextTick } from 'vue'
+import { computed, ref, watch, onMounted, onActivated, nextTick } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { faceApi, mergeIdentityPatch, peekCachedIdentitiesList, peekCachedGroupAlbums } from '@/api/face'
+import { faceApi, mergeIdentityPatch, peekCachedIdentity, peekCachedIdentitiesList, peekCachedGroupAlbums } from '@/api/face'
 import { privacyApi } from '@/api/privacy'
 import { usePrivacyStore } from '@/stores/privacy'
 import type { FaceIdentity, CoverPhotoInfo, GroupAlbumItem } from '@/types/album'
@@ -545,14 +550,52 @@ const groupFilterOpen = ref(false)
 const groupPersonQuery = ref('')
 const groupIncludeIds = ref<string[]>([])
 const groupExcludeIds = ref<string[]>([])
+const groupAvatarIdentities = ref<FaceIdentity[]>([])
+let groupAvatarFetching = false
+
+const ensureGroupFilterAvatars = async () => {
+  if (soloLoaded.value || groupAvatarFetching || groupAvatarIdentities.value.length > 0) return
+  const cached = peekCachedIdentitiesList(1, 100, ['named', 'unnamed'])
+  if (cached?.length) {
+    groupAvatarIdentities.value = cached
+    return
+  }
+  groupAvatarFetching = true
+  try {
+    groupAvatarIdentities.value = await faceApi.listIdentities(1, 200, ['named', 'unnamed'])
+  } catch {
+    // Fallback user icon renders cleanly if avatar prefetch fails
+  } finally {
+    groupAvatarFetching = false
+  }
+}
+
+watch(groupFilterOpen, (open) => {
+  if (open) {
+    void ensureGroupFilterAvatars()
+  }
+})
+
+const groupAvatarMap = computed(() => {
+  const map = new Map<string, Pick<FaceIdentity, 'cover_photo'>>()
+  for (const item of groupAvatarIdentities.value) {
+    map.set(item.id, { cover_photo: item.cover_photo })
+  }
+  for (const item of identities.value) {
+    map.set(item.id, { cover_photo: item.cover_photo })
+  }
+  return map
+})
 
 interface GroupPersonOption {
   id: string
   name: string
   groupCount: number
+  avatarPerson: Pick<FaceIdentity, 'cover_photo'>
 }
 
 const groupPeopleOptions = computed<GroupPersonOption[]>(() => {
+  const avatarLookup = groupAvatarMap.value
   const map = new Map<string, GroupPersonOption>()
   for (const album of groupAlbums.value) {
     for (const member of album.identities) {
@@ -565,7 +608,10 @@ const groupPeopleOptions = computed<GroupPersonOption[]>(() => {
           existing.name = name
         }
       } else {
-        map.set(id, { id, name, groupCount: 1 })
+        const avatarPerson =
+          avatarLookup.get(id)
+          || (peekCachedIdentity(id) ? { cover_photo: peekCachedIdentity(id)!.cover_photo } : { cover_photo: null })
+        map.set(id, { id, name, groupCount: 1, avatarPerson })
       }
     }
   }
@@ -1249,15 +1295,17 @@ onActivated(() => {
   gap: 0.5rem;
 }
 
-.group-filter-panel {
-  width: min(300px, 84vw);
-  padding: 4px 2px;
+:global(.ts-desktop-menu:has(.group-filter-panel)) {
+  width: min(336px, calc(100vw - 24px));
+  overflow-x: hidden;
 }
 
-@media (max-width: 767px) {
-  .group-filter-panel {
-    width: 100%;
-  }
+.group-filter-panel {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  padding: 2px 0;
 }
 
 .group-filter-row:hover {
@@ -1266,13 +1314,14 @@ onActivated(() => {
 
 .group-filter-pill {
   min-height: 28px;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: 9999px;
   border: 1px solid var(--ts-color-border);
   background: var(--ts-color-surface);
   color: var(--ts-color-text-secondary);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   transition: all 150ms ease;
 }
 
