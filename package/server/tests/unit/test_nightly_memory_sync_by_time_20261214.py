@@ -133,8 +133,12 @@ def test_update_accepts_cover_inside_synced_links(face_sqlite_session):
         start_time=datetime(2026, 5, 2, 0, 0),
         end_time=datetime(2026, 5, 2, 23, 59, 59),
         sync_photos_by_time=True,
-        cover_photo_id=second.id,
     ))
+    # 同步后旧封面仍落在新的关联集合内，保持用户封面不变
+    assert row.cover_photo_id == first.id
+    assert row.cover_source == "user"
 
+    # 同步完成后，落在关联集合内的照片可作为封面
+    row = memory_service.update(db, row, owner.id, MemoryUpdate(cover_photo_id=second.id))
     assert row.cover_photo_id == second.id
     assert row.cover_source == "user"
