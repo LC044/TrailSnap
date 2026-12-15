@@ -69,7 +69,7 @@ def _desktop_env(monkeypatch, secret="s3cret"):
     monkeypatch.setenv("TS_DESKTOP_SESSION_SECRET", secret)
 
 
-def _resolve_recorder(monkeypatch, escape_paths=()):
+def _resolve_recorder(monkeypatch, escape_paths=None):
     """Patch ``Path.resolve`` so every call is recorded.
 
     Paths listed in ``escape_paths`` resolve to a directory outside the library
@@ -77,6 +77,7 @@ def _resolve_recorder(monkeypatch, escape_paths=()):
     """
     real_resolve = Path.resolve
     calls = []
+    escape_paths = escape_paths or {}
 
     def _fake_resolve(self, *args, **kwargs):
         calls.append(str(self))
@@ -154,3 +155,4 @@ def test_photo_inside_the_root_is_still_counted(monkeypatch, tmp_path):
 
     assert response.code == 0
     assert response.data["sampleAvailable"] == 1
+
