@@ -151,9 +151,40 @@ test('retry all failure retains list and blocks single retry/ignore while pendin
   assert.equal(page.events.length, 0)
 })
 
+test('pending single retry or ignore blocks retry all', async () => {
+  for (const operation of ['retry', 'ignore']) {
+    const page = harness(); page.rows([task()]); await page.loadTasks()
+    let finish, bulkCalls = 0
+    page.retryAll(async () => { bulkCalls++; return { count: 1 } })
+    const pendingOp = operation === 'retry'
+      ? (() => { page.retry(() => new Promise(resolve => { finish = resolve })); return page.retryTask(task()) })()
+      : (() => { page.ignore(() => new Promise(resolve => { finish = resolve })); return page.ignoreTask(task()) })()
+    await page.retryAllTasks()
+    assert.equal(bulkCalls, 0)
+    assert.equal(page.bulkRetrying.value, false)
+    finish(); await pendingOp
+  }
+})
+
+test('stale retry-all completion does not clear a newer list or emit feedback', async () => {
+  const page = harness(); page.rows([task(), task('task-2')]); await page.loadTasks()
+  let finish
+  page.retryAll(() => new Promise(resolve => { finish = resolve }))
+  const pending = page.retryAllTasks()
+  page.rows([task('fresh')]); await page.loadTasks()
+  finish({ count: 2 }); await pending
+  assert.deepEqual(Array.from(page.tasks.value, row => row.id), ['fresh'])
+  assert.equal(page.events.length, 0)
+  assert.equal(page.successes.length, 0)
+  assert.equal(page.bulkRetrying.value, false)
+})
+
 test('dialog header renders retry-all control next to the failure count', () => {
   const template = fs.readFileSync(path.resolve(__dirname, '../../src/components/FailedTasksDialog.vue'), 'utf8').split('<script setup lang="ts">')[0]
   assert.match(template, /failure-header/)
   assert.match(template, /全部重试/)
   assert.match(template, /retryAllTasks/)
+  assert.match(template, /:disabled="bulkRetrying \|\| busy"/)
+  assert.match(template, /aria-busy="bulkRetrying"/)
+  assert.match(template, /aria-hidden="true"/)
 })

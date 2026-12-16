@@ -10,7 +10,7 @@
       <div class="failure-header">
         <p class="text-sm ts-muted">{{ tasks.length }} 个失败任务{{ tasks.length === 1000 ? '（最多显示 1000 条）' : '' }}</p>
         <button type="button" class="ts-button ts-button-primary ts-button-sm" :disabled="bulkRetrying || busy" :aria-busy="bulkRetrying" @click="retryAllTasks">
-          <RotateCw class="h-4 w-4" :class="{ 'animate-spin': bulkRetrying }" />
+          <RotateCw class="h-4 w-4" :class="{ 'animate-spin': bulkRetrying }" aria-hidden="true" />
           {{ bulkRetrying ? '重试中…' : '全部重试' }}
         </button>
       </div>
@@ -196,9 +196,9 @@ const retryAllTasks = async () => {
       tasks.value = []
       photos.value = {}
       brokenImages.value.clear()
+      emit('retried')
+      ElMessage.success(`已重试 ${result.count} 个失败任务`)
     }
-    emit('retried')
-    ElMessage.success(`已重试 ${result.count} 个失败任务`)
   } catch { ElMessage.error('重试失败，请稍后再试') }
   finally { bulkRetrying.value = false }
 }
