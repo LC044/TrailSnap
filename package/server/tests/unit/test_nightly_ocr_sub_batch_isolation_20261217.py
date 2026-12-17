@@ -82,7 +82,7 @@ def _ok_payload(texts):
                 "ocrResults": [
                     {
                         "prunedResult": {
-                            "rec_texts": [text],
+                            "rec_texts": [texts[0]],
                             "rec_scores": [0.9],
                             "rec_polys": [[[0, 0], [4, 0], [4, 4], [0, 4]]],
                         }
