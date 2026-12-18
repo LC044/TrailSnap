@@ -101,22 +101,23 @@ def test_start_worker_for_pending_tasks_starts_the_worker_with_work():
 def test_start_worker_locked_reuses_a_live_worker():
     manager = _manager()
     manager.worker_process = _process(alive=True)
-    with patch("app.service.task_manager.multiprocessing.Process") as process:
+    with patch("app.service.task_manager.multiprocessing.get_context") as get_context:
         assert manager._start_worker_locked() is False
-    process.assert_not_called()
+    get_context.assert_not_called()
 
 
 def test_start_worker_locked_reaps_a_dead_worker():
     manager = _manager()
     dead = _process(alive=False)
     manager.worker_process = dead
-    with patch("app.service.task_manager.multiprocessing.Process") as process:
-        with patch("app.service.task_manager.multiprocessing.Queue"):
-            with patch("app.service.task_manager.multiprocessing.Event"):
-                with patch("app.service.task_manager.threading.Thread"):
-                    manager._start_worker_locked()
+    spawn_context = MagicMock()
+    spawn_context.Process.return_value = _process(alive=False)
+    with patch("app.service.task_manager.multiprocessing.get_context", return_value=spawn_context) as get_context:
+        with patch("app.service.task_manager.threading.Thread"):
+            manager._start_worker_locked()
     dead.join.assert_called_once()
-    process.assert_called_once()
+    get_context.assert_called_once_with("spawn")
+    spawn_context.Process.assert_called_once()
 
 
 def test_start_worker_locked_refuses_to_start_while_draining():
