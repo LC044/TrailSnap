@@ -19,7 +19,7 @@ import app.crud.photo
 from app.api import photo as photo_api
 from app.core import system_config
 from app.db.models.photo import FileType
-from app.service import mcp_server
+from app.service import gallery_sync, mcp_server
 from app.service.tasks import scan as scan_task
 
 
@@ -61,20 +61,6 @@ def test_read_all_photos_resolves_roots_for_blank_direct_folder():
 # ---------------------------------------------------------------------------
 
 
-def _existing_files_db(rows):
-    db = MagicMock()
-    db.query.return_value.filter.return_value.all.return_value = rows
-    return db
-
-
-def _patch_photo_columns():
-    return patch.object(
-        scan_task,
-        "Photo",
-        SimpleNamespace(file_path="file_path", file_type="file_type", owner_id="owner_id"),
-    )
-
-
 def test_get_existing_files_filters_photos_outside_requested_roots(tmp_path: Path):
     root, outside = tmp_path / "Photos", tmp_path / "Other"
     inside_a, inside_b, outside_file = (
@@ -82,16 +68,14 @@ def test_get_existing_files_filters_photos_outside_requested_roots(tmp_path: Pat
         str(root / "nested" / "b.png"),
         str(outside / "c.jpg"),
     )
-    db = _existing_files_db([
+    rows = [
         (inside_a, FileType.image),
         (outside_file, FileType.image),
         (inside_b, FileType.image),
-    ])
-
-    with _patch_photo_columns():
-        existing, live = scan_task.ScanFolderStrategy()._get_existing_files(
-            db, "user-1", [str(root)]
-        )
+    ]
+    existing, live = scan_task.ScanFolderStrategy()._get_existing_files(
+        rows, scan_task._scan_filter([str(root)], gallery_sync.path_key)
+    )
 
     assert existing == {inside_a, inside_b}
     assert live == set()
@@ -101,15 +85,13 @@ def test_get_existing_files_builds_lowercase_live_photo_companion(tmp_path: Path
     root = tmp_path / "Photos"
     image = str(root / "live.jpg")
     companion = str(root / "live.mp4")
-    db = _existing_files_db([
+    rows = [
         (image, FileType.live_photo),
         (image, FileType.image),
-    ])
-
-    with _patch_photo_columns():
-        existing, live = scan_task.ScanFolderStrategy()._get_existing_files(
-            db, "user-1", [str(root)]
-        )
+    ]
+    existing, live = scan_task.ScanFolderStrategy()._get_existing_files(
+        rows, scan_task._scan_filter([str(root)], gallery_sync.path_key)
+    )
 
     assert image in existing
     assert companion in existing
@@ -120,15 +102,13 @@ def test_get_existing_files_builds_uppercase_live_photo_companion(tmp_path: Path
     root = tmp_path / "Photos"
     image = str(root / "live.HEIC")
     companion = str(root / "live.MOV")
-    db = _existing_files_db([
+    rows = [
         (image, FileType.live_photo),
         (image, FileType.image),
-    ])
-
-    with _patch_photo_columns():
-        existing, live = scan_task.ScanFolderStrategy()._get_existing_files(
-            db, "user-1", [str(root)]
-        )
+    ]
+    existing, live = scan_task.ScanFolderStrategy()._get_existing_files(
+        rows, scan_task._scan_filter([str(root)], gallery_sync.path_key)
+    )
 
     assert image in existing
     assert companion in existing
