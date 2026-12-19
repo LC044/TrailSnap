@@ -284,9 +284,12 @@ def test_start_worker_locked_joins_dead_worker_process(manager):
     dead = SimpleNamespace(is_alive=lambda: False)
     dead.join = MagicMock()
     manager.worker_process = dead
-    with patch.object(tm_module.multiprocessing, "Queue", return_value=MagicMock()), \
-         patch.object(tm_module.multiprocessing, "Event", return_value=MagicMock()), \
-         patch.object(tm_module.multiprocessing, "Process", return_value=MagicMock()), \
+    spawn_context = MagicMock()
+    with patch.object(tm_module.multiprocessing, "get_context", return_value=spawn_context) as get_context, \
          patch.object(tm_module.threading, "Thread", return_value=MagicMock()):
         manager._start_worker_locked()
+    get_context.assert_called_once_with("spawn")
+    spawn_context.Queue.assert_called_once_with(maxsize=4096)
+    assert spawn_context.Event.call_count == 2
+    spawn_context.Process.assert_called_once()
     dead.join.assert_called_once_with(timeout=1)

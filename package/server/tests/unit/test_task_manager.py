@@ -348,3 +348,55 @@ def test_scan_folder_dedup_query_works_on_sqlite(tmp_path):
     finally:
         session.close()
         engine.dispose()
+
+
+def test_start_worker_locked_uses_explicit_spawn_context(monkeypatch):
+    """Worker startup must use spawn instead of fork in the threaded API process.
+
+    ``fork`` from a multi-threaded process can inherit locks held by other
+    threads (notably logging/stdout), deadlocking the worker. Every object
+    handed to the worker must come from the same spawn context.
+    """
+    from app.service import task_manager as tm_mod
+    from app.worker_entry import run_worker_entry
+
+    manager = tm_mod.TaskManager()
+    ctx = MagicMock()
+    fake_queue = MagicMock()
+    fake_stop_event = MagicMock()
+    fake_wake_event = MagicMock()
+    fake_process = MagicMock()
+    fake_process.pid = 4321
+    ctx.Queue.return_value = fake_queue
+    ctx.Event.side_effect = [fake_stop_event, fake_wake_event]
+    ctx.Process.return_value = fake_process
+
+    get_context = MagicMock(return_value=ctx)
+    monkeypatch.setattr(tm_mod.multiprocessing, "get_context", get_context)
+    monkeypatch.setattr(tm_mod.multiprocessing, "Queue", MagicMock())
+    monkeypatch.setattr(tm_mod.multiprocessing, "Event", MagicMock())
+    monkeypatch.setattr(tm_mod.multiprocessing, "Process", MagicMock())
+    reader_thread = MagicMock()
+    monkeypatch.setattr(tm_mod.threading, "Thread", MagicMock(return_value=reader_thread))
+
+    assert manager._start_worker_locked() is True
+
+    get_context.assert_called_once_with("spawn")
+    ctx.Queue.assert_called_once_with(maxsize=4096)
+    assert ctx.Event.call_count == 2
+    ctx.Process.assert_called_once_with(
+        target=run_worker_entry,
+        args=(fake_queue, fake_stop_event, fake_wake_event),
+        daemon=True,
+        name="TaskWorker",
+    )
+    fake_process.start.assert_called_once_with()
+    reader_thread.start.assert_called_once_with()
+    assert manager.worker_process is fake_process
+    assert manager._event_queue is fake_queue
+    assert manager._worker_stop_event is fake_stop_event
+    assert manager._worker_wake_event is fake_wake_event
+
+    tm_mod.multiprocessing.Queue.assert_not_called()
+    tm_mod.multiprocessing.Event.assert_not_called()
+    tm_mod.multiprocessing.Process.assert_not_called()

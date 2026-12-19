@@ -111,18 +111,23 @@ class TaskManager:
         # import app.worker (which transitively loads sklearn, scipy, and all
         # 24 task strategies) onto the API process' startup path or memory footprint.
         from app.worker_entry import run_worker_entry
+        # Explicitly use spawn on every platform. Forking from this multi-threaded
+        # API process can inherit locks held by other threads (notably stdout /
+        # logging) and leave the worker deadlocked at startup or exit. Spawn is
+        # also the default on Windows and macOS, so behavior stays consistent.
+        worker_context = multiprocessing.get_context("spawn")
         # 用 multiprocessing.Queue 把 worker 的状态变更事件回传给 API 进程，
         # 由 API 进程派发到所有 SSE 订阅者。
-        self._event_queue = multiprocessing.Queue(maxsize=4096)
-        self._worker_stop_event = multiprocessing.Event()
-        self._worker_wake_event = multiprocessing.Event()
+        self._event_queue = worker_context.Queue(maxsize=4096)
+        self._worker_stop_event = worker_context.Event()
+        self._worker_wake_event = worker_context.Event()
         self._reader_thread = threading.Thread(
             target=self._event_queue_reader,
             daemon=True,
             name='TaskEventReader',
         )
         self._reader_thread.start()
-        self.worker_process = multiprocessing.Process(
+        self.worker_process = worker_context.Process(
             target=run_worker_entry,
             args=(self._event_queue, self._worker_stop_event, self._worker_wake_event),
             daemon=True,
