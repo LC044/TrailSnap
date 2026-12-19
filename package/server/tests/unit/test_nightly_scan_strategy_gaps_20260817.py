@@ -22,7 +22,8 @@ import pytest
 
 from app.db.models.photo import FileType
 from app.db.models.task import TaskStatus, TaskType
-from app.service.tasks.scan import ScanFolderStrategy
+from app.service.gallery_sync import path_key
+from app.service.tasks.scan import ScanFolderStrategy, _scan_filter
 
 
 pytestmark = [pytest.mark.smoke, pytest.mark.module_photo]
@@ -59,14 +60,13 @@ def _row(file_path, file_type):
 
 class TestGetExistingFiles:
     def test_returns_only_files_under_scan_roots(self):
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [
+        rows = [
             _row("E:/photos/2024/a.jpg", FileType.image),
             _row("E:/other/x.jpg", FileType.image),
         ]
 
         existing, live_add = _strategy()._get_existing_files(
-            db, "user-1", ["E:/photos"]
+            rows, _scan_filter(["E:/photos"], path_key)
         )
 
         assert "E:/photos/2024/a.jpg" in existing
@@ -79,28 +79,26 @@ class TestGetExistingFiles:
         second, the matching jpg is already in ``existing_files`` so the
         mp4 row is added to ``live_photo_to_add`` (it needs the live
         payload in PROCESS_BASIC)."""
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [
+        rows = [
             _row("E:/p/IMG_0001.jpg", FileType.image),
             _row("E:/p/IMG_0001.mp4", FileType.video),
         ]
 
         existing, live_add = _strategy()._get_existing_files(
-            db, "user-1", ["E:/p"]
+            rows, _scan_filter(["E:/p"], path_key)
         )
 
         assert existing == {"E:/p/IMG_0001.jpg", "E:/p/IMG_0001.mp4"}
         assert live_add == {"E:/p/IMG_0001.mp4"}
 
     def test_live_heic_mov_pair_flags_mov_row(self):
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [
+        rows = [
             _row("E:/p/IMG_0002.HEIC", FileType.image),
             _row("E:/p/IMG_0002.MOV", FileType.video),
         ]
 
         existing, live_add = _strategy()._get_existing_files(
-            db, "user-1", ["E:/p"]
+            rows, _scan_filter(["E:/p"], path_key)
         )
 
         assert existing == {"E:/p/IMG_0002.HEIC", "E:/p/IMG_0002.MOV"}
@@ -111,23 +109,21 @@ class TestGetExistingFiles:
         means the scanner must pre-populate ``existing_files`` with the
         matching .mp4 path so later disk diff doesn't see a phantom new
         file."""
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [
+        rows = [
             _row("E:/p/IMG_0001.jpg", FileType.live_photo),
         ]
 
-        existing, _ = _strategy()._get_existing_files(db, "user-1", ["E:/p"])
+        existing, _ = _strategy()._get_existing_files(rows, _scan_filter(["E:/p"], path_key))
 
         assert "E:/p/IMG_0001.mp4" in existing
         assert "E:/p/IMG_0001.jpg" in existing
 
     def test_live_photo_heic_injects_mov_into_existing(self):
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [
+        rows = [
             _row("E:/p/IMG_0002.HEIC", FileType.live_photo),
         ]
 
-        existing, _ = _strategy()._get_existing_files(db, "user-1", ["E:/p"])
+        existing, _ = _strategy()._get_existing_files(rows, _scan_filter(["E:/p"], path_key))
 
         assert "E:/p/IMG_0002.MOV" in existing
         assert "E:/p/IMG_0002.HEIC" in existing
