@@ -4,6 +4,23 @@ description: "TrailSnap changelog: new features, refinements and fixes listed by
 
 # Changelog
 
+## 2026-12-20 (0.22.5)
+
+### New
+
+- Group photo person filters: the People album's "Group Photos" view adds a filter panel that combines include/exclude rules per person, with in-panel name search, group counts, avatars, removable active-filter chips, and one-tap clear; an empty state guides users to relax filters, and the filter popover is no longer clipped horizontally on narrow screens.
+
+### Improvements
+
+- Throttled AI search warm-up: focusing the sidebar search box or the mobile search page now warms up semantic search through a shared cooldown window with in-flight deduplication and retry-on-failure, automatically re-warming after the backend unloads idle models so the first real search responds faster without duplicate requests.
+- Sync memory photos by day: editing a memory now uses date pickers for its start and end dates, with an option to re-sync associated photos for the selected calendar days, adding in-range library photos and removing out-of-range ones while preferring non-screenshots, keeping existing links, and correcting the cover automatically; the review status bar and batch merge bar now stay sticky while scrolling.
+- Faster network gallery scans: path resolution is reused within a single scan to avoid repeated SMB round trips, path checks run in batches off the event loop with live progress in the scan status, and folder scan jobs can run for up to 60 minutes to cover large network libraries.
+
+### Bug Fixes
+
+- Fixed Windows external gallery monitoring wrongly marking legacy drive-letter mount entries as offline after they are upgraded to volume GUIDs, and made cross-platform path containment checks tolerate invalid path prefixes.
+- Fixed background task workers deadlocking on startup or shutdown on some platforms because fork inherited locks from the multi-threaded API process; workers now always start via spawn.
+- Reduced log flooding from high-frequency scheduler polling while keeping missed-run warnings and job exceptions.
 ## 2026-12-14 (0.22.4)
 
 ### Improvements
