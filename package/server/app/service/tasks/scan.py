@@ -380,7 +380,16 @@ class ScanFolderStrategy(BaseTaskStrategy):
 
         deleted_files = {path for path in existing_files if path_key(path) not in disk_keys}
 
+        live_stems = {}
         for lp in live_photo_to_add:
+            live_stems.setdefault(os.path.splitext(lp)[0].lower(), []).append(lp)
+        for lp in live_photo_to_add:
+            if len(live_stems[os.path.splitext(lp)[0].lower()]) > 1:
+                # Both halves are already listed (e.g. iPhone JPG + MOV): do
+                # not guess the companion from the extension.
+                new_files.add(lp)
+                deleted_files.add(lp)
+                continue
             if lp.endswith('.jpg'):
                 deleted_files.add(lp[:-3] + 'mp4')
                 new_files.add(lp[:-3] + 'mp4')
@@ -475,6 +484,8 @@ class ScanFolderStrategy(BaseTaskStrategy):
     def _get_existing_files(self, rows, in_scope: Callable[[str], bool]) -> tuple[Set[str], Set[str]]:
         existing_files = set()
         live_photo_to_add = set()
+        loose_jpgs = {}
+        loose_movs = {}
 
         for p in rows:
             if not in_scope(p[0]):
@@ -483,6 +494,12 @@ class ScanFolderStrategy(BaseTaskStrategy):
             if p[1] == FileType.live_photo:
                 if file_path.endswith('.jpg'):
                     existing_files.add(p[0][:-3] + 'mp4')
+                    # iPhone JPG + MOV Live Photo: the clip sits beside the image.
+                    for video_ext in ('.MOV', '.mov'):
+                        sibling = os.path.splitext(p[0])[0] + video_ext
+                        if os.path.exists(sibling):
+                            existing_files.add(sibling)
+                            break
                 elif file_path.endswith('.heic'):
                     existing_files.add(p[0][:-4] + 'MOV')
             elif file_path.endswith('.jpg') and (p[0][:-3] + 'mp4' in existing_files):
@@ -493,8 +510,27 @@ class ScanFolderStrategy(BaseTaskStrategy):
                 live_photo_to_add.add(p[0])
             elif file_path.endswith('.mov') and (p[0][:-3] + 'HEIC' in existing_files):
                 live_photo_to_add.add(p[0])
+            if p[1] != FileType.live_photo:
+                stem, ext = os.path.splitext(file_path)
+                if ext in ('.jpg', '.jpeg'):
+                    loose_jpgs[stem] = p[0]
+                elif ext == '.mov':
+                    loose_movs[stem] = p[0]
             existing_files.add(p[0])
-            
+
+        # iPhone JPG + MOV Live Photos imported as a separate image and video:
+        # re-import both as one live photo when their Apple ContentIdentifier
+        # matches (the same check the import uses, so this cannot loop).
+        from app.service.live_photo.apple_cid import image_content_identifier, video_content_identifier
+        for stem, image_path in loose_jpgs.items():
+            video_path = loose_movs.get(stem)
+            if not video_path or image_path in live_photo_to_add or video_path in live_photo_to_add:
+                continue
+            cid = image_content_identifier(image_path)
+            if cid and cid == video_content_identifier(video_path):
+                live_photo_to_add.add(image_path)
+                live_photo_to_add.add(video_path)
+
         return existing_files, live_photo_to_add
 
     async def _create_tasks_for_new_files(self, user_id: str, new_files: Set[str], loop: asyncio.AbstractEventLoop, db: Session, *, resolve=None):
@@ -534,9 +570,7 @@ class ScanFolderStrategy(BaseTaskStrategy):
                 if image_path and video_path:
                      @media_io('img')
                      def check_live_pair(img, vid):
-                         cid1 = live_photo_service.get_content_identifier(img)
-                         cid2 = live_photo_service.get_content_identifier(vid)
-                         return cid1 and cid2 and cid1 == cid2
+                         return live_photo_service.is_live_pair(img, vid)
 
                      if await loop.run_in_executor(None, check_live_pair, image_path, video_path):
                          is_live = True
