@@ -317,6 +317,15 @@
         </div>
       </div>
     </div>
+
+    <div
+      v-if="soloLoaded && hasMore && identities.length"
+      ref="loadMoreSentinel"
+      class="flex items-center justify-center py-6 text-sm text-gray-400 dark:text-gray-500"
+      data-testid="people-load-more"
+    >
+      {{ loadingMore ? '加载中…' : '' }}
+    </div>
     </template>
 
     <!-- 合影：组合相册卡片（移动端单列，封面 3:4） -->
@@ -480,7 +489,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onActivated, nextTick } from 'vue'
+import { computed, ref, watch, onMounted, onActivated, onBeforeUnmount, nextTick } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { faceApi, mergeIdentityPatch, peekCachedIdentity, peekCachedIdentitiesList, peekCachedGroupAlbums } from '@/api/face'
 import { privacyApi } from '@/api/privacy'
@@ -686,10 +695,21 @@ const filteredGroupAlbums = computed(() => {
   })
 })
 
+// 人物列表分页：先加载一页，滚动到底部附近再加载下一页（原先固定只取前 100 条，
+// 照片较少的人物永远显示不出来）。
+const PEOPLE_PAGE_SIZE = 100
+const loadedPages = ref(1)
+const hasMore = ref(false)
+const loadingMore = ref(false)
+const loadMoreSentinel = ref<HTMLElement | null>(null)
+const dedupeIdentities = (list: FaceIdentity[]) => {
+  const seen = new Set<string>()
+  return list.filter(item => (seen.has(item.id) ? false : (seen.add(item.id), true)))
+}
 const peopleHeaderCountText = computed(() => {
   if (viewMode.value === 'solo') {
     if (!soloLoaded.value || identities.value.length === 0) return ''
-    return `共 ${identities.value.length.toLocaleString('zh-CN')} 位`
+    return `共 ${identities.value.length.toLocaleString('zh-CN')}${hasMore.value ? '+' : ''} 位`
   }
   if (!groupLoaded.value || groupAlbums.value.length === 0) return ''
   if (hasGroupFilter.value) {
@@ -736,6 +756,7 @@ const switchView = (mode: PeopleViewMode, persist = true) => {
     const cached = peekCachedIdentitiesList(1, 100, filterOptions.value)
     if (cached) {
       identities.value = cached
+      hasMore.value = cached.length >= PEOPLE_PAGE_SIZE
       soloLoaded.value = true
       soloLoading.value = false
       void fetchIdentities({ silent: true })
@@ -846,9 +867,12 @@ const fetchIdentities = async ({ silent = false }: { silent?: boolean } = {}) =>
     soloLoading.value = true
   }
   try {
-    const list = await faceApi.listIdentities(1, 100, filterOptions.value)
+    // 一次请求重新拉取已加载的全部页，刷新时保留用户已滚动加载的范围
+    const limit = loadedPages.value * PEOPLE_PAGE_SIZE
+    const list = await faceApi.listIdentities(1, limit, filterOptions.value)
     if (seq !== soloFetchSeq) return
-    identities.value = list
+    identities.value = dedupeIdentities(list)
+    hasMore.value = list.length >= limit
     soloLoaded.value = true
     syncedSoloFacesRev = currentFacesDomainRevision()
   } catch (e) {
@@ -862,8 +886,47 @@ const fetchIdentities = async ({ silent = false }: { silent?: boolean } = {}) =>
   }
 }
 
+const loadMoreObserver: IntersectionObserver | null = typeof IntersectionObserver === 'undefined'
+  ? null
+  : new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) void loadMore()
+    }, { rootMargin: '0px 0px 600px 0px' })
+
+const loadMore = async () => {
+  if (!hasMore.value || loadingMore.value || soloLoading.value || viewMode.value !== 'solo') return
+  loadingMore.value = true
+  const seq = soloFetchSeq
+  try {
+    const nextPage = loadedPages.value + 1
+    const batch = await faceApi.listIdentities(nextPage, PEOPLE_PAGE_SIZE, filterOptions.value)
+    if (seq !== soloFetchSeq) return
+    loadedPages.value = nextPage
+    hasMore.value = batch.length >= PEOPLE_PAGE_SIZE
+    identities.value = dedupeIdentities([...identities.value, ...batch])
+  } catch (e) {
+    console.error(e)
+    ElMessage.error('加载更多人物失败')
+  } finally {
+    loadingMore.value = false
+  }
+  // 屏幕较高时加载后哨兵仍在可视范围内，重新观察以再次触发
+  await nextTick()
+  if (loadMoreSentinel.value && loadMoreObserver) {
+    loadMoreObserver.unobserve(loadMoreSentinel.value)
+    loadMoreObserver.observe(loadMoreSentinel.value)
+  }
+}
+
+watch(loadMoreSentinel, (el, old) => {
+  if (old) loadMoreObserver?.unobserve(old)
+  if (el) loadMoreObserver?.observe(el)
+})
+
+onBeforeUnmount(() => loadMoreObserver?.disconnect())
+
 const handleFilterChange = () => {
   localStorage.setItem('people_filter', JSON.stringify(filterOptions.value))
+  loadedPages.value = 1
   void fetchIdentities({ silent: soloLoaded.value })
 }
 
@@ -1138,6 +1201,7 @@ onMounted(() => {
     const cached = peekCachedIdentitiesList(1, 100, filterOptions.value)
     if (cached) {
       identities.value = cached
+      hasMore.value = cached.length >= PEOPLE_PAGE_SIZE
       soloLoaded.value = true
       soloLoading.value = false
       syncedSoloFacesRev = currentFacesDomainRevision()

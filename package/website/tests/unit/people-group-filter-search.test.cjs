@@ -25,6 +25,7 @@ function loadPeopleList(overrides = {}) {
     nextTick: async () => {},
     onMounted() {},
     onActivated() {},
+    onBeforeUnmount() {},
     onBeforeRouteLeave() {},
     useRoute: () => ({ query: { view: 'group' } }),
     useRouter: () => ({ push() {} }),
