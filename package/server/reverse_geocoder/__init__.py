@@ -29,6 +29,7 @@ else:
     csv.field_size_limit(sys.maxsize)
 import glob
 import zipfile
+from array import array
 
 from scipy.spatial import cKDTree as KDTree
 from reverse_geocoder import cKDTree_MP as KDTree_MP
@@ -206,6 +207,38 @@ def download_country_data(country_code, output_dir, verbose=True):
     if verbose:
         print(f'Successfully processed {country_code} to {csv_path}')
 
+_RECORD_SEP = '\x1f'
+
+
+class _CompactLocations(object):
+    """Location rows packed as UTF-8 records in one buffer.
+
+    Country CSVs can hold millions of rows; keeping each as a dict of str
+    objects costs ~1 KB per row (5M rows ~ 4-5 GB). Packed, the same rows take
+    roughly their CSV size, and a row is rebuilt as a dict only when queried.
+    """
+
+    def __init__(self, columns):
+        self.columns = list(columns)
+        self._blob = bytearray()
+        self._offsets = array('Q', [0])
+
+    def append(self, values):
+        self._blob += _RECORD_SEP.join('' if v is None else v for v in values).encode('utf-8')
+        self._offsets.append(len(self._blob))
+
+    def __len__(self):
+        return len(self._offsets) - 1
+
+    def __getitem__(self, index):
+        index = int(index)
+        if index < 0:
+            index += len(self)
+        start, end = self._offsets[index], self._offsets[index + 1]
+        values = self._blob[start:end].decode('utf-8').split(_RECORD_SEP)
+        return dict(zip(self.columns, values))
+
+
 def singleton(cls):
     """
     Function to get single instance of the RGeocoder class
@@ -245,15 +278,25 @@ class RGeocoder(object):
 
     def _load_data(self):
         """ Helper to load data if not already loaded """
-        coordinates = []
-        self.locations = []
+        coordinates = array('d')
+        locations = _CompactLocations(RG_COLUMNS)
+        self.locations = locations
+
+        def add(rows):
+            for row in rows:
+                try:
+                    lat = float(row['latitude'])
+                    lon = float(row['longitude'])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                coordinates.append(lat)
+                coordinates.append(lon)
+                locations.append([row.get(column) for column in RG_COLUMNS])
 
         if self.stream:
             if hasattr(self.stream, 'seek'):
                 self.stream.seek(0)
-            coords, locs = self.load(self.stream)
-            coordinates.extend(coords)
-            self.locations.extend(locs)
+            add(self._iter_rows(self.stream))
         elif self.data_dir:
             if not os.path.exists(self.data_dir):
                 if self.verbose:
@@ -268,21 +311,19 @@ class RGeocoder(object):
                         print(f"Loading {f}...")
                     try:
                         with open(f, 'rt', encoding='utf-8') as fin:
-                            coords, locs = self.load(fin)
-                            coordinates.extend(coords)
-                            self.locations.extend(locs)
+                            add(self._iter_rows(fin))
                     except Exception as e:
                         print(f"Failed to load {f}: {e}")
         else:
-            coords, locs = self.extract(rel_path(RG_FILE))
-            coordinates.extend(coords)
-            self.locations.extend(locs)
+            _, locs = self.extract(rel_path(RG_FILE))
+            add(locs)
 
-        if not coordinates:
+        if not len(locations):
             if self.verbose:
                 print("No data loaded.")
             return
 
+        coordinates = np.frombuffer(coordinates, dtype=np.float64).reshape(-1, 2)
         if self.mode == 1: # Single-process
             self.tree = KDTree(coordinates)
         else: # Multi-process
@@ -317,6 +358,17 @@ class RGeocoder(object):
                               The format of the stream must be a comma-separated file
                               with header containing the columns defined in RG_COLUMNS.
         """
+        # Load all the coordinates and locations
+        geo_coords, locations = [], []
+        for row in self._iter_rows(stream):
+            geo_coords.append((row['latitude'], row['longitude']))
+            locations.append(row)
+
+        return geo_coords, locations
+
+    @staticmethod
+    def _iter_rows(stream):
+        """Yield validated CSV rows one at a time (no full in-memory copy)."""
         stream_reader = csv.DictReader(stream, delimiter=',')
         header = stream_reader.fieldnames
 
@@ -325,13 +377,8 @@ class RGeocoder(object):
                 'the following columns - %s. For more help, visit: ' % (','.join(RG_COLUMNS)) + \
                 'https://github.com/thampiman/reverse-geocoder')
 
-        # Load all the coordinates and locations
-        geo_coords, locations = [], []
         for row in stream_reader:
-            geo_coords.append((row['latitude'], row['longitude']))
-            locations.append(row)
-
-        return geo_coords, locations
+            yield row
 
     def extract(self, local_filename):
         """
