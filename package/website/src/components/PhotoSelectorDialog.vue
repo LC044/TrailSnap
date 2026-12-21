@@ -20,6 +20,7 @@
       :enable-filters="enableFilters"
       :allowed-file-types="allowedFileTypes"
       :initial-selected-ids="initialSelectedIds"
+      :album-id="albumId"
       :busy="busy"
       @select="$emit('select', $event)"
       @cancel="!busy && (visible = false)"
@@ -40,6 +41,7 @@ defineProps<{
   enableFilters?: boolean
   allowedFileTypes?: string[]
   initialSelectedIds?: string[]
+  albumId?: string
 }>()
 defineEmits<{ select: [ids: string[]] }>()
 </script>
