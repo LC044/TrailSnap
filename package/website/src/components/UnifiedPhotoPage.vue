@@ -615,8 +615,11 @@ const hasNext = computed(() => canMoveLightbox(1))
 
 let pendingLightboxMove: symbol | null = null
 const lightboxInitialDetails = ref(false)
+// 记下打开时的照片：翻看上一张/下一张后关闭，照片墙要定位到最后看的那张
+let openedLightboxId: string | null = null
 const openLightbox = (photo: AlbumImage | number, details = false) => {
   pendingLightboxMove = null
+  openedLightboxId = typeof photo === 'number' ? props.photos[photo]?.id ?? null : photo.id
   lightboxInitialDetails.value = details
   viewer.open(photo)
 }
@@ -838,8 +841,26 @@ watch(lightboxImage, (image, previous) => {
   if (!image && previous) {
     lastViewedId = previous.id
     emit('viewer-close')
+    if (previous.id !== openedLightboxId) void revealLastViewedPhoto(previous)
+    openedLightboxId = null
   }
 })
+// 最后查看的照片不在可视区时滚动过去（已可见则不动，避免无谓跳动）
+const revealLastViewedPhoto = async (photo: AlbumImage) => {
+  await nextTick()
+  const gallery = galleryRef.value
+  if (!gallery || !('scrollToPhoto' in gallery) || ['diary', 'folder'].includes(layoutMode.value)) return
+  const element = document.querySelector<HTMLElement>(`[data-photo-id="${CSS.escape(photo.id)}"]`)
+  if (element) {
+    const rect = element.getBoundingClientRect()
+    if (rect.height && rect.top >= headerHeight.value && rect.bottom <= window.innerHeight) return
+  }
+  try {
+    await gallery.scrollToPhoto(photo, Math.round(window.innerHeight / 3))
+  } catch (error) {
+    console.error('无法定位到最后查看的照片', error)
+  }
+}
 const preferenceKey = () => `photo-timeline-preferences:${userStore.userInfo?.id ?? 'anonymous'}`
 const saveTimePreference = () => {
   try { localStorage.setItem(preferenceKey(), JSON.stringify({ view: granularity.value, time: store.value.timeField })) } catch {}
