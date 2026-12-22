@@ -62,10 +62,13 @@ def test_provider_keys_drops_blank_entries_and_ignores_keys_for_keyless_provider
     assert provider_keys(config, provider="unknown-provider") == []
 
 
-def test_provider_keys_falls_back_to_tianditu_for_blank_provider_names():
+def test_provider_keys_ignores_blank_or_unknown_provider_names():
     config = _map_config(provider="  ", api_keys=["tianditu-key"])
 
-    assert provider_keys(config) == ["tianditu-key"]
+    # A blank provider name normalizes to an empty string, which matches no
+    # known provider and therefore exposes no keys at all.
+    assert provider_keys(config) == []
+    assert provider_keys(config, provider="unknown") == []
     assert normalize_provider(None) == "tianditu"
     assert normalize_provider(" MapTiler ") == "maptiler"
 
@@ -122,4 +125,5 @@ def test_rewrite_maptiler_json_keeps_documents_untouched_without_a_key():
     rewritten = rewrite_maptiler_json(document, "/api/system/map-proxy/token", None)
 
     assert rewritten == '{"url":"/api/system/map-proxy/token/api.maptiler.com/maps/streets-v4/style.json"}'
+
 
