@@ -4,12 +4,12 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 const ts = require('typescript')
-const { ref, computed } = require('vue')
+const { ref, computed, reactive } = require('vue')
 
 function harness() {
   const source = fs.readFileSync(path.resolve(__dirname, '../../src/components/FailedTasksDialog.vue'), 'utf8')
   const script = source.split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm, '')
-  const props = { modelValue: true, category: 'OCR', title: '文字识别' }
+  const props = reactive({ modelValue: true, category: 'OCR', title: '文字识别' })
   const errors = [], successes = [], events = [], reveals = []
   let rows = [], photoRows = [], desktop = false, list = async () => rows, retry = async () => {}, ignore = async () => {}, retryAll = async () => ({ count: 0 })
   const context = {
@@ -176,6 +176,52 @@ test('stale retry-all completion does not clear a newer list or emit feedback', 
   assert.deepEqual(Array.from(page.tasks.value, row => row.id), ['fresh'])
   assert.equal(page.events.length, 0)
   assert.equal(page.successes.length, 0)
+  assert.equal(page.bulkRetrying.value, false)
+})
+
+test('switch category isolates an in-flight retry-all failure and keeps the new category lock', async () => {
+  const page = harness()
+  page.rows([task()])
+  await page.loadTasks()
+
+  let rejectOld, finishNew
+  page.retryAll(types => {
+    if (types[0] === 'OCR') return new Promise((_, reject) => { rejectOld = () => reject(new Error('ocr offline')) })
+    return new Promise(resolve => { finishNew = resolve })
+  })
+  const oldPending = page.retryAllTasks()
+  assert.equal(page.bulkRetrying.value, true)
+
+  // Close OCR dialog and reopen on Face Recognition while the old request is still pending.
+  page.props.modelValue = false
+  page.props.category = 'RECOGNIZE_FACE'
+  page.props.modelValue = true
+  const faceTask = { ...task('face-1'), type: 'RECOGNIZE_FACE' }
+  page.rows([faceTask, { ...task('face-2'), type: 'RECOGNIZE_FACE' }])
+  await page.loadTasks()
+  assert.equal(page.bulkRetrying.value, false)
+
+  // Single-task actions in the new category are not blocked by the old OCR request.
+  let singleRetries = 0, singleIgnores = 0
+  page.retry(async () => { singleRetries++ })
+  page.ignore(async () => { singleIgnores++ })
+  await page.retryTask(faceTask)
+  await page.ignoreTask({ ...faceTask, id: 'face-2' })
+  assert.equal(singleRetries, 1)
+  assert.equal(singleIgnores, 1)
+  page.rows([{ ...task('face-3'), type: 'RECOGNIZE_FACE' }])
+  await page.loadTasks()
+
+  const newPending = page.retryAllTasks()
+  assert.equal(page.bulkRetrying.value, true)
+
+  rejectOld(new Error('ocr offline'))
+  await oldPending
+  assert.equal(page.errors.length, 0)
+  assert.equal(page.bulkRetrying.value, true)
+
+  finishNew({ count: 1 })
+  await newPending
   assert.equal(page.bulkRetrying.value, false)
 })
 

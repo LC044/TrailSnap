@@ -75,7 +75,9 @@ const photos = ref<Record<string, Photo>>({})
 const brokenImages = ref(new Set<string>())
 const retrying = ref(new Set<string>())
 const ignoring = ref(new Set<string>())
-const bulkRetrying = ref(false)
+const bulkRetryRequests = ref(new Map<string, number>())
+let bulkRetrySequence = 0
+const bulkRetrying = computed(() => bulkRetryRequests.value.has(props.category))
 const busy = computed(() => retrying.value.size > 0 || ignoring.value.size > 0)
 const revealing = ref(new Set<string>())
 const copying = ref(new Set<string>())
@@ -187,11 +189,13 @@ const retryTask = async (task: Task) => {
   finally { retrying.value.delete(task.id) }
 }
 const retryAllTasks = async () => {
+  const category = props.category
   if (bulkRetrying.value || busy.value || !tasks.value.length) return
-  bulkRetrying.value = true
+  const requestId = ++bulkRetrySequence
+  bulkRetryRequests.value.set(category, requestId)
   const version = generation
   try {
-    const result = await tasksApi.retryAllFailedTasks([props.category])
+    const result = await tasksApi.retryAllFailedTasks([category])
     if (version === generation) {
       tasks.value = []
       photos.value = {}
@@ -199,8 +203,11 @@ const retryAllTasks = async () => {
       emit('retried')
       ElMessage.success(`已重试 ${result.count} 个失败任务`)
     }
-  } catch { ElMessage.error('重试失败，请稍后再试') }
-  finally { bulkRetrying.value = false }
+  } catch {
+    if (version === generation) ElMessage.error('重试失败，请稍后再试')
+  } finally {
+    if (bulkRetryRequests.value.get(category) === requestId) bulkRetryRequests.value.delete(category)
+  }
 }
 watch(() => [props.modelValue, props.category] as const, ([open]) => {
   if (open) void loadTasks()
