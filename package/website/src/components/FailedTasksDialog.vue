@@ -7,7 +7,13 @@
     </div>
     <div v-else-if="!tasks.length" class="py-16 text-center ts-muted">没有失败任务</div>
     <div v-else class="failure-list">
-      <p class="text-sm ts-muted">{{ tasks.length }} 个失败任务{{ tasks.length === 1000 ? '（最多显示 1000 条）' : '' }}</p>
+      <div class="failure-header">
+        <p class="text-sm ts-muted">{{ tasks.length }} 个失败任务{{ tasks.length === 1000 ? '（最多显示 1000 条）' : '' }}</p>
+        <button type="button" class="ts-button ts-button-primary ts-button-sm" :disabled="bulkRetrying || busy" :aria-busy="bulkRetrying" @click="retryAllTasks">
+          <RotateCw class="h-4 w-4" :class="{ 'animate-spin': bulkRetrying }" aria-hidden="true" />
+          {{ bulkRetrying ? '重试中…' : '全部重试' }}
+        </button>
+      </div>
       <article v-for="task in shownTasks" :key="task.id" class="failure-card">
         <div class="flex items-start gap-3 min-w-0">
           <button class="failure-photo" :disabled="!photoId(task) || previewing === task.id" :aria-label="`查看照片：${filename(task)}`" @click="viewPhoto(task)">
@@ -29,11 +35,11 @@
           <pre tabindex="0" aria-label="完整错误信息">{{ task.error || '未记录错误信息' }}</pre>
         </details>
         <div class="failure-actions">
-          <button class="ts-button ts-button-ghost ts-button-sm" :disabled="ignoring.has(task.id) || retrying.has(task.id)" title="删除这条失败任务记录，保留原照片" @click="ignoreTask(task)"><CircleOff class="h-4 w-4" />{{ ignoring.has(task.id) ? '忽略中…' : '忽略' }}</button>
+          <button class="ts-button ts-button-ghost ts-button-sm" :disabled="bulkRetrying || ignoring.has(task.id) || retrying.has(task.id)" title="删除这条失败任务记录，保留原照片" @click="ignoreTask(task)"><CircleOff class="h-4 w-4" />{{ ignoring.has(task.id) ? '忽略中…' : '忽略' }}</button>
           <button class="ts-button ts-button-secondary ts-button-sm" :disabled="!task.error || copying.has(task.id)" @click="copyErrorLog(task)"><Copy class="h-4 w-4" />{{ copying.has(task.id) ? '复制中…' : '复制日志' }}</button>
           <button v-if="photoId(task)" class="ts-button ts-button-secondary ts-button-sm" :disabled="previewing === task.id" @click="viewPhoto(task)"><ImageIcon class="h-4 w-4" />{{ previewing === task.id ? '加载中…' : '查看照片' }}</button>
           <button v-if="isTauriApp() && (filePath(task) || photoId(task))" class="ts-button ts-button-secondary ts-button-sm" :disabled="revealing.has(task.id)" @click="revealPhoto(task)"><FolderOpen class="h-4 w-4" />打开所在文件夹</button>
-          <button class="ts-button ts-button-primary ts-button-sm" :disabled="retrying.has(task.id) || ignoring.has(task.id)" @click="retryTask(task)"><RotateCw class="h-4 w-4" />{{ retrying.has(task.id) ? '重试中…' : '重试' }}</button>
+          <button class="ts-button ts-button-primary ts-button-sm" :disabled="bulkRetrying || retrying.has(task.id) || ignoring.has(task.id)" @click="retryTask(task)"><RotateCw class="h-4 w-4" />{{ retrying.has(task.id) ? '重试中…' : '重试' }}</button>
         </div>
       </article>
       <button v-if="shownTasks.length < tasks.length" class="ts-button ts-button-secondary w-full" @click="showMore">加载更多（剩余 {{ tasks.length - shownTasks.length }} 项）</button>
@@ -69,6 +75,10 @@ const photos = ref<Record<string, Photo>>({})
 const brokenImages = ref(new Set<string>())
 const retrying = ref(new Set<string>())
 const ignoring = ref(new Set<string>())
+const bulkRetryRequests = ref(new Map<string, number>())
+let bulkRetrySequence = 0
+const bulkRetrying = computed(() => bulkRetryRequests.value.has(props.category))
+const busy = computed(() => retrying.value.size > 0 || ignoring.value.size > 0)
 const revealing = ref(new Set<string>())
 const copying = ref(new Set<string>())
 const previewing = ref<string | null>(null)
@@ -147,7 +157,7 @@ const revealPhoto = async (task: Task) => {
   finally { revealing.value.delete(task.id) }
 }
 const ignoreTask = async (task: Task) => {
-  if (ignoring.value.has(task.id) || retrying.value.has(task.id)) return
+  if (bulkRetrying.value || ignoring.value.has(task.id) || retrying.value.has(task.id)) return
   ignoring.value.add(task.id)
   const version = generation
   try {
@@ -164,7 +174,7 @@ const ignoreTask = async (task: Task) => {
   finally { ignoring.value.delete(task.id) }
 }
 const retryTask = async (task: Task) => {
-  if (retrying.value.has(task.id) || ignoring.value.has(task.id)) return
+  if (bulkRetrying.value || retrying.value.has(task.id) || ignoring.value.has(task.id)) return
   retrying.value.add(task.id)
   const version = generation
   try {
@@ -178,6 +188,27 @@ const retryTask = async (task: Task) => {
   } catch { ElMessage.error('重试失败，请稍后再试') }
   finally { retrying.value.delete(task.id) }
 }
+const retryAllTasks = async () => {
+  const category = props.category
+  if (bulkRetrying.value || busy.value || !tasks.value.length) return
+  const requestId = ++bulkRetrySequence
+  bulkRetryRequests.value.set(category, requestId)
+  const version = generation
+  try {
+    const result = await tasksApi.retryAllFailedTasks([category])
+    if (version === generation) {
+      tasks.value = []
+      photos.value = {}
+      brokenImages.value.clear()
+      emit('retried')
+      ElMessage.success(`已重试 ${result.count} 个失败任务`)
+    }
+  } catch {
+    if (version === generation) ElMessage.error('重试失败，请稍后再试')
+  } finally {
+    if (bulkRetryRequests.value.get(category) === requestId) bulkRetryRequests.value.delete(category)
+  }
+}
 watch(() => [props.modelValue, props.category] as const, ([open]) => {
   if (open) void loadTasks()
   else { generation++; preview.value = null }
@@ -186,6 +217,8 @@ watch(() => [props.modelValue, props.category] as const, ([open]) => {
 
 <style scoped>
 .failure-list { display: grid; gap: 16px; min-width: 0; }
+.failure-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.failure-header .ts-button { min-height: 36px; }
 .failure-card { min-width: 0; padding: 16px; border: 1px solid var(--ts-color-border); border-radius: 18px; background: var(--ts-color-surface); }
 .failure-photo { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 64px; height: 64px; overflow: hidden; border-radius: 12px; background: var(--ts-color-surface-muted); }
 .failure-photo img { width: 100%; height: 100%; object-fit: cover; }
@@ -202,6 +235,7 @@ watch(() => [props.modelValue, props.category] as const, ([open]) => {
 .failure-error pre { max-height: 40dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; margin-top: 12px; font-size: 12px; line-height: 1.65; }
 .failure-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 @media (max-width: 767px) {
+  .failure-header .ts-button { min-height: 44px; }
   .failure-card { padding: 14px; }
   .failure-actions .ts-button { min-height: 44px; flex: 1 1 auto; }
 }

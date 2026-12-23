@@ -26,7 +26,7 @@ export function createTaskRefresh(refresh: () => void) {
 // One entry, scoped to server and credentials; stale requests cannot replace it.
 export function createTaskStatusCache<T>() {
   let entry: { scope: string; at: number; pending: boolean; promise: Promise<T> } | undefined
-  return (scope: string, load: () => Promise<T>) => {
+  const loadStatus = (scope: string, load: () => Promise<T>) => {
     if (entry?.scope === scope && (entry.pending || Date.now() - entry.at < 3000)) return entry.promise
     const current = { scope, at: Date.now(), pending: true, promise: Promise.resolve().then(load) }
     entry = current
@@ -36,4 +36,6 @@ export function createTaskStatusCache<T>() {
     )
     return current.promise
   }
+  loadStatus.invalidate = () => { entry = undefined }
+  return loadStatus
 }

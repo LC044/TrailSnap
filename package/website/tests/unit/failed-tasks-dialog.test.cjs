@@ -4,30 +4,30 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 const ts = require('typescript')
-const { ref, computed } = require('vue')
+const { ref, computed, reactive } = require('vue')
 
 function harness() {
   const source = fs.readFileSync(path.resolve(__dirname, '../../src/components/FailedTasksDialog.vue'), 'utf8')
   const script = source.split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^import .*$/gm, '')
-  const props = { modelValue: true, category: 'OCR', title: '文字识别' }
-  const errors = [], events = [], reveals = []
-  let rows = [], photoRows = [], desktop = false, list = async () => rows, retry = async () => {}, ignore = async () => {}
+  const props = reactive({ modelValue: true, category: 'OCR', title: '文字识别' })
+  const errors = [], successes = [], events = [], reveals = []
+  let rows = [], photoRows = [], desktop = false, list = async () => rows, retry = async () => {}, ignore = async () => {}, retryAll = async () => ({ count: 0 })
   const context = {
     ref, computed, watch() {}, defineAsyncComponent() {}, defineProps: () => props,
     defineEmits: () => (...args) => events.push(args),
-    tasksApi: { listTasks: (...args) => list(...args), retryTask: (...args) => retry(...args), ignoreFailedTask: (...args) => ignore(...args) },
+    tasksApi: { listTasks: (...args) => list(...args), retryTask: (...args) => retry(...args), ignoreFailedTask: (...args) => ignore(...args), retryAllFailedTasks: (...args) => retryAll(...args) },
     albumService: { getPhotosByIds: async ids => photoRows.filter(photo => ids.includes(photo.id)), getMetadata: async () => ({}) },
     useNotificationStore: () => ({ dismissTask() {}, handleEvent() {} }),
     isTauriApp: () => desktop, revealDesktopPhoto: async file => reveals.push(file),
-    mapPhotoToImage: photo => ({ ...photo, preview: 'preview' }), ElMessage: { error: value => errors.push(value), success() {} },
+    mapPhotoToImage: photo => ({ ...photo, preview: 'preview' }), ElMessage: { error: value => errors.push(value), success: value => successes.push(value) },
   }
   vm.createContext(context)
-  vm.runInContext(ts.transpileModule(script + '\nglobalThis.page = { loadTasks, tasks, loadError, shownTasks, showMore, photos, viewPhoto, preview, revealPhoto, retryTask, retrying, ignoreTask, ignoring, filename };', {
+  vm.runInContext(ts.transpileModule(script + '\nglobalThis.page = { loadTasks, tasks, loadError, shownTasks, showMore, photos, viewPhoto, preview, revealPhoto, retryTask, retrying, ignoreTask, ignoring, retryAllTasks, bulkRetrying, filename };', {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText, context)
-  return { ...context.page, props, errors, events, reveals,
+  return { ...context.page, props, errors, successes, events, reveals,
     rows: value => { rows = value }, photosData: value => { photoRows = value }, desktop: value => { desktop = value },
-    list: value => { list = value }, retry: value => { retry = value }, ignore: value => { ignore = value } }
+    list: value => { list = value }, retry: value => { retry = value }, ignore: value => { ignore = value }, retryAll: value => { retryAll = value } }
 }
 const task = (id = 'task-1') => ({ id, type: 'OCR', payload: { photo_id: 'photo-1' }, error: 'failure', created_at: '' })
 
@@ -119,4 +119,118 @@ test('ignore failure retains record and stale completion cannot remove a newly l
   await page.loadTasks()
   finish(); await pending
   assert.equal(page.tasks.value.length, 1)
+})
+
+test('retry all seeks current category, clears list, refreshes parent, and reports actual count', async () => {
+  const page = harness(); page.rows([task(), task('task-2')]); await page.loadTasks()
+  let finish, calls = 0, requestedTypes
+  page.retryAll(types => { calls++; requestedTypes = types; return new Promise(resolve => { finish = resolve }) })
+  const pending = page.retryAllTasks(); await page.retryAllTasks()
+  assert.equal(calls, 1); assert.deepEqual(Array.from(requestedTypes), ['OCR'])
+  assert.equal(page.bulkRetrying.value, true)
+  assert.equal(page.tasks.value.length, 2)
+  finish({ count: 951 }); await pending
+  assert.equal(page.bulkRetrying.value, false)
+  assert.equal(page.tasks.value.length, 0)
+  assert.equal(page.events.at(-1)[0], 'retried')
+  assert.equal(page.successes.at(-1), '已重试 951 个失败任务')
+})
+
+test('retry all failure retains list and blocks single retry/ignore while pending', async () => {
+  const page = harness(); page.rows([task()]); await page.loadTasks()
+  let finish, retries = 0, ignores = 0
+  page.retryAll(() => new Promise((_, reject) => { finish = () => reject(new Error('offline')) }))
+  page.retry(async () => { retries++ }); page.ignore(async () => { ignores++ })
+  const pending = page.retryAllTasks()
+  await page.retryTask(task()); await page.ignoreTask(task())
+  assert.equal(retries, 0); assert.equal(ignores, 0)
+  finish(); await pending
+  assert.equal(page.bulkRetrying.value, false)
+  assert.equal(page.tasks.value.length, 1)
+  assert.match(page.errors.at(-1), /重试失败/)
+  assert.equal(page.events.length, 0)
+})
+
+test('pending single retry or ignore blocks retry all', async () => {
+  for (const operation of ['retry', 'ignore']) {
+    const page = harness(); page.rows([task()]); await page.loadTasks()
+    let finish, bulkCalls = 0
+    page.retryAll(async () => { bulkCalls++; return { count: 1 } })
+    const pendingOp = operation === 'retry'
+      ? (() => { page.retry(() => new Promise(resolve => { finish = resolve })); return page.retryTask(task()) })()
+      : (() => { page.ignore(() => new Promise(resolve => { finish = resolve })); return page.ignoreTask(task()) })()
+    await page.retryAllTasks()
+    assert.equal(bulkCalls, 0)
+    assert.equal(page.bulkRetrying.value, false)
+    finish(); await pendingOp
+  }
+})
+
+test('stale retry-all completion does not clear a newer list or emit feedback', async () => {
+  const page = harness(); page.rows([task(), task('task-2')]); await page.loadTasks()
+  let finish
+  page.retryAll(() => new Promise(resolve => { finish = resolve }))
+  const pending = page.retryAllTasks()
+  page.rows([task('fresh')]); await page.loadTasks()
+  finish({ count: 2 }); await pending
+  assert.deepEqual(Array.from(page.tasks.value, row => row.id), ['fresh'])
+  assert.equal(page.events.length, 0)
+  assert.equal(page.successes.length, 0)
+  assert.equal(page.bulkRetrying.value, false)
+})
+
+test('switch category isolates an in-flight retry-all failure and keeps the new category lock', async () => {
+  const page = harness()
+  page.rows([task()])
+  await page.loadTasks()
+
+  let rejectOld, finishNew
+  page.retryAll(types => {
+    if (types[0] === 'OCR') return new Promise((_, reject) => { rejectOld = () => reject(new Error('ocr offline')) })
+    return new Promise(resolve => { finishNew = resolve })
+  })
+  const oldPending = page.retryAllTasks()
+  assert.equal(page.bulkRetrying.value, true)
+
+  // Close OCR dialog and reopen on Face Recognition while the old request is still pending.
+  page.props.modelValue = false
+  page.props.category = 'RECOGNIZE_FACE'
+  page.props.modelValue = true
+  const faceTask = { ...task('face-1'), type: 'RECOGNIZE_FACE' }
+  page.rows([faceTask, { ...task('face-2'), type: 'RECOGNIZE_FACE' }])
+  await page.loadTasks()
+  assert.equal(page.bulkRetrying.value, false)
+
+  // Single-task actions in the new category are not blocked by the old OCR request.
+  let singleRetries = 0, singleIgnores = 0
+  page.retry(async () => { singleRetries++ })
+  page.ignore(async () => { singleIgnores++ })
+  await page.retryTask(faceTask)
+  await page.ignoreTask({ ...faceTask, id: 'face-2' })
+  assert.equal(singleRetries, 1)
+  assert.equal(singleIgnores, 1)
+  page.rows([{ ...task('face-3'), type: 'RECOGNIZE_FACE' }])
+  await page.loadTasks()
+
+  const newPending = page.retryAllTasks()
+  assert.equal(page.bulkRetrying.value, true)
+
+  rejectOld(new Error('ocr offline'))
+  await oldPending
+  assert.equal(page.errors.length, 0)
+  assert.equal(page.bulkRetrying.value, true)
+
+  finishNew({ count: 1 })
+  await newPending
+  assert.equal(page.bulkRetrying.value, false)
+})
+
+test('dialog header renders retry-all control next to the failure count', () => {
+  const template = fs.readFileSync(path.resolve(__dirname, '../../src/components/FailedTasksDialog.vue'), 'utf8').split('<script setup lang="ts">')[0]
+  assert.match(template, /failure-header/)
+  assert.match(template, /全部重试/)
+  assert.match(template, /retryAllTasks/)
+  assert.match(template, /:disabled="bulkRetrying \|\| busy"/)
+  assert.match(template, /aria-busy="bulkRetrying"/)
+  assert.match(template, /aria-hidden="true"/)
 })
