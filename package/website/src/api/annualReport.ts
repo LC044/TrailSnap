@@ -11,7 +11,10 @@ import type {
   TicketDetail,
   TravelBehaviorMetrics,
   ComprehensiveMetrics,
-  TransportAnalysisMetrics
+  TransportAnalysisMetrics,
+  AnnualYearsResponse,
+  AnnualStoryReport,
+  AnnualVectorSearchResponse,
 } from '@/types/annualReport';
 import type { Photo } from '@/types/album';
 import request from '@/utils/request';
@@ -161,4 +164,27 @@ export async function checkReportAvailability(year: number): Promise<{available:
 export async function generateReport(year: number): Promise<{success: boolean, message: string}> {
     const data = await request.post<{success: boolean, message: string}>('/api/annual-report/generate', { year });
     return data.data;
+}
+
+export async function getAnnualReportYears(): Promise<AnnualYearsResponse> {
+  const res = await request.get<any>('/api/annual-report/years');
+  return (res?.data ?? res) as AnnualYearsResponse;
+}
+
+export async function getAnnualStoryReport(year = 2026): Promise<AnnualStoryReport> {
+  const res = await request.get<any>('/api/annual-report/story', {
+    params: { year },
+  });
+  return (res?.data ?? res) as AnnualStoryReport;
+}
+
+export async function searchAnnualVectorMemories(
+  year: number,
+  q: string,
+  limit = 12,
+): Promise<AnnualVectorSearchResponse> {
+  const res = await request.get<any>('/api/annual-report/vector-search', {
+    params: { year, q, limit },
+  });
+  return (res?.data ?? res) as AnnualVectorSearchResponse;
 }

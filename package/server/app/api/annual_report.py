@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, extract, desc
 from pydantic import BaseModel
 
-from app.dependencies import get_db
+from app.dependencies import BaseResponse, get_db
 from app.db.models.photo import Photo, ImageType, FileType
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.face import Face, FaceIdentity
@@ -22,8 +22,10 @@ from app.schemas.annual_report import (
     LocationPoint, CarouselGroup, ExpenseMetrics, MonthlyExpense,
     TicketDetail, TravelBehaviorMetrics, ComprehensiveMetrics,
     MonthlyFrequency, RouteStats, DestinationStats, TripTypeDistribution,
-    TransportAnalysisMetrics
+    TransportAnalysisMetrics, AnnualYearsResponse, AnnualStoryReport,
+    AnnualVectorSearchResponse,
 )
+from app.service import annual_story as annual_story_service
 
 from app.crud import annual_report as crud_annual_report
 from app.api.deps import get_current_user
@@ -520,3 +522,40 @@ def get_report_comprehensive(
         totalMileage=total_mileage,
         costPerKm=round(cost_per_km, 2)
     )
+
+
+@router.get("/years", response_model=BaseResponse[AnnualYearsResponse])
+def get_annual_report_years(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = annual_story_service.get_available_report_years(db, current_user)
+    return BaseResponse.success(data=data)
+
+
+@router.get("/story", response_model=BaseResponse[AnnualStoryReport])
+def get_annual_story_report(
+    year: int = Query(2026, ge=1970, le=2100, description="Target Report Year"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = annual_story_service.build_annual_story_report(db, current_user, year=year)
+    return BaseResponse.success(data=data)
+
+
+@router.get("/vector-search", response_model=BaseResponse[AnnualVectorSearchResponse])
+def search_annual_report_vectors(
+    year: int = Query(2026, ge=1970, le=2100, description="Target Report Year"),
+    q: str = Query(..., min_length=1, max_length=80, description="Semantic memory query"),
+    limit: int = Query(12, ge=1, le=24, description="Maximum matched curated photos"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = annual_story_service.search_annual_vector_memories(
+        db,
+        current_user,
+        year=year,
+        query=q,
+        limit=limit,
+    )
+    return BaseResponse.success(data=data)

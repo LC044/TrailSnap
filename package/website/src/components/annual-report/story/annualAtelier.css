@@ -1,0 +1,229 @@
+/* ============================================================================
+ * TrailSnap 2026 Annual Photo Story — "暗房银盐 × 独立摄影志" 专属艺术样式
+ *
+ * 彻底告别企业后台卡片感：
+ *   - 以用户真实照片环境背光 (Ambient Photo Backlight) 为画布
+ *   - 人文宋体标题 (--ar-serif) × 徕卡光学底片等宽码 (--ar-mono)
+ *   - 实体物感：35mm 胶片齿孔、拍立得相纸、和纸胶带、彩胶唱片、航空明信片、热敏撕边小票、美术馆画框
+ * ========================================================================= */
+
+.ar-atelier {
+  --ar-serif: var(--lm-font-display, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong", Georgia, serif);
+  --ar-mono: var(--lm-font-mono, ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, monospace);
+  --ar-amber: #E8A558;
+  --ar-vermilion: #C84B3A;
+  --ar-paper: #F5EFE4;
+  --ar-ink: #1A1816;
+}
+
+.ar-serif {
+  font-family: var(--ar-serif);
+}
+
+.ar-mono {
+  font-family: var(--ar-mono);
+}
+
+.ar-vertical-poem {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  letter-spacing: 0.28em;
+}
+
+/* ——— 复古朱砂藏书印章 (Vermilion Collector Seal) ——— */
+.ar-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  border: 1.5px solid #C84B3A;
+  border-radius: 4px;
+  color: #C84B3A;
+  font-family: var(--ar-serif);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  background: rgba(200, 75, 58, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(200, 75, 58, 0.16);
+}
+
+.dark .ar-seal {
+  color: #F07160;
+  border-color: #E06352;
+  background: rgba(224, 99, 82, 0.14);
+}
+
+/* ——— 实体拍立得相纸 (Physical Polaroid Print) ——— */
+.ar-polaroid {
+  background: #FCF9F2;
+  color: #1F1C19;
+  padding: 10px 10px 26px 10px;
+  border-radius: 4px;
+  box-shadow:
+    0 18px 42px -12px rgba(0, 0, 0, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.12),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+.dark .ar-polaroid {
+  background: #F4EFE5;
+  color: #1A1715;
+  box-shadow:
+    0 24px 52px -10px rgba(0, 0, 0, 0.72),
+    0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+/* ——— 半透明和纸胶带 (Washi Masking Tape) ——— */
+.ar-washi-tape {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  width: 68px;
+  height: 20px;
+  transform: translateX(-50%) rotate(-3deg);
+  background: linear-gradient(90deg, rgba(235, 213, 179, 0.78), rgba(245, 229, 200, 0.65));
+  border-left: 1.5px dashed rgba(160, 130, 90, 0.35);
+  border-right: 1.5px dashed rgba(160, 130, 90, 0.35);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* ——— 35mm 真实负片胶卷带与齿孔 (35mm Film Strip & Sprockets) ——— */
+.ar-film-strip {
+  background: #121110;
+  color: #E8A558;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  padding-block: 18px;
+  position: relative;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.55);
+}
+
+.ar-film-strip::before,
+.ar-film-strip::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 8px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0px,
+    transparent 8px,
+    rgba(245, 239, 228, 0.78) 8px,
+    rgba(245, 239, 228, 0.78) 15px,
+    transparent 15px,
+    transparent 23px
+  );
+  opacity: 0.78;
+}
+
+.ar-film-strip::before { top: 5px; }
+.ar-film-strip::after { bottom: 5px; }
+
+/* ——— 胶片相机橙红日期水印 (90s Quartz Date Stamp) ——— */
+.ar-date-burn {
+  font-family: var(--ar-mono);
+  color: #FF8C3B;
+  text-shadow:
+    0 0 8px rgba(255, 110, 30, 0.85),
+    0 1px 2px rgba(0, 0, 0, 0.85);
+  letter-spacing: 0.14em;
+  font-weight: 700;
+}
+
+/* ——— 美术馆卡纸装裱画框 (Museum Matte Frame) ——— */
+.ar-museum-frame {
+  background: #FAF7F0;
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid rgba(20, 18, 16, 0.14);
+  box-shadow:
+    0 30px 70px -18px rgba(0, 0, 0, 0.52),
+    0 6px 18px rgba(0, 0, 0, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.8);
+}
+
+.dark .ar-museum-frame {
+  background: #F2ECE1;
+  box-shadow:
+    0 34px 80px -14px rgba(0, 0, 0, 0.85),
+    0 0 60px -10px rgba(232, 165, 88, 0.18);
+}
+
+/* ——— 航空信封红蓝斜纹边框 (Vintage Airmail Border) ——— */
+.ar-airmail-border {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      #C84B3A 0px,
+      #C84B3A 10px,
+      #FAF6EE 10px,
+      #FAF6EE 20px,
+      #2F5D8C 20px,
+      #2F5D8C 30px,
+      #FAF6EE 30px,
+      #FAF6EE 40px
+    );
+  padding: 6px;
+}
+
+/* ——— 彩胶唱片纹理 (Spinning Vinyl Grooves) ——— */
+.ar-vinyl-disc {
+  background:
+    radial-gradient(circle at 50% 50%, transparent 29%, rgba(255, 255, 255, 0.07) 30%, transparent 31%),
+    radial-gradient(circle at 50% 50%, transparent 43%, rgba(255, 255, 255, 0.06) 44%, transparent 45%),
+    radial-gradient(circle at 50% 50%, transparent 57%, rgba(255, 255, 255, 0.08) 58%, transparent 59%),
+    conic-gradient(
+      from 0deg,
+      #141416 0deg,
+      #27272D 45deg,
+      #121215 95deg,
+      #2C2A32 145deg,
+      #141416 190deg,
+      #292830 245deg,
+      #111114 305deg,
+      #141416 360deg
+    );
+  box-shadow:
+    0 24px 54px rgba(0, 0, 0, 0.58),
+    inset 0 0 0 2px rgba(255, 255, 255, 0.1);
+}
+
+.ar-spin-slow {
+  animation: arVinylSpin 22s linear infinite;
+}
+
+@keyframes arVinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* ——— 热敏时光小票锯齿边 (Torn Receipt Zigzag Edge) ——— */
+.ar-receipt-zigzag-top {
+  background-image: linear-gradient(135deg, transparent 50%, #FBF8F1 50%),
+    linear-gradient(225deg, transparent 50%, #FBF8F1 50%);
+  background-size: 12px 12px;
+  height: 6px;
+}
+
+.ar-receipt-zigzag-bottom {
+  background-image: linear-gradient(45deg, transparent 50%, #FBF8F1 50%),
+    linear-gradient(315deg, transparent 50%, #FBF8F1 50%);
+  background-size: 12px 12px;
+  height: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ar-spin-slow {
+    animation: none !important;
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

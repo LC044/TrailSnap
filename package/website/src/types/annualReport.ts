@@ -163,3 +163,449 @@ export interface AnnualReportData {
   comprehensive?: ComprehensiveMetrics;
   transportAnalysis?: TransportAnalysisMetrics;
 }
+
+// ==================== 2026 Immersive Story Report Types ====================
+
+export interface YearAvailabilityItem {
+  year: number;
+  photoCount: number;
+  cameraCount: number;
+}
+
+export interface AnnualYearsResponse {
+  defaultYear: number;
+  years: YearAvailabilityItem[];
+  lifetimePhotos: number;
+}
+
+export interface StoryPhotoCard {
+  id: string;
+  thumbnailUrl: string;
+  previewUrl: string;
+  takenAt?: string | null;
+  dateLabel?: string | null;
+  timeLabel?: string | null;
+  city?: string | null;
+  province?: string | null;
+  camera?: string | null;
+  focalLength?: string | null;
+  narrative?: string | null;
+  memoryScore?: number | null;
+  qualityScore?: number | null;
+  dominantHex?: string | null;
+  isLive?: boolean;
+  width?: number | null;
+  height?: number | null;
+  vectorScore?: number | null;
+  semanticTheme?: string | null;
+}
+
+export interface StoryUserProfile {
+  id: string;
+  username: string;
+  nickname: string;
+  avatarUrl: string;
+  companionDaysTotal: number;
+  firstEverDate?: string | null;
+  firstEverYear?: number | null;
+  lifetimePhotos: number;
+}
+
+export interface StoryOverviewMetrics {
+  totalAssets: number;
+  cameraPhotos: number;
+  livePhotos: number;
+  videos: number;
+  videoDurationSec: number;
+  screenshots: number;
+  collections: number;
+  panoramas: number;
+  totalSizeBytes: number;
+  lastYearTotal: number;
+  yoyGrowthPct?: number | null;
+  coverPhotos: StoryPhotoCard[];
+}
+
+export interface StoryBookendsMetrics {
+  firstPhoto?: StoryPhotoCard | null;
+  lastPhoto?: StoryPhotoCard | null;
+  spanDays: number;
+}
+
+export interface MonthlyPhotoStat {
+  month: number;
+  totalCount: number;
+  cameraCount: number;
+  coverUrl?: string | null;
+}
+
+export interface DailyCountItem {
+  date: string;
+  count: number;
+  level: number;
+}
+
+export interface StoryRhythmMetrics {
+  activeDays: number;
+  totalDaysInYear: number;
+  coveragePct: number;
+  monthlyCounts: MonthlyPhotoStat[];
+  peakMonth: number;
+  peakMonthCount: number;
+  dailyHeatmap: DailyCountItem[];
+  longestStreakDays: number;
+  streakStart?: string | null;
+  streakEnd?: string | null;
+  longestGapDays: number;
+  gapStart?: string | null;
+  gapEnd?: string | null;
+  comebackPhoto?: StoryPhotoCard | null;
+}
+
+export interface StoryCircadianMetrics {
+  hourlyCounts: number[];
+  peakHour: number;
+  peakHourCount: number;
+  earlyDawnCount: number;
+  daytimeCount: number;
+  goldenHourCount: number;
+  blueHourNightCount: number;
+  lateNightCount: number;
+  timePersona: string;
+  timePersonaSubtitle: string;
+  latestNightPhoto?: StoryPhotoCard | null;
+  earliestDawnPhoto?: StoryPhotoCard | null;
+}
+
+export interface StorySeasonItem {
+  key: 'spring' | 'summer' | 'autumn' | 'winter' | string;
+  name: string;
+  title: string;
+  poem: string;
+  monthsLabel: string;
+  photoCount: number;
+  cameraCount: number;
+  topCity?: string | null;
+  topTags: string[];
+  dominantHex: string;
+  photos: StoryPhotoCard[];
+}
+
+export interface StorySeasonsMetrics {
+  favoriteSeason: string;
+  items: StorySeasonItem[];
+}
+
+export interface MoodDistributionItem {
+  mood: string;
+  label: string;
+  count: number;
+  ratio: number;
+}
+
+export interface PaletteSwatch {
+  key: string;
+  hex: string;
+  poeticName: string;
+  enName: string;
+  description: string;
+  count: number;
+  ratio: number;
+  samplePhotos: StoryPhotoCard[];
+}
+
+export interface StorySpectrumMetrics {
+  analyzedCount: number;
+  avgBrightness: number;
+  avgSaturation: number;
+  dominantMood: string;
+  moodTitle: string;
+  moodSubtitle: string;
+  moodDistribution: MoodDistributionItem[];
+  palette: PaletteSwatch[];
+}
+
+export interface SubjectTagStat {
+  name: string;
+  count: number;
+  ratio: number;
+  coverPhoto?: StoryPhotoCard | null;
+}
+
+export interface StorySubjectsMetrics {
+  headline: string;
+  subheadline: string;
+  topTags: SubjectTagStat[];
+  moonCount: number;
+  petCount: number;
+  foodCount: number;
+  portraitCount: number;
+  landscapeCount: number;
+}
+
+export interface StoryCityItem {
+  city: string;
+  province: string;
+  photoCount: number;
+  activeDays: number;
+  lat?: number | null;
+  lng?: number | null;
+  coverUrl?: string | null;
+}
+
+export interface StoryFootprintsMetrics {
+  countryCount: number;
+  provinceCount: number;
+  cityCount: number;
+  districtCount: number;
+  sceneCount: number;
+  homeCity?: string | null;
+  homeCityLat?: number | null;
+  homeCityLng?: number | null;
+  topCities: StoryCityItem[];
+  mapPoints: Array<{
+    lng: number;
+    lat: number;
+    name: string;
+    count: number;
+    coverUrl?: string | null;
+  }>;
+  farthestCity?: string | null;
+  farthestProvince?: string | null;
+  farthestDistanceKm: number;
+  farthestFirstVisitDate?: string | null;
+  farthestPhotos: StoryPhotoCard[];
+  photoTrajectoryKm: number;
+}
+
+export interface CommemorativeTicketItem {
+  id: string;
+  ticketType: 'train' | 'flight' | string;
+  code: string;
+  fromName: string;
+  toName: string;
+  dateTime: string;
+  dateLabel: string;
+  timeLabel: string;
+  seatOrClass: string;
+  mileageKm: number;
+  durationMin: number;
+  price: number;
+  passenger: string;
+  badge: string;
+}
+
+export interface StoryJourneyMetrics {
+  hasTickets: boolean;
+  trainCount: number;
+  trainMileageKm: number;
+  trainDurationMin: number;
+  trainAmount: number;
+  flightCount: number;
+  flightMileageKm: number;
+  flightDurationMin: number;
+  flightAmount: number;
+  totalTrips: number;
+  totalMileageKm: number;
+  totalHours: number;
+  totalAmount: number;
+  earthCircles: number;
+  moonProgressPct: number;
+  stationOrAirportCount: number;
+  favoriteTrainPrefix?: string | null;
+  workdayTrips: number;
+  weekendTrips: number;
+  topRoutes: RouteStats[];
+  monthlyTrips: MonthlyFrequency[];
+  featuredTickets: CommemorativeTicketItem[];
+}
+
+export interface AvatarFaceCrop {
+  photoId: string;
+  faceRect?: number[] | null;
+}
+
+export interface CompanionItem {
+  name: string;
+  photoCount: number;
+  activeDays: number;
+  citiesTogether: string[];
+  firstTogetherDate?: string | null;
+  lastTogetherDate?: string | null;
+  avatarFace?: AvatarFaceCrop | null;
+  samplePhotos: StoryPhotoCard[];
+}
+
+export interface StoryCompanionsMetrics {
+  namedPeopleCount: number;
+  totalFacePhotos: number;
+  topCompanions: CompanionItem[];
+}
+
+export interface StoryMemoryCard {
+  id: string;
+  title: string;
+  story?: string | null;
+  dateRange: string;
+  photoCount: number;
+  coverUrl?: string | null;
+}
+
+export interface DiarySnippet {
+  day: string;
+  caption: string;
+  photoCount: number;
+}
+
+export interface ChapterSnippet {
+  title: string;
+  period: string;
+  summary?: string | null;
+}
+
+export interface StoryHighlightsMetrics {
+  busiestDay?: string | null;
+  busiestDayCount: number;
+  busiestDayCity?: string | null;
+  busiestDayCaption?: string | null;
+  busiestDayPhotos: StoryPhotoCard[];
+  memoriesCount: number;
+  featuredMemories: StoryMemoryCard[];
+  dailyFramesCount: number;
+  diaryCaptions: DiarySnippet[];
+  activeChapters: ChapterSnippet[];
+}
+
+export interface CameraGearItem {
+  make: string;
+  model: string;
+  label: string;
+  count: number;
+  ratio: number;
+}
+
+export interface FocalBucketItem {
+  key: string;
+  label: string;
+  rangeDesc: string;
+  count: number;
+  ratio: number;
+}
+
+export interface StoryCraftMetrics {
+  cameraCount: number;
+  topCameras: CameraGearItem[];
+  focalBuckets: FocalBucketItem[];
+  favoriteFocalLabel?: string | null;
+  masterpieces: StoryPhotoCard[];
+  quoteOfTheYear?: string | null;
+  quotePhoto?: StoryPhotoCard | null;
+}
+
+export interface PersonaBadge {
+  label: string;
+  detail: string;
+}
+
+export interface StoryPersonaMetrics {
+  title: string;
+  archetypeCode: string;
+  rarity: string;
+  summary: string;
+  keywords: string[];
+  badges: PersonaBadge[];
+  posterPhotos: StoryPhotoCard[];
+}
+
+export interface TrajectoryStopItem {
+  index: number;
+  month: number;
+  monthLabel: string;
+  dateRangeLabel: string;
+  city: string;
+  province: string;
+  district: string;
+  lat: number;
+  lng: number;
+  photoCount: number;
+  curatedCount: number;
+  isHomeBase: boolean;
+  isFirstDiscovery: boolean;
+  legDistanceKm: number;
+  cumulativeDistanceKm: number;
+  semanticTheme: string;
+  vectorConfidence: number;
+  storyNote: string;
+  heroPhoto?: StoryPhotoCard | null;
+  photos: StoryPhotoCard[];
+}
+
+export interface TrajectoryMonthChapter {
+  month: number;
+  monthLabel: string;
+  hasJourney: boolean;
+  rawCount: number;
+  curatedCount: number;
+  filteredOutCount: number;
+  cities: string[];
+  headline: string;
+  semanticTheme: string;
+  firstStopIndex?: number | null;
+  coverPhoto?: StoryPhotoCard | null;
+  photos: StoryPhotoCard[];
+}
+
+export interface VectorThemeLensItem {
+  key: string;
+  label: string;
+  subtitle: string;
+  matchCount: number;
+  avgVectorScore: number;
+  cities: string[];
+  photos: StoryPhotoCard[];
+}
+
+export interface StoryTrajectoryMetrics {
+  totalRawAssets: number;
+  filteredScreenshotsAndClutter: number;
+  curatedHighValueCount: number;
+  vectorDimension: number;
+  vectorModel: string;
+  activeMonthsCount: number;
+  totalStopsCount: number;
+  trajectoryDistanceKm: number;
+  stops: TrajectoryStopItem[];
+  months: TrajectoryMonthChapter[];
+  vectorLenses: VectorThemeLensItem[];
+}
+
+export interface AnnualVectorSearchResponse {
+  year: number;
+  query: string;
+  mode: string;
+  matchedTheme?: string | null;
+  totalCuratedPool: number;
+  results: StoryPhotoCard[];
+}
+
+export interface AnnualStoryReport {
+  year: number;
+  reportSerial: string;
+  generatedAt: string;
+  hasAnyPhotos: boolean;
+  user: StoryUserProfile;
+  overview: StoryOverviewMetrics;
+  bookends: StoryBookendsMetrics;
+  rhythm: StoryRhythmMetrics;
+  circadian: StoryCircadianMetrics;
+  seasons: StorySeasonsMetrics;
+  spectrum: StorySpectrumMetrics;
+  subjects: StorySubjectsMetrics;
+  footprints: StoryFootprintsMetrics;
+  trajectory: StoryTrajectoryMetrics;
+  journey: StoryJourneyMetrics;
+  companions: StoryCompanionsMetrics;
+  highlights: StoryHighlightsMetrics;
+  craft: StoryCraftMetrics;
+  persona: StoryPersonaMetrics;
+}
