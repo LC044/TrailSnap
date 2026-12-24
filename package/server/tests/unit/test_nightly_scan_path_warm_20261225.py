@@ -109,8 +109,8 @@ def test_scan_filter_limits_paths_to_configured_roots():
     assert in_scope("/lib/photos2/a.jpg") is False
 
 
-def test_scan_filter_resolves_each_input_path_once_per_call():
-    """_scan_filter resolves every input path and reuses the cached containment check."""
+def test_scan_filter_resolves_root_and_every_checked_path():
+    """_scan_filter resolves the roots once and every path passed to the filter."""
     calls: list[str] = []
 
     def resolve(path: str) -> str:
@@ -119,7 +119,10 @@ def test_scan_filter_resolves_each_input_path_once_per_call():
 
     in_scope = _scan_filter(["/lib/photos"], resolve)
 
+    # The roots are resolved when the filter is built.
+    assert calls == ["/lib/photos"]
+
     assert in_scope("/lib/photos/a.jpg") is True
     assert in_scope("/lib/photos/a.jpg") is True
-    # The path is resolved on every call, but the containment decision is cached.
-    assert calls == ["/lib/photos/a.jpg", "/lib/photos/a.jpg"]
+    # Each checked path is resolved; the containment decision is cached afterwards.
+    assert calls == ["/lib/photos", "/lib/photos/a.jpg", "/lib/photos/a.jpg"]
