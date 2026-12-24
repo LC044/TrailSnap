@@ -526,7 +526,7 @@ const solarMood = computed(() => {
 })
 
 const exploreLinks = [
-  { href: '/annual-report', label: '年度回忆录', desc: '翻阅一年的高光数据画卷', icon: CalendarDays },
+  { href: '/annual-report', label: '年度相册报告', desc: '把这一年，重新冲洗成一部影像故事', icon: CalendarDays },
   { href: '/ticket', label: '旅程票夹', desc: '珍藏车票与登机牌存根', icon: Ticket },
   { href: '/moon', label: '月迹月相', desc: '收集不同夜晚拍下的月光', icon: Moon },
   { href: '/swipe-filter', label: '断舍离闪筛', desc: '左右轻滑清理冗余底片', icon: Layers },
@@ -1015,3 +1015,4 @@ watch(() => uploadStore.running, (running, wasRunning) => {
   }
 })
 </script>
+
