@@ -182,6 +182,41 @@ def _haversine(a: Dict[str, Any], b: Dict[str, Any]) -> float:
     return 2 * radius * math.asin(min(1.0, math.sqrt(h)))
 
 
+def _optimized_city_route(city_list: List[Dict[str, Any]]) -> List[str]:
+    """Order cities into a short, non-crossing trail through the map."""
+    if len(city_list) <= 2:
+        return [c["id"] for c in sorted(city_list, key=lambda c: (c["x"], c["id"]))]
+
+    def distance(a: Dict[str, Any], b: Dict[str, Any]) -> float:
+        return math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+
+    remaining = sorted(city_list, key=lambda c: (c["x"], c["y"], c["id"]))
+    ordered = [remaining.pop(0)]
+    while remaining:
+        current = ordered[-1]
+        next_city = min(remaining, key=lambda c: (distance(current, c), c["id"]))
+        remaining.remove(next_city)
+        ordered.append(next_city)
+
+    # 2-opt only matters for normal-sized city lists; skip for gigantic libraries.
+    if len(ordered) <= 40:
+        improved = True
+        passes = 0
+        while improved and passes < 50:
+            improved = False
+            passes += 1
+            for i in range(1, len(ordered) - 1):
+                for j in range(i + 1, len(ordered)):
+                    a, b = ordered[i - 1], ordered[i]
+                    c, d = ordered[j], (ordered[j + 1] if j + 1 < len(ordered) else None)
+                    old = distance(a, b) + (distance(c, d) if d else 0.0)
+                    new = distance(a, c) + (distance(b, d) if d else 0.0)
+                    if new + 1e-6 < old:
+                        ordered[i:j + 1] = list(reversed(ordered[i:j + 1]))
+                        improved = True
+    return [c["id"] for c in ordered]
+
+
 def available_years(db: Session, user_id: Any) -> List[int]:
     """Return descending years that have at least one visible photo for the user."""
     dialect = db.bind.dialect.name if db.bind is not None else "sqlite"
@@ -738,27 +773,62 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     lngs = [c["lng"] for c in city_list]
     min_lat, max_lat = min(lats), max(lats)
     min_lng, max_lng = min(lngs), max(lngs)
-    lat_span = (max_lat - min_lat) or 1
-    lng_span = (max_lng - min_lng) or 1
-    for c in city_list:
-        c["x"] = 100 + ((c["lng"] - min_lng) / lng_span) * 800
-        c["y"] = 520 - ((c["lat"] - min_lat) / lat_span) * 410
-    by_x = sorted(city_list, key=lambda c: c["x"])
-    for i in range(1, len(by_x)):
-        cur = by_x[i]
-        collides = any(math.hypot(cur["x"] - by_x[j]["x"], cur["y"] - by_x[j]["y"]) < 104 for j in range(i))
-        if not collides:
-            continue
-        cur["x"] = min(925, cur["x"])
-        limit = cur["x"] - 104
-        for j in range(i - 1, -1, -1):
-            if by_x[j]["x"] > limit:
-                by_x[j]["x"] = max(90, limit)
-            limit = by_x[j]["x"] - 104
+    lat_span = (max_lat - min_lat) or 1.0
+    lng_span = (max_lng - min_lng) or 1.0
+    x_min, x_max = 120.0, 880.0
+    y_min, y_max = 120.0, 500.0
+    if len(city_list) == 1:
+        city_list[0]["x"], city_list[0]["y"] = 500.0, 310.0
+    else:
+        # Anchor every city to its geographic position, then relax overlapping
+        # nodes with a deterministic spring layout.  Real libraries cluster
+        # heavily around a few metros; the old one-dimensional squeeze stacked
+        # those cities into a vertical line.
+        points = []
+        for index, c in enumerate(city_list):
+            ax = x_min + ((c["lng"] - min_lng) / lng_span) * (x_max - x_min)
+            ay = y_max - ((c["lat"] - min_lat) / lat_span) * (y_max - y_min)
+            if lng_span <= 1e-6:
+                ax = 500.0
+            if lat_span <= 1e-6:
+                ay = 310.0
+            points.append([ax, ay, ax, ay])
+        min_distance = 90.0
+        for _ in range(260):
+            for i in range(len(points)):
+                for j in range(i + 1, len(points)):
+                    dx = points[j][0] - points[i][0]
+                    dy = points[j][1] - points[i][1]
+                    dist = math.hypot(dx, dy)
+                    if dist >= min_distance:
+                        continue
+                    if dist < 1e-3:
+                        angle = (i * 1.7 + j * 2.3) % (math.pi * 2)
+                        dx, dy, dist = math.cos(angle), math.sin(angle), 1.0
+                    push = (min_distance - dist) / dist * 0.5 * 0.78
+                    fx, fy = dx * push, dy * push
+                    points[i][0] -= fx
+                    points[i][1] -= fy
+                    points[j][0] += fx
+                    points[j][1] += fy
+            for p in points:
+                p[0] += (p[2] - p[0]) * 0.03
+                p[1] += (p[3] - p[1]) * 0.03
+                p[0] = _clamp(p[0], x_min, x_max)
+                p[1] = _clamp(p[1], y_min, y_max)
+        for c, p in zip(city_list, points):
+            c["x"], c["y"] = p[0], p[1]
     for idx, c in enumerate(city_list):
         c["x"] = round(c["x"])
         c["y"] = round(c["y"])
-        c["pos"] = "left" if c["x"] > 840 else ("bottom" if c["y"] > 330 and c["x"] > 640 else "top")
+        if c["x"] >= 845:
+            c["pos"] = "left"
+        elif c["x"] <= 155:
+            c["pos"] = "right"
+        elif c["y"] <= 145:
+            c["pos"] = "bottom"
+        else:
+            c["pos"] = "top"
         c["lx"] = 0
         c["ly"] = 0
         c["major"] = idx < 3
@@ -769,7 +839,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         else:
             c["note"] = f"在{c['name']}，你拍下 {c['photos']} 张照片，记录了 {c['days']} 天。镜头里最多的是{tag_txt}。"
 
-    route = [c["id"] for c in sorted(city_list, key=lambda c: (c["x"], c["id"]))]
+    route = _optimized_city_route(city_list)
     by_id = {c["id"]: c for c in city_list}
     default_city = city_list[0]
     north = sorted(city_list, key=lambda c: -c["lat"])[0]

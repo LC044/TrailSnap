@@ -213,6 +213,38 @@ def test_load_photos_chunks_tag_lookup_for_sqlite_variable_limit(session, monkey
         assert f"标签{index}" in photo["tags"]
 
 
+def test_city_map_layout_spreads_dense_cluster_without_stacking(session):
+    user = _user(session)
+    nearby = [
+        ("上海市", 31.23, 121.47),
+        ("杭州市", 30.27, 120.15),
+        ("嘉兴市", 30.75, 120.76),
+        ("宁波市", 29.87, 121.55),
+        ("舟山市", 30.00, 122.20),
+        ("金华市", 29.08, 119.65),
+        ("衢州市", 28.97, 118.87),
+        ("苏州市", 31.30, 120.58),
+    ]
+    for day, (city, lat, lng) in enumerate(nearby, start=1):
+        _photo(session, user, when=datetime(2026, 6, day, 12, 0), city=city, lat=lat, lng=lng)
+    _photo(session, user, when=datetime(2026, 6, 20, 12, 0), city="阿拉善盟", lat=38.85, lng=105.73)
+
+    story = _story(session, user)
+    cities = story["cities"]["list"]
+    coords = [(c["x"], c["y"]) for c in cities]
+    assert len(coords) == 9
+    assert len({x for x, _ in coords}) >= 6
+    assert all(90 <= x <= 930 and 90 <= y <= 530 for x, y in coords)
+    min_gap = min(
+        ((coords[i][0] - coords[j][0]) ** 2 + (coords[i][1] - coords[j][1]) ** 2) ** 0.5
+        for i in range(len(coords))
+        for j in range(i + 1, len(coords))
+    )
+    assert min_gap >= 60
+    assert {c["pos"] for c in cities} <= {"top", "bottom", "left", "right"}
+    assert sorted(story["cities"]["route"]) == sorted(c["id"] for c in cities)
+
+
 def test_small_library_still_builds_complete_story(session):
     user = _user(session)
     _photo(session, user, when=datetime(2026, 1, 3, 8, 0), description="窗外的第一场雪", tags=["日常"],
