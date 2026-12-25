@@ -1,6 +1,6 @@
 from app.service.task_strategy import BaseTaskStrategy, TaskStrategyFactory
 from app.db.models.task import TaskType, DEFAULT_PRIORITIES
-from typing import Any, List, Dict, Set, Optional
+from typing import Any, Callable, List, Dict, Set, Optional
 import asyncio
 import logging
 import os
@@ -21,10 +21,46 @@ from app.service.disk_budget import disk_budget, media_io
 from app.service.gallery_availability import directory_identity, gallery_mounts, mount_inventory, unavailable_mounts
 
 
+async def _warm_paths(paths, resolve: Callable[[str], str], worker=None):
+    """Resolve remote paths off the event loop, with cancellation between batches."""
+    def warm(batch):
+        for path in batch:
+            resolve(path)
+
+    total = len(paths)
+    for offset in range(0, total, 1000):
+        if worker is not None:
+            worker.scan_status['message'] = f"正在核对图库路径 {offset}/{total}"
+            if offset % 10000 == 0:
+                logging.info("Checking gallery paths: %d/%d", offset, total)
+        await asyncio.to_thread(warm, paths[offset:offset + 1000])
+    if worker is not None:
+        worker.scan_status['message'] = f"已核对图库路径 {total}/{total}"
+        logging.info("Checked gallery paths: %d/%d", total, total)
+
+
 def _within_roots(path: str, roots: List[str]) -> bool:
     """Containment of already canonical keys; no filesystem access."""
-    return any(os.path.splitdrive(root)[0] == os.path.splitdrive(path)[0]
-               and os.path.commonpath([root, path]) == root for root in roots)
+    for root in roots:
+        if os.path.splitdrive(root)[0] != os.path.splitdrive(path)[0]:
+            continue
+        try:
+            if os.path.commonpath([root, path]) == root:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _scan_filter(roots: List[str], resolve: Callable[[str], str]) -> Callable[[str], bool]:
+    root_keys = [resolve(root) for root in roots]
+
+    @lru_cache(maxsize=None)
+    def in_scope(key):
+        return _within_roots(key, root_keys)
+
+    return lambda path: in_scope(resolve(path))
+
 
 def _compile_folder_patterns(patterns: Optional[List[str]]) -> List[re.Pattern]:
     """Compile valid folder-name exclusion patterns (regex)."""
@@ -97,6 +133,12 @@ def scan_directory_recursive(path: str, exts: Set[str], filter_settings: Optiona
 @TaskStrategyFactory.register(TaskType.SCAN_FOLDER)
 class ScanFolderStrategy(BaseTaskStrategy):
     @property
+    def timeout(self) -> int:
+        # A whole network library can take longer than the default five minutes
+        # even when the share is responding and every batch is making progress.
+        return 60 * 60
+
+    @property
     def task_category(self) -> str:
         return 'IO'
 
@@ -120,6 +162,7 @@ class ScanFolderStrategy(BaseTaskStrategy):
         skipped_roots = []
 
         for user, specific_roots in users_to_process:
+            scan_options = {}
             roots = specific_roots
             if not roots:
                 config = config_manager.get_user_config(user.id, db)
@@ -130,12 +173,13 @@ class ScanFolderStrategy(BaseTaskStrategy):
                 # including an empty list (which still needs orphan cleanup).
                 from app.service.gallery_sync import active_removal_roots, lock_user, external_roots, managed_roots, path_key, owned_path_tasks, cancel_path_tasks, delete_index
                 key = lru_cache(maxsize=None)(path_key)
-                for (path,) in db.query(Photo.file_path).filter(Photo.owner_id == user.id).all():
-                    key(path)
-                for (path,) in owned_path_tasks(db, user.id).with_entities(Task.payload['file_path'].as_string()).all():
-                    if path:
-                        key(path)
+                paths = [path for (path,) in db.query(Photo.file_path).filter(Photo.owner_id == user.id).all()]
+                paths.extend(path for (path,) in owned_path_tasks(db, user.id).with_entities(
+                    Task.payload['file_path'].as_string()).all() if path)
                 db.commit()
+                await _warm_paths(paths, key, worker)
+                del paths
+                scan_options['resolve'] = key
                 user = lock_user(db, user.id)
                 roots = external_roots(user)
                 allowed_keys = [key(root) for root in roots + managed_roots(user)]
@@ -150,13 +194,12 @@ class ScanFolderStrategy(BaseTaskStrategy):
             
             watch_scopes = task.payload.get('watch_scopes')
             if task.payload.get('import_only'):
-                res = await self._scan_for_user(worker, db, user, roots, import_only=True)
+                scan_options['import_only'] = True
             elif watch_scopes:
                 guards = task.payload.get('watch_guards') or {}
                 scopes = {path: {**scope, **guards.get(scope['root'], {})} for path, scope in watch_scopes.items()}
-                res = await self._scan_for_user(worker, db, user, roots, watch_scopes=scopes)
-            else:
-                res = await self._scan_for_user(worker, db, user, roots)
+                scan_options['watch_scopes'] = scopes
+            res = await self._scan_for_user(worker, db, user, roots, **scan_options)
             total_new += res.get('new_files', 0)
             total_deleted += res.get('deleted_files', 0)
             skipped_roots.extend(res.get('skipped_roots', []))
@@ -167,9 +210,10 @@ class ScanFolderStrategy(BaseTaskStrategy):
             worker.scan_status['message'] = f'扫描完成，{len(skipped_roots)} 个目录不可读取，已保留其照片记录'
         return result
 
-    async def _scan_for_user(self, worker, db: Session, user: User, scan_roots: List[str], *, watch_scopes=None, import_only=False) -> Dict[str, Any]:
-        from app.service.gallery_sync import contains, external_roots, lock_user, path_key, cancel_path_tasks
-        path_key = lru_cache(maxsize=None)(path_key)
+    async def _scan_for_user(self, worker, db: Session, user: User, scan_roots: List[str], *,
+                             watch_scopes=None, import_only=False, resolve=None) -> Dict[str, Any]:
+        from app.service.gallery_sync import external_roots, lock_user, path_key as canonical_path, cancel_path_tasks
+        path_key = resolve or lru_cache(maxsize=None)(canonical_path)
         def contains(root, path):
             root, path = path_key(root), path_key(path)
             try:
@@ -302,21 +346,32 @@ class ScanFolderStrategy(BaseTaskStrategy):
         # enqueue or deletion, and release the lock before more filesystem work.
         current_roots = external_roots(user)
         scan_roots = [root for root in readable if any(contains(allowed, root) for allowed in current_roots)]
-        files_on_disk = {path for path in files_on_disk if any(contains(root, path) for root in scan_roots)}
         if not scan_roots:
             db.commit()
             return {'new_files': 0, 'deleted_files': 0, 'skipped_roots': skipped}
 
-        existing_files, live_photo_to_add = self._get_existing_files(db, str(user.id), scan_roots)
+        # Keep SQLAlchemy on the owning thread. One scan-local cache covers both
+        # disk and database spellings, including aliases and Live Photo pairs.
+        rows = db.query(Photo.file_path, Photo.file_type).filter(Photo.owner_id == user.id).all()
+        db.commit()
+        await _warm_paths(list(files_on_disk.union(row[0] for row in rows)), path_key, worker)
+
+        def match_paths():
+            in_scope = _scan_filter(scan_roots, path_key)
+            matched = {path for path in files_on_disk if in_scope(path)}
+            existing, live = self._get_existing_files(rows, in_scope)
+            return matched, existing, live, {path_key(path) for path in existing}
+
+        files_on_disk, existing_files, live_photo_to_add, existing_keys = await asyncio.to_thread(match_paths)
+        del rows
         
         # Determine new and deleted
         disk_keys = {path_key(path) for path in files_on_disk}
-        existing_keys = {path_key(path) for path in existing_files}
         new_files = {path for path in files_on_disk if path_key(path) not in existing_keys}
         if import_only:
             # A readable mount placeholder can look like a complete listing.
             # A cold-start scan can import new paths without reconciling missing ones.
-            await self._create_tasks_for_new_files(str(user.id), new_files, loop, db)
+            await self._create_tasks_for_new_files(str(user.id), new_files, loop, db, resolve=path_key)
             worker.scan_status['total_files'] += len(new_files)
             result = {'new_files': len(new_files), 'deleted_files': 0}
             if skipped:
@@ -344,18 +399,14 @@ class ScanFolderStrategy(BaseTaskStrategy):
         # Warm canonical keys outside the write transaction, then revalidate
         # roots under lock. Enumeration and path resolution must not block writes.
         cached_key = path_key
-        for path in files_on_disk | existing_files:
-            cached_key(path)
         file_path_col = Task.payload['file_path'].as_string()
         pending_paths = db.query(file_path_col).filter(
             file_path_col.isnot(None),
             or_(Task.owner_id == user.id, Task.payload['user_id'].as_string() == str(user.id)),
             Task.status.in_([TaskStatus.PENDING, TaskStatus.PROCESSING, TaskStatus.FAILED]),
         ).all()
-        for (path,) in pending_paths:
-            if path:
-                cached_key(path)
         db.commit()
+        await _warm_paths([path for (path,) in pending_paths if path], cached_key)
         unverified = set()
         if watch_scopes:
             # Probe once per registered root and outside the DB write lock.
@@ -383,7 +434,7 @@ class ScanFolderStrategy(BaseTaskStrategy):
             return not _within_roots(cached_key(path), offline_mounts)
 
         user = lock_user(db, user.id)
-        allowed_roots = [path_key(root) for root in external_roots(user)]
+        allowed_roots = [canonical_path(root) for root in external_roots(user)]
         def still_allowed(path):
             return _within_roots(cached_key(path), allowed_roots)
 
@@ -414,25 +465,19 @@ class ScanFolderStrategy(BaseTaskStrategy):
                           and mount_is_available(path))
         db.commit()
         self._handle_deleted_files(str(user.id), deleted_files, db, worker)
-        await self._create_tasks_for_new_files(str(user.id), new_files, loop, db)
+        await self._create_tasks_for_new_files(str(user.id), new_files, loop, db, resolve=path_key)
 
         result = {'new_files': len(new_files), 'deleted_files': len(deleted_files)}
         if skipped:
             result['skipped_roots'] = skipped
         return result
 
-    def _get_existing_files(self, db: Session, user_id: str, scan_roots: List[str]) -> tuple[Set[str], Set[str]]:
+    def _get_existing_files(self, rows, in_scope: Callable[[str], bool]) -> tuple[Set[str], Set[str]]:
         existing_files = set()
         live_photo_to_add = set()
 
-        query = db.query(Photo.file_path, Photo.file_type).filter(Photo.owner_id == user_id)
-        from app.service.gallery_sync import contains
-        for p in query.all():
-            is_exist = False
-            for norm_path in scan_roots:
-                if contains(norm_path, p[0]):
-                    is_exist = True
-            if not is_exist:
+        for p in rows:
+            if not in_scope(p[0]):
                 continue
             file_path = os.path.normpath(p[0]).lower()
             if p[1] == FileType.live_photo:
@@ -452,7 +497,7 @@ class ScanFolderStrategy(BaseTaskStrategy):
             
         return existing_files, live_photo_to_add
 
-    async def _create_tasks_for_new_files(self, user_id: str, new_files: Set[str], loop: asyncio.AbstractEventLoop, db: Session):
+    async def _create_tasks_for_new_files(self, user_id: str, new_files: Set[str], loop: asyncio.AbstractEventLoop, db: Session, *, resolve=None):
         new_tasks = []
         grouped_files = {}
         for fp in new_files:
@@ -530,14 +575,17 @@ class ScanFolderStrategy(BaseTaskStrategy):
             from app.service.gallery_sync import lock_user, external_roots, path_key, owned_path_tasks
             # Resolve filesystem aliases once, before acquiring SQLite's writer
             # lock. Canonical keys make simultaneous scans use the same identity.
-            canonical = {t.payload['file_path']: path_key(t.payload['file_path']) for t in new_tasks}
+            resolve = resolve or lru_cache(maxsize=None)(path_key)
             existing = [row[0] for row in db.query(Photo.file_path).filter(Photo.owner_id == user_id).all()]
             existing.extend(row[0] for row in owned_path_tasks(db, user_id).filter(
                 Task.type == TaskType.PROCESS_BASIC,
                 Task.status.in_([TaskStatus.PENDING, TaskStatus.PROCESSING, TaskStatus.FAILED]),
             ).with_entities(Task.payload['file_path'].as_string()).all() if row[0])
-            known = {path_key(path) for path in existing}
             db.commit()
+            await _warm_paths(existing, resolve)
+            await _warm_paths([t.payload['file_path'] for t in new_tasks], resolve)
+            known = {resolve(path) for path in existing}
+            canonical = {t.payload['file_path']: resolve(t.payload['file_path']) for t in new_tasks}
             chunk_size = 500
             for i in range(0, len(new_tasks), chunk_size):
                 chunk = new_tasks[i:i + chunk_size]

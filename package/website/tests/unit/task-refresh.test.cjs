@@ -68,6 +68,39 @@ test('summary requests share in-flight work, expire, isolate accounts and retry 
   assert.deepEqual(await cache('server:user-b', async () => ['recovered']), ['recovered'])
 })
 
+test('bulk retry invalidates cached grouped status so the next read refetches', async () => {
+  const h = harness()
+  let rows = [{ category: 'OCR', failed: 2 }]
+  const calls = []
+  const requestStub = {
+    get: async url => {
+      calls.push(['get', url])
+      return { data: rows }
+    },
+    post: async (url, body, options) => {
+      calls.push(['post', url, body, options])
+      rows = [{ category: 'OCR', failed: 0 }]
+      return { data: { message: 'ok', count: 2 } }
+    },
+  }
+  const { tasksApi } = load('api/tasks.ts', { Date: { now: () => h.now() }, URLSearchParams }, {
+    '@/utils/request': { default: requestStub },
+    '@/utils/taskRefresh': { createTaskStatusCache: h.createTaskStatusCache },
+    '@/config/server': { toServerUrl: value => value },
+    '@/stores/user': { useUserStore: () => ({ token: 'token-1' }) },
+  })
+
+  assert.deepEqual(await tasksApi.getGroupedStatus(), rows)
+  assert.deepEqual(await tasksApi.getGroupedStatus(), rows)
+  assert.equal(calls.filter(call => call[0] === 'get').length, 1)
+
+  const result = await tasksApi.retryAllFailedTasks(['OCR'])
+  assert.equal(result.count, 2)
+
+  assert.deepEqual(await tasksApi.getGroupedStatus(), [{ category: 'OCR', failed: 0 }])
+  assert.equal(calls.filter(call => call[0] === 'get').length, 2)
+})
+
 test('task revision refreshes repeated timestamps and bulk creation without IDs, excluding notifications', () => {
   const store = load('stores/notificationStore.ts', { localStorage: { getItem: () => null } }, {
     pinia: { defineStore: (_name, setup) => setup },

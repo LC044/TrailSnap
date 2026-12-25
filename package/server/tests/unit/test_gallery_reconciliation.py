@@ -253,6 +253,74 @@ def test_watched_scan_preserves_unverified_legacy_files_in_nonempty_placeholder(
     assert db.get(Photo, old_id) is not None
 
 
+def test_watched_scan_accepts_legacy_windows_drive_mount_against_volume_guid(library, monkeypatch):
+    import ntpath
+    from app.service import gallery_availability
+    from app.service.tasks import scan as scanner
+
+    db, user, root, _ = library
+    (root / 'added.jpg').write_bytes(b'new')
+    deleted_id = photo(db, user, root / 'removed.jpg').id
+
+    real_root = gallery_availability.gallery_path_key(str(root))
+    monkeypatch.setattr(
+        gallery_availability, 'contains_key',
+        lambda base, target: ntpath.commonpath([base, target]) == base,
+    )
+    monkeypatch.setattr(
+        gallery_availability, 'gallery_path_key',
+        lambda path: 'd:\\gallery' if gallery_availability.os.path.normcase(
+            gallery_availability.os.path.realpath(str(path))
+        ) == real_root else path,
+    )
+    monkeypatch.setattr(
+        scanner, 'mount_inventory',
+        lambda: {'d:\\': ['\\\\?\\Volume{28262304-a5fa-41ac-920a-8d85ab88cada}\\', 'NTFS']},
+    )
+
+    result = watched_scan(
+        db, user, root, [root], directory_identity(str(root)),
+        mounts={'d:\\': ['D:\\', 'NTFS']},
+    )
+    assert result == {'new_files': 1, 'deleted_files': 1}
+    assert db.get(Photo, deleted_id) is None
+    assert db.query(Task).filter(Task.type == TaskType.PROCESS_BASIC).one().payload['file_path'] == str(root / 'added.jpg')
+
+
+@pytest.mark.parametrize("options", [{"import_only": True}, {"reconcile": True}, {}])
+def test_scan_resolves_each_file_once_across_roots_and_enqueue(library, monkeypatch, options):
+    db, user, root, sibling = library
+    roots = [root, sibling] + [root.parent / f"gallery{i}" for i in range(10)]
+    for directory in roots[2:]:
+        directory.mkdir()
+    directories = list(map(str, roots))
+    user.settings = {"storage": {"external_directories": directories}, "filter": {"enable": False}}
+    db.commit()
+    paths = [directory / "photo.jpg" for directory in roots]
+    for path in paths:
+        path.touch()
+    for path in paths[:-1]:
+        photo(db, user, path)
+
+    original = gallery_sync.path_key
+    calls = {str(path): [] for path in paths}
+    caller = threading.get_ident()
+
+    def track(path):
+        if path in calls:
+            calls[path].append(threading.get_ident())
+        return original(path)
+
+    monkeypatch.setattr(gallery_sync, "path_key", track)
+    strategy = ScanFolderStrategy()
+    task = SimpleNamespace(payload={"user_id": str(user.id), "scan_roots": directories, **options})
+    for run in (1, 2):
+        result = asyncio.run(strategy.process(worker(), task, db))
+        assert result == {"new_files": 1, "deleted_files": 0}
+        assert db.query(Task).one().payload["file_path"] == str(paths[-1])
+        assert all(len(threads) == run and caller not in threads for threads in calls.values())
+
+
 def test_startup_import_preserves_missing_gallery_records(library):
     db, user, root, sibling = library
     old_id = photo(db, user, root / 'indexed.jpg').id

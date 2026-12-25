@@ -53,7 +53,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="TrailSnap Desktop AI Extension",
-    version="0.22.4",
+    version="0.22.5",
     description="Local runtime providing the complete TrailSnap AI service.",
     lifespan=lifespan,
 )

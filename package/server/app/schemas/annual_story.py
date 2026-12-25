@@ -1,0 +1,292 @@
+"""Schemas for the in-app 2026 annual album report (story chapter)."""
+
+from typing import List, Optional
+
+from pydantic import BaseModel
+
+
+class AnnualStoryMeta(BaseModel):
+    year: int
+    generatedAt: str
+    source: str = "TrailSnap"
+    totalPhotosAll: int = 0
+
+
+class AnnualStoryTotals(BaseModel):
+    photos: int
+    videos: int = 0
+    cities: int = 0
+    distanceKm: int = 0
+    tickets: int = 0
+    unlocated: int = 0
+    located: int = 0
+    totalPhotosAll: int = 0
+
+
+class AnnualStoryWallItem(BaseModel):
+    src: str
+    width: int
+    height: int
+    alt: str
+    date: str
+    dateShort: str
+    dateDot: str
+    no: str
+    sub: str
+    label: str
+    quality: float = 0
+    memory: float = 0
+    ratio: str
+
+
+class AnnualStoryWall(BaseModel):
+    kicker: str
+    total: str
+    count: int
+    avgQuality: int = 0
+    avgMemory: int = 0
+    families: int = 0
+    cities: int = 0
+    removedSimilar: int = 0
+    sub: str
+    criteria: List[str]
+    items: List[AnnualStoryWallItem]
+
+
+class AnnualStoryAsset(BaseModel):
+    src: str
+    width: int
+    height: int
+    alt: str
+    date: str
+    dateShort: str
+    dateDot: str
+    dateFull: str = ""
+
+
+class AnnualStoryCover(AnnualStoryAsset):
+    caption: str
+
+
+class AnnualStoryHero(BaseModel):
+    volume: str
+    sideNote: str
+    lede: str
+    stageNote: str
+    cover: AnnualStoryCover
+    coverSub: AnnualStoryCover
+
+
+class AnnualStoryStat(BaseModel):
+    idx: str
+    label: str
+    value: int
+    display: str
+    unit: str
+    desc: str
+
+
+class AnnualStoryTickerItem(BaseModel):
+    value: str
+    label: str
+
+
+class AnnualStoryOverview(BaseModel):
+    kicker: str
+    subline: str
+    stamp: str
+    collage: List[AnnualStoryCover]
+    stats: List[AnnualStoryStat]
+    ticker: List[AnnualStoryTickerItem]
+
+
+class AnnualStoryMonth(BaseModel):
+    m: int
+    count: int
+    note: str
+
+
+class AnnualStoryInsight(BaseModel):
+    top: str
+    b: str
+    val: str
+    unit: str
+    title: str
+    desc: str
+
+
+class AnnualStoryRhythm(BaseModel):
+    peakIdx: int
+    peakMonthName: str
+    peakCount: int
+    peakShare: float
+    aside: str
+    peakLabel: str
+    peakNote: str
+    max: int
+    insights: List[AnnualStoryInsight]
+
+
+class AnnualStoryColor(BaseModel):
+    key: str
+    name: str
+    en: str
+    hex: str
+    fg: str
+    pct: int
+    text: str
+    where: str
+
+
+class AnnualStoryTempChip(BaseModel):
+    label: str
+    value: str
+    note: str
+
+
+class AnnualStoryPalette(BaseModel):
+    metaRight: str
+    headlineHtml: str
+    aside: str
+    tempChip: AnnualStoryTempChip
+    colors: List[AnnualStoryColor]
+
+
+class AnnualStoryCity(BaseModel):
+    id: str
+    name: str
+    en: str
+    x: float
+    y: float
+    pos: str
+    lx: float = 0
+    ly: float = 0
+    major: bool = False
+    photos: int
+    days: int
+    share: float
+    coord: str
+    tags: List[str]
+    note: str
+
+
+class AnnualStoryExtreme(BaseModel):
+    label: str
+    city: str
+    val: str
+
+
+class AnnualStoryFar(BaseModel):
+    label: str
+    value: str
+    sub: str
+
+
+class AnnualStoryCities(BaseModel):
+    metaRight: str
+    headlineHtml: str
+    intro: str
+    mapLabel: str
+    mapCoord: str
+    legendText: str
+    list: List[AnnualStoryCity]
+    defaultId: str
+    route: List[str]
+    extremes: List[AnnualStoryExtreme]
+    far: AnnualStoryFar
+
+
+class AnnualStoryFeature(BaseModel):
+    src: str
+    width: int
+    height: int
+    alt: str
+    dateDot: str
+    dateFull: str
+    code: str
+    title: str
+    titleHtml: str
+    desc: str
+    captionLeft: str
+    captionRight: str
+    dateLine: str
+    exif: List[str]
+    foot: List[str]
+    note: str
+
+
+class AnnualStoryGalleryItem(AnnualStoryAsset):
+    title: str
+    desc: str
+    tag: str
+
+
+class AnnualStoryLightboxItem(BaseModel):
+    src: str
+    alt: str
+    title: str
+    desc: str
+    meta: str
+
+
+class AnnualStoryPhotosChapter(BaseModel):
+    metaRight: str
+    selectedCount: int
+    feature: AnnualStoryFeature
+    gallery: List[AnnualStoryGalleryItem]
+    lightbox: List[AnnualStoryLightboxItem]
+
+
+class AnnualStoryRadarItem(BaseModel):
+    label: str
+    value: int
+
+
+class AnnualStoryPersonaFact(BaseModel):
+    value: str
+    label: str
+
+
+class AnnualStoryPersona(BaseModel):
+    nameHtml: str
+    flatName: str
+    en: str
+    desc: str
+    tags: List[str]
+    serial: str
+    radar: List[AnnualStoryRadarItem]
+    facts: List[AnnualStoryPersonaFact]
+    keywords: List[str]
+    quote: str
+    disclaimer: str
+
+
+class AnnualStoryStripItem(BaseModel):
+    zh: str
+    en: str
+
+
+class AnnualStoryOutro(BaseModel):
+    footNote: str
+    strip: List[AnnualStoryStripItem]
+    shareText: str
+
+
+class AnnualStoryData(BaseModel):
+    meta: AnnualStoryMeta
+    totals: AnnualStoryTotals
+    wall: AnnualStoryWall
+    hero: AnnualStoryHero
+    overview: AnnualStoryOverview
+    months: List[AnnualStoryMonth]
+    rhythm: AnnualStoryRhythm
+    palette: AnnualStoryPalette
+    cities: AnnualStoryCities
+    photos: AnnualStoryPhotosChapter
+    persona: AnnualStoryPersona
+    outro: AnnualStoryOutro
+
+
+class AnnualStoryYears(BaseModel):
+    years: List[int]
+    latestYear: Optional[int] = None

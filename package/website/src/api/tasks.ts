@@ -105,6 +105,7 @@ export const tasksApi = {
     const data = await request.post<{ message: string, count: number }>('/api/tasks/retry-all-failed', null, {
         params
     })
+    loadGroupedStatus.invalidate()
     return data.data
   },
 

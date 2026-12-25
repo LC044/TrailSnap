@@ -215,6 +215,122 @@ def test_mount_inventory_includes_windows_directory_volume(tmp_path, monkeypatch
     }
 
 
+def _patch_windows_drive_keys(monkeypatch, tmp_path, drive_root="d:\\", mapped_root="d:\\gallery"):
+    import ntpath
+
+    def win_contains_key(root, path):
+        try:
+            return ntpath.commonpath([root, path]) == root
+        except ValueError:
+            return False
+
+    real_root = os.path.normcase(os.path.realpath(str(tmp_path)))
+
+    def win_path_key(path):
+        norm = os.path.normcase(os.path.realpath(str(path)))
+        if norm == real_root:
+            return mapped_root
+        if norm.startswith(real_root + os.sep):
+            suffix = norm[len(real_root) + 1:].replace(os.sep, "\\")
+            return f"{mapped_root}\\{suffix}"
+        return path
+
+    monkeypatch.setattr(gallery_availability, "contains_key", win_contains_key)
+    monkeypatch.setattr(watcher, "contains_key", win_contains_key)
+    monkeypatch.setattr(gallery_availability, "gallery_path_key", win_path_key)
+    monkeypatch.setattr(watcher, "gallery_path_key", win_path_key)
+    return drive_root, mapped_root
+
+
+def test_legacy_windows_drive_mount_upgrades_to_volume_guid_and_reconciles_once(
+    running_watch, tmp_path, monkeypatch,
+):
+    service, user, native, enqueue, clock = running_watch
+    drive_root, _ = _patch_windows_drive_keys(monkeypatch, tmp_path)
+    monkeypatch.setattr(watcher, "directory_identity", lambda path: (15777455528651265571, 1688849860845583))
+    inventory = {drive_root: ["D:\\", "NTFS"]}
+    monkeypatch.setattr(watcher, "mount_inventory", lambda: inventory)
+    monkeypatch.setattr(watcher, "needs_polling", lambda *args: False)
+
+    watch = register(service, user, tmp_path)
+    state_path = gallery_availability.gallery_state_path(user.id, watch.root)
+    assert gallery_availability.load_gallery_state(state_path)["mounts"] == {drive_root: ["D:\\", "NTFS"]}
+
+    # Simulate restart on Python 3.12+ where os.listvolumes() reports Volume GUID for D:\
+    service._clear()
+    enqueue.reset_mock()
+    native.reset_mock()
+    volume_guid = "\\\\?\\Volume{28262304-a5fa-41ac-920a-8d85ab88cada}\\"
+    inventory[drive_root] = [volume_guid, "NTFS"]
+
+    watch = register(service, user, tmp_path)
+    assert watch.online is True
+    assert watch.observer is native.return_value
+    assert gallery_availability.load_gallery_state(state_path)["mounts"] == {
+        drive_root: [volume_guid, "NTFS"],
+    }
+
+    clock[0] += watcher.DEBOUNCE
+    enqueue.return_value = True
+    service.tick()
+    assert enqueue.call_count == 1
+    assert enqueue.call_args.args[1]["watch_guards"][watch.root]["mounts"] == {
+        drive_root: [volume_guid, "NTFS"],
+    }
+
+    # Subsequent restart with upgraded Volume GUID state should not trigger another migration scan
+    service._clear()
+    enqueue.reset_mock()
+    watch = register(service, user, tmp_path)
+    clock[0] += watcher.DEBOUNCE
+    service.tick()
+    assert watch.online is True
+    enqueue.assert_not_called()
+
+
+def test_legacy_windows_drive_mount_rejects_different_volume_and_blocks_downgrade(
+    running_watch, tmp_path, monkeypatch,
+):
+    service, user, _, enqueue, clock = running_watch
+    drive_root, _ = _patch_windows_drive_keys(monkeypatch, tmp_path)
+    identities = [(100, 5)]
+    monkeypatch.setattr(watcher, "directory_identity", lambda path: identities[0])
+    inventory = {drive_root: ["D:\\", "NTFS"]}
+    monkeypatch.setattr(watcher, "mount_inventory", lambda: inventory)
+    monkeypatch.setattr(watcher, "needs_polling", lambda *args: False)
+
+    watch = register(service, user, tmp_path)
+    state_path = gallery_availability.gallery_state_path(user.id, watch.root)
+
+    # A different physical volume mounted at D:\ (even with identical root inode 5) must stay offline
+    service._clear()
+    identities[0] = (200, 5)
+    inventory[drive_root] = ["\\\\?\\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\\", "NTFS"]
+    watch = register(service, user, tmp_path)
+    assert watch.online is False
+    assert watch.observer is None
+    assert gallery_availability.load_gallery_state(state_path)["mounts"] == {drive_root: ["D:\\", "NTFS"]}
+    enqueue.assert_not_called()
+
+    # Once upgraded on the original disk, neither another Volume GUID nor a bare drive letter matches
+    service._clear()
+    identities[0] = (100, 5)
+    real_guid = "\\\\?\\Volume{28262304-a5fa-41ac-920a-8d85ab88cada}\\"
+    inventory[drive_root] = [real_guid, "NTFS"]
+    watch = register(service, user, tmp_path)
+    assert watch.online is True
+
+    inventory[drive_root] = ["D:\\", "NTFS"]
+    clock[0] += watcher.REFRESH_INTERVAL
+    service.tick()
+    assert watch.online is False
+
+    inventory[drive_root] = ["\\\\?\\Volume{99999999-9999-9999-9999-999999999999}\\", "NTFS"]
+    clock[0] += watcher.REFRESH_INTERVAL
+    service.tick()
+    assert watch.online is False
+
+
 def test_native_observer_reports_new_photo(tmp_path):
     root = os.path.normcase(str(tmp_path))
     watch = watcher.GalleryWatch(root)

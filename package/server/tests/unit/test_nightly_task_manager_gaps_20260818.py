@@ -77,13 +77,6 @@ def test_start_worker_if_needed_starts_when_no_process(monkeypatch):
     """First call must spin up a fresh multiprocessing.Process."""
     mgr = _make_manager()
 
-    fake_process = MagicMock()
-    fake_process.pid = 4242
-    monkeypatch.setattr("multiprocessing.Process", lambda *a, **kw: fake_process)
-    monkeypatch.setattr(
-        "multiprocessing.Queue", lambda maxsize: MagicMock(maxsize=maxsize)
-    )
-
     started = {"calls": 0}
     monkeypatch.setattr(mgr, "_start_worker_locked", lambda: started.__setitem__("calls", 1) or True)
     monkeypatch.setattr(mgr, "_publish_active_tasks_snapshot", MagicMock())
@@ -120,9 +113,12 @@ def test_start_worker_locked_cleans_dead_process_before_starting(monkeypatch):
     fresh = MagicMock()
     fresh.pid = 9000
 
-    monkeypatch.setattr("multiprocessing.Process", lambda *a, **kw: fresh)
+    spawn_context = MagicMock()
+    spawn_context.Process.return_value = fresh
+    spawn_context.Event.return_value = MagicMock()
     monkeypatch.setattr(
-        "multiprocessing.Queue", lambda maxsize: MagicMock(maxsize=maxsize)
+        "app.service.task_manager.multiprocessing.get_context",
+        lambda method: spawn_context,
     )
     reader_thread = MagicMock()
     monkeypatch.setattr(
