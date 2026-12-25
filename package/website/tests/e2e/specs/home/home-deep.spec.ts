@@ -25,7 +25,7 @@ test.describe('Smoke - 首页深度 @smoke', () => {
   test('首页年度相册报告入口可见', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('link', { name: '打开年度相册报告' })).toBeVisible();
-    await expect(page.locator('.lm-annual-history')).toHaveAttribute('href', '/annual-report/2025');
+    await expect(page.locator('.lm-annual-history')).toHaveAttribute('href', '/annual-report?year=2025');
   });
 
   test('首页路由未跳转到 NotFound', async ({ page }) => {
