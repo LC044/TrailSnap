@@ -1281,6 +1281,163 @@ html:is(.dark, [data-theme-skin="warm"]) .lm-ambient-prism {
   white-space: nowrap;
 }
 
+/* ——— 年度相册报告：首页头版入口 ——— */
+.lm-annual {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  overflow: hidden;
+  margin-bottom: 20px;
+  padding: 24px 30px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 28px;
+  background:
+    radial-gradient(90% 150% at 100% 120%, rgba(var(--theme-rgb), .36), transparent 62%),
+    linear-gradient(112deg, #1b1612 0%, #251d17 52%, #3b2315 100%);
+  color: #f8f1e4;
+  box-shadow: 0 22px 48px -28px rgb(17 12 8 / 55%);
+}
+
+.lm-annual-glow {
+  position: absolute;
+  top: -80px;
+  right: 16%;
+  z-index: -1;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--theme-rgb), .3), transparent 68%);
+  filter: blur(16px);
+  pointer-events: none;
+}
+
+.lm-annual-year {
+  position: absolute;
+  right: 26px;
+  bottom: -26px;
+  z-index: -1;
+  color: transparent;
+  font-family: var(--lm-font-display);
+  font-size: clamp(170px, 22vw, 300px);
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -.07em;
+  line-height: .72;
+  -webkit-text-stroke: 1px rgb(248 241 228 / 12%);
+  user-select: none;
+  pointer-events: none;
+}
+
+.lm-annual-copy {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  max-width: 660px;
+}
+
+.lm-annual-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 9px;
+  color: rgb(248 241 228 / 62%);
+  font-family: var(--lm-font-mono);
+  font-size: 10px;
+  letter-spacing: .18em;
+}
+
+.lm-annual-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgb(var(--theme-rgb));
+  box-shadow: 0 0 0 4px rgba(var(--theme-rgb), .22);
+  animation: ts-breathe 3.6s var(--ts-ease-breathe) 500ms infinite;
+}
+
+.lm-annual-title {
+  margin: 0;
+  color: #fbf6ec;
+  font-family: var(--lm-font-display);
+  font-size: clamp(24px, 2.4vw, 36px);
+  font-weight: 800;
+  letter-spacing: -.035em;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+.lm-annual-title em {
+  color: rgb(var(--theme-rgb));
+  font-style: italic;
+}
+
+.lm-annual-desc {
+  margin: 8px 0 0;
+  color: rgb(248 241 228 / 68%);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.lm-annual-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.lm-annual-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: rgb(var(--theme-rgb));
+  color: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: .01em;
+  box-shadow: 0 12px 28px -10px rgba(var(--theme-rgb), .65);
+  transition: transform 250ms var(--lm-ease), filter 200ms ease;
+}
+
+.lm-annual-cta:hover {
+  filter: brightness(1.06);
+  transform: translateY(-2px);
+}
+
+.lm-annual-cta svg:last-child { transition: transform 250ms var(--lm-ease); }
+.lm-annual-cta:hover svg:last-child { transform: translateX(3px); }
+
+.lm-annual-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 15px;
+  border: 1px solid rgb(248 241 228 / 24%);
+  border-radius: 999px;
+  color: rgb(248 241 228 / 82%);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: border-color 200ms ease, background 200ms ease, color 200ms ease, transform 250ms var(--lm-ease);
+}
+
+.lm-annual-history:hover {
+  border-color: rgb(248 241 228 / 56%);
+  background: rgb(248 241 228 / 8%);
+  color: #fff;
+  transform: translateY(-2px);
+}
+
 /* ——— 光影实验室（5 张精致仪器卡片） ——— */
 .lm-explore {
   display: grid;
@@ -1366,6 +1523,8 @@ html:is(.dark, [data-theme-skin="warm"]) .lm-ambient-prism {
 }
 
 @media (max-width: 1023px) {
+  .lm-annual { flex-wrap: wrap; }
+  .lm-annual-actions { width: 100%; }
   .lm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lm-tiles > :first-child { grid-column: span 2; }
   .lm-discovery-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1381,6 +1540,15 @@ html:is(.dark, [data-theme-skin="warm"]) .lm-ambient-prism {
   .lm-home-round svg, .lm-home-import svg { width: 15.5px; height: 15.5px; }
   .lm-home-import { width: 36px !important; min-height: 36px !important; padding: 0 !important; }
   .lm-home-import span { display: none; }
+
+  .lm-annual { flex-direction: column; align-items: flex-start; gap: 16px; margin-bottom: 16px; padding: 20px 18px; border-radius: 22px; }
+  .lm-annual-kicker { font-size: 9px; letter-spacing: .14em; }
+  .lm-annual-title { font-size: 23px; }
+  .lm-annual-desc { font-size: 12px; }
+  .lm-annual-actions { gap: 8px; }
+  .lm-annual-cta { flex: 1; justify-content: center; min-height: 42px; padding: 0 12px; font-size: 12.5px; white-space: nowrap; }
+  .lm-annual-history { min-height: 42px; padding: 0 12px; font-size: 11.5px; }
+  .lm-annual-year { right: 12px; bottom: -14px; font-size: 150px; }
 
   .lm-hero { min-height: clamp(360px, 102vw, 460px); border-radius: 22px; cursor: pointer; }
   .lm-hero-reticle { display: none; }

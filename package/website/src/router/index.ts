@@ -138,7 +138,14 @@ const routes: RouteRecordRaw[] = [
     path: '/annual-report',
     name: 'AnnualReport',
     component: () => import('@/views/annual-report/index.vue'),
-    meta: { layout: 'blank', title: '年度回忆录' },
+    meta: { layout: 'blank', title: '年度相册报告' },
+  },
+  {
+    path: '/annual-report/2025',
+    alias: '/annual-report/legacy',
+    name: 'AnnualReportLegacy2025',
+    component: () => import('@/views/annual-report/legacy/index.vue'),
+    meta: { layout: 'blank', title: '2025 年度回忆录 · 历史报告' },
   },
 
   // Swipe Filter (Standalone Layout)
@@ -245,3 +252,4 @@ router.beforeEach(async (to, from, next) => {
 });
 
 export default router;
+

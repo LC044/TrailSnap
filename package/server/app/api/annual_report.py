@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, extract, desc
 from pydantic import BaseModel
 
-from app.dependencies import get_db
+from app.dependencies import get_db, BaseResponse
 from app.db.models.photo import Photo, ImageType, FileType
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.face import Face, FaceIdentity
@@ -24,6 +24,8 @@ from app.schemas.annual_report import (
     MonthlyFrequency, RouteStats, DestinationStats, TripTypeDistribution,
     TransportAnalysisMetrics
 )
+from app.schemas.annual_story import AnnualStoryData, AnnualStoryYears, AnnualStoryCompare, AnnualStoryWallPayload
+from app.service import annual_story
 
 from app.crud import annual_report as crud_annual_report
 from app.api.deps import get_current_user
@@ -520,3 +522,61 @@ def get_report_comprehensive(
         totalMileage=total_mileage,
         costPerKm=round(cost_per_km, 2)
     )
+
+
+@router.get("/story/years", response_model=BaseResponse[AnnualStoryYears])
+def get_annual_story_years(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List the years that can open the in-app annual album report."""
+    years = annual_story.available_years(db, current_user.id)
+    return BaseResponse.success(AnnualStoryYears(
+        years=years,
+        latestYear=years[0] if years else None,
+    ))
+
+
+@router.get("/story", response_model=BaseResponse[AnnualStoryData])
+def get_annual_story(
+    year: Optional[int] = Query(None, ge=1970, le=2100, description="Report year; defaults to the latest year with photos"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Build the complete 2026-style annual album report for the current user."""
+    if year is None:
+        years = annual_story.available_years(db, current_user.id)
+        year = years[0] if years else datetime.now().year
+    story = annual_story.build_annual_story_cached(db, current_user.id, year)
+    if story is None:
+        return BaseResponse.fail(code=404, msg=f"{year} 年还没有可用于生成年度报告的照片")
+    return BaseResponse.success(story)
+
+
+@router.get("/story/wall", response_model=BaseResponse[AnnualStoryWallPayload])
+def get_annual_story_wall(
+    year: Optional[int] = Query(None, ge=1970, le=2100, description="Report year; defaults to the latest year with photos"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Fast entrance photo wall so the report body can keep building in the background."""
+    if year is None:
+        years = annual_story.available_years(db, current_user.id)
+        year = years[0] if years else datetime.now().year
+    data = annual_story.build_annual_wall_cached(db, current_user.id, year)
+    if data is None:
+        return BaseResponse.fail(code=404, msg=f"{year} 年还没有可用于生成年度报告的照片")
+    return BaseResponse.success(data)
+
+
+@router.get("/story/compare", response_model=BaseResponse[AnnualStoryCompare])
+def get_annual_story_compare(
+    year: Optional[int] = Query(None, ge=1970, le=2100, description="Report year; defaults to the latest year with photos"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Lightweight this-year vs last-year aggregates for the Time Machine chapter."""
+    if year is None:
+        years = annual_story.available_years(db, current_user.id)
+        year = years[0] if years else datetime.now().year
+    return BaseResponse.success(annual_story.build_year_compare(db, current_user.id, year))
