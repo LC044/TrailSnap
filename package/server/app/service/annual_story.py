@@ -114,6 +114,10 @@ PERSONA_TYPES = {
 BAD_TAG_RE = re.compile(r"证件|证书|截图|票据|车票|机票|试卷|文档|文字|表格|二维码|名片|广告|海报")
 WALL_BAD_RE = re.compile(r"证件|证书|车票|火车票|机票|截图|二维码|票务|自拍|身份证|护照|银行卡|收据|发票|试卷|文档|表格|文字|名片|广告|海报")
 WALL_MAX = 20
+# Keep each ``IN (...)`` query comfortably below SQLite's variable limit
+# (999 on older builds) so large libraries still build on local SQLite.
+TAG_QUERY_CHUNK_SIZE = 500
+MIN_REPORT_YEAR = 1970
 
 
 def _fmt(n: float) -> str:
@@ -198,11 +202,14 @@ def available_years(db: Session, user_id: Any) -> List[int]:
         .all()
     )
     years = set()
+    max_year = datetime.now().year
     for (value,) in rows:
         try:
-            years.add(int(float(value)))
+            parsed = int(float(value))
         except (TypeError, ValueError):
             continue
+        if MIN_REPORT_YEAR <= parsed <= max_year:
+            years.add(parsed)
     return sorted(years, reverse=True)
 
 
@@ -231,12 +238,13 @@ def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, A
 
     tags_map: Dict[str, List[str]] = {}
     ids = [p.id for p in image_rows]
-    if ids:
+    for offset in range(0, len(ids), TAG_QUERY_CHUNK_SIZE):
+        chunk = ids[offset:offset + TAG_QUERY_CHUNK_SIZE]
         tag_rows = (
             db.query(PhotoTagRelation.photo_id, PhotoTag.tag_name)
             .join(PhotoTag, PhotoTag.id == PhotoTagRelation.tag_id)
             .filter(
-                PhotoTagRelation.photo_id.in_(ids),
+                PhotoTagRelation.photo_id.in_(chunk),
                 PhotoTagRelation.is_deleted.is_(False),
                 PhotoTag.is_deleted.is_(False),
             )

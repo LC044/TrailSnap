@@ -183,6 +183,36 @@ def test_wall_dedupes_similar_burst_photos(session):
     assert any("过滤" in c for c in wall["criteria"])
 
 
+def test_available_years_ignores_corrupt_future_years(session):
+    user = _user(session)
+    _photo(session, user, when=datetime(2025, 5, 1, 10, 0), description="去年")
+    _photo(session, user, when=datetime(2026, 4, 12, 18, 30), description="今年")
+    _photo(session, user, when=datetime(2555, 11, 7, 12, 31), description="异常拍摄时间")
+
+    assert annual_story.available_years(session, user.id) == [2026, 2025]
+
+
+def test_load_photos_chunks_tag_lookup_for_sqlite_variable_limit(session, monkeypatch):
+    user = _user(session)
+    for day in range(1, 6):
+        _photo(
+            session,
+            user,
+            when=datetime(2026, 3, day, 12, 0),
+            description=f"第 {day} 天的旅行",
+            tags=["旅行", f"标签{day}"],
+        )
+    # Force several batches even on SQLite builds with a high variable limit.
+    monkeypatch.setattr(annual_story, "TAG_QUERY_CHUNK_SIZE", 2)
+    session.commit()
+
+    photos, _videos = annual_story._load_photos(session, user.id, 2026)
+    assert len(photos) == 5
+    for index, photo in enumerate(sorted(photos, key=lambda p: p["day"]), start=1):
+        assert "旅行" in photo["tags"]
+        assert f"标签{index}" in photo["tags"]
+
+
 def test_small_library_still_builds_complete_story(session):
     user = _user(session)
     _photo(session, user, when=datetime(2026, 1, 3, 8, 0), description="窗外的第一场雪", tags=["日常"],
