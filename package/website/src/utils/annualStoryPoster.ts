@@ -5,12 +5,15 @@
  */
 import type { AnnualStoryData } from '@/types/annualStory';
 
-export type PosterStyleId = 'classic' | 'midnight' | 'gazette' | 'road';
+export type PosterStyleId = 'classic' | 'midnight' | 'gazette' | 'road' | 'frame' | 'wallpaper';
 
 export interface PosterStyleMeta {
   name: string;
   title: (year: number) => string;
   blurb: string;
+  w: number;
+  h: number;
+  ratio: string;
 }
 
 export const POSTER_STYLES: Record<PosterStyleId, PosterStyleMeta> = {
@@ -18,21 +21,37 @@ export const POSTER_STYLES: Record<PosterStyleId, PosterStyleMeta> = {
     name: '经典编辑',
     title: (year) => `把 ${year}，<br>装进一张海报`,
     blurb: '年度数据、节律、色板、城市和人格，一张看完',
+    w: 1080, h: 1440, ratio: '3 / 4',
   },
   midnight: {
     name: '午夜银幕',
     title: () => '把最亮的那一格，<br>放大看看',
     blurb: '用年度照片做主图，配上月度节律、年度色板和城市足迹',
+    w: 1080, h: 1440, ratio: '3 / 4',
   },
   gazette: {
     name: '数据小报',
     title: (year) => `把 ${year}，<br>做成一份数据小报`,
     blurb: '月份柱状图、城市榜、色板、节奏数据和人格雷达都在这里',
+    w: 1080, h: 1440, ratio: '3 / 4',
   },
   road: {
     name: '公路胶片',
     title: () => '把旅途，<br>剪成一卷胶片',
     blurb: '拍立得年度照片、胶片拼贴、车票和城市榜，适合发给同行的人',
+    w: 1080, h: 1440, ratio: '3 / 4',
+  },
+  frame: {
+    name: '单帧卡片',
+    title: () => '只留一帧，<br>和它的那句话',
+    blurb: '年度照片 + 旁白 + 拍摄参数，像一张画廊标签，适合单独发',
+    w: 1080, h: 1350, ratio: '4 / 5',
+  },
+  wallpaper: {
+    name: '年度色壁纸',
+    title: () => '把今年的颜色，<br>铺满手机屏幕',
+    blurb: '年度色板渐变 + 人格与年份，1080 × 1920 手机壁纸',
+    w: 1080, h: 1920, ratio: '9 / 16',
   },
 };
 
@@ -57,12 +76,16 @@ export async function renderAnnualStoryPoster(
   styleId: PosterStyleId,
   D: AnnualStoryData,
   loadImg: PosterImageLoader,
+  scale = 1,
 ): Promise<void> {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const W = 1080;
-  const H = 1440;
   const style = POSTER_STYLES[styleId] ? styleId : 'classic';
+  const meta = POSTER_STYLES[style];
+  const W = meta.w;
+  const H = meta.h;
+  canvas.width = Math.round(W * scale);
+  canvas.height = Math.round(H * scale);
   const year = D.meta.year;
   const nextYear = year + 1;
   const feat = D.photos.feature;
@@ -70,7 +93,7 @@ export async function renderAnnualStoryPoster(
   const collage = D.overview.collage || [];
 
   let roadImgs: (HTMLImageElement | null)[] | null = null;
-  if (style === 'midnight') {
+  if (style === 'midnight' || style === 'frame') {
     roadImgs = [await loadImg(feat.src)];
   } else if (style === 'road') {
     roadImgs = await Promise.all([
@@ -654,7 +677,7 @@ export async function renderAnnualStoryPoster(
     ctx.fillRect(L, 1362, CW, 1.2);
     heavy(`${nextYear}，接着拍`, L, 1394, `900 26px ${SERIF}`, INK, 1);
     label('TRAILSNAP · MEMORY LAB · 数据由本地相册自动计算', R, 1392, `400 13px ${MONO}`, INK2, 'right');
-  } else {
+  } else if (style === 'road') {
     const IMG_F = roadImgs?.[0] || null;
     const IMG_COVER = roadImgs?.[1] || null;
     const IMG_COLLAGE = roadImgs?.[2] || null;
@@ -824,5 +847,87 @@ export async function renderAnnualStoryPoster(
     ctx.restore();
     label('TRAILSNAP · MEMORY LAB', 64, 1388, `500 14px ${MONO}`, INK2);
     label(`${year} · ${fmt(D.totals.photos)} FRAMES / ${D.totals.cities} CITIES / ${fmt(D.totals.distanceKm)} KM`, 1016, 1388, `400 13px ${MONO}`, INK2, 'right');
+  } else if (style === 'frame') {
+    // A single frame presented like a gallery label: matte, caption, provenance.
+    const IMG_F = roadImgs?.[0] || null;
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(0, 0, W, H);
+    grain(7, '21,19,16', 0.8);
+    ctx.strokeStyle = 'rgba(21,19,16,.5)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(40, 40, W - 80, H - 80);
+    label('FRAME OF THE YEAR / 年度一帧', 72, 96, `500 16px ${MONO}`, ORANGE);
+    label(String(year), W - 72, 96, `500 16px ${MONO}`, INK2, 'right');
+    // white matte around the photograph
+    ctx.fillStyle = '#FBF6E9';
+    ctx.fillRect(60, 118, W - 120, 724);
+    cover(IMG_F, 72, 130, W - 144, 700, 0, 0.42);
+    ctx.strokeStyle = 'rgba(21,19,16,.28)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(72, 130, W - 144, 700);
+    ctx.font = `400 15px ${MONO}`;
+    label(clip(feat.dateLine || feat.dateFull || '', 620), 72, 872, `400 15px ${MONO}`, INK2);
+    label(feat.code || '', W - 72, 872, `400 15px ${MONO}`, INK2, 'right');
+    heavy(feat.title, 72, 950, fitFont(feat.title, W - 144, '900', SERIF, 54), INK, 1.6);
+    ctx.font = `400 22px ${SANS}`;
+    const descLine = clip(feat.desc && feat.desc !== feat.title ? feat.desc : (feat.note || ''), W - 144);
+    label(descLine, 72, 998, `400 22px ${SANS}`, INK2);
+    // EXIF provenance chips
+    let cx = 72;
+    const chips = (feat.exif || []).slice(0, 5);
+    ctx.font = `500 16px ${MONO}`;
+    chips.forEach((t) => {
+      const tw = ctx.measureText(t).width + 28;
+      if (cx + tw > W - 72) return;
+      ctx.strokeStyle = 'rgba(21,19,16,.4)';
+      ctx.lineWidth = 1.2;
+      roundedRect(ctx, cx, 1030, tw, 40, 4);
+      ctx.stroke();
+      label(t, cx + 14, 1056, `500 16px ${MONO}`, INK);
+      cx += tw + 12;
+    });
+    ctx.fillStyle = 'rgba(21,19,16,.25)';
+    ctx.fillRect(72, 1112, W - 144, 1.2);
+    label('YOUR PHOTO PERSONA / 影像人格', 72, 1156, `500 15px ${MONO}`, ORANGE);
+    heavy(D.persona.flatName, 72, 1210, fitFont(D.persona.flatName, 620, '900', SERIF, 40), INK, 1.2);
+    paletteStrip(W - 72 - 300, 1176, 300, 34, 4);
+    ctx.fillStyle = 'rgba(21,19,16,.25)';
+    ctx.fillRect(72, 1252, W - 144, 1.2);
+    label('TRAILSNAP · MEMORY LAB', 72, 1296, `500 14px ${MONO}`, INK2);
+    label(`${year} · ${fmt(D.totals.photos)} FRAMES / ${D.totals.cities} CITIES`, W - 72, 1296, `400 13px ${MONO}`, INK2, 'right');
+  } else if (style === 'wallpaper') {
+    // Phone wallpaper: the year's palette as a full-bleed vertical gradient.
+    const cols = D.palette.colors.length ? D.palette.colors : [{ hex: '#F2643D', pct: 50, name: '落日橘' }, { hex: '#1D2328', pct: 50, name: '午夜黑' }];
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    let acc = 0;
+    cols.forEach((c, i) => {
+      const start = acc / 100;
+      acc += c.pct;
+      const end = Math.min(1, acc / 100);
+      g.addColorStop(Math.max(0, start - (i ? 0.04 : 0)), c.hex);
+      g.addColorStop(end, c.hex);
+    });
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    grain(11, '255,255,255', 0.5);
+    // legibility scrim behind the type
+    const scrim = ctx.createLinearGradient(0, H * 0.55, 0, H);
+    scrim.addColorStop(0, 'rgba(10,9,8,0)');
+    scrim.addColorStop(1, 'rgba(10,9,8,.55)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, W, H);
+    const CREAMT = '#F6EEDF';
+    label('TRAILSNAP / ANNUAL COLOR', 64, 116, `500 18px ${MONO}`, 'rgba(246,238,223,.85)');
+    label(`${D.totals.cities} CITIES · ${fmt(D.totals.photos)} FRAMES`, W - 64, 116, `400 16px ${MONO}`, 'rgba(246,238,223,.7)', 'right');
+    heavy(String(year), 60, 1560, `900 200px ${SERIF}`, CREAMT, 2);
+    ctx.fillStyle = ORANGE;
+    ctx.fillRect(66, 1596, 220, 8);
+    heavy(D.persona.flatName, 64, 1682, fitFont(D.persona.flatName, W - 128, '900', SERIF, 56), CREAMT, 1.4);
+    const names = cols.map((c) => `${c.name} ${c.pct}%`).join('  ·  ');
+    label(names, 64, 1730, fitFont(names, W - 128, '400', SANS, 20), 'rgba(246,238,223,.8)');
+    ctx.fillStyle = 'rgba(246,238,223,.35)';
+    ctx.fillRect(64, 1800, W - 128, 1.2);
+    label('SET AS WALLPAPER / 设为壁纸', 64, 1856, `500 15px ${MONO}`, 'rgba(246,238,223,.75)');
+    label(`${year} → ${nextYear}`, W - 64, 1856, `400 15px ${MONO}`, 'rgba(246,238,223,.75)', 'right');
   }
 }

@@ -87,7 +87,7 @@
           <span>打开年度相册报告</span>
           <ArrowRight class="h-4 w-4" aria-hidden="true" />
         </RouterLink>
-        <RouterLink to="/annual-report/2025" class="lm-annual-history">
+        <RouterLink :to="{ path: '/annual-report', query: { year: '2025' } }" class="lm-annual-history">
           <span>2025 历史报告</span>
           <ArrowUpRight class="h-3.5 w-3.5" aria-hidden="true" />
         </RouterLink>

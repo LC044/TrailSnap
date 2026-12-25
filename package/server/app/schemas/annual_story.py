@@ -2,7 +2,7 @@
 
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AnnualStoryMeta(BaseModel):
@@ -21,6 +21,8 @@ class AnnualStoryTotals(BaseModel):
     unlocated: int = 0
     located: int = 0
     totalPhotosAll: int = 0
+    screenshots: int = 0
+    distanceSource: str = "none"
 
 
 class AnnualStoryWallItem(BaseModel):
@@ -90,6 +92,8 @@ class AnnualStoryOverview(BaseModel):
     collage: List[AnnualStoryCover]
     stats: List[AnnualStoryStat]
     ticker: List[AnnualStoryTickerItem]
+    shutterCount: int = 0
+    shutterUnit: str = "次快门"
 
 
 class AnnualStoryMonth(BaseModel):
@@ -117,6 +121,13 @@ class AnnualStoryRhythm(BaseModel):
     peakNote: str
     max: int
     insights: List[AnnualStoryInsight]
+
+
+class AnnualStoryCalendar(BaseModel):
+    activeDays: int
+    days: List[str]
+    bestDay: str
+    bestDayCount: int
 
 
 class AnnualStoryColor(BaseModel):
@@ -160,6 +171,18 @@ class AnnualStoryCity(BaseModel):
     coord: str
     tags: List[str]
     note: str
+    firstDate: str = ""
+    passing: bool = False
+
+
+class AnnualStoryTicket(BaseModel):
+    code: str = ""
+    from_: str = Field("", alias="from")
+    to: str = ""
+    km: float = 0
+    date: str = ""
+
+    model_config = {"populate_by_name": True}
 
 
 class AnnualStoryExtreme(BaseModel):
@@ -186,9 +209,11 @@ class AnnualStoryCities(BaseModel):
     route: List[str]
     extremes: List[AnnualStoryExtreme]
     far: AnnualStoryFar
+    tickets: List[AnnualStoryTicket] = []
 
 
 class AnnualStoryFeature(BaseModel):
+    id: str = ""
     src: str
     width: int
     height: int
@@ -227,6 +252,7 @@ class AnnualStoryPhotosChapter(BaseModel):
     feature: AnnualStoryFeature
     gallery: List[AnnualStoryGalleryItem]
     lightbox: List[AnnualStoryLightboxItem]
+    candidates: List[AnnualStoryFeature] = []
 
 
 class AnnualStoryRadarItem(BaseModel):
@@ -271,6 +297,7 @@ class AnnualStoryData(BaseModel):
     hero: AnnualStoryHero
     overview: AnnualStoryOverview
     months: List[AnnualStoryMonth]
+    calendar: AnnualStoryCalendar
     rhythm: AnnualStoryRhythm
     palette: AnnualStoryPalette
     cities: AnnualStoryCities
@@ -282,3 +309,32 @@ class AnnualStoryData(BaseModel):
 class AnnualStoryYears(BaseModel):
     years: List[int]
     latestYear: Optional[int] = None
+
+
+class AnnualStoryWallPayload(BaseModel):
+    """Fast entrance payload: only the photo wall for one year."""
+
+    year: int
+    wall: AnnualStoryWall
+
+
+class AnnualStoryYearBrief(BaseModel):
+    year: int
+    photos: int = 0
+    screenshots: int = 0
+    videos: int = 0
+    activeDays: int = 0
+    cities: int = 0
+    located: int = 0
+    peakMonth: int = 0
+    distanceKm: int = 0
+    keywords: List[str] = []
+
+
+class AnnualStoryCompare(BaseModel):
+    year: int
+    previousYear: Optional[int] = None
+    current: AnnualStoryYearBrief
+    previous: Optional[AnnualStoryYearBrief] = None
+    newCities: List[str] = []
+    goneCities: List[str] = []

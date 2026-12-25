@@ -322,3 +322,167 @@ def test_ticket_distance_and_api_response_helpers(session, monkeypatch, tmp_path
     missing_resp = get_annual_story(year=2024, db=session, current_user=user)
     assert missing_resp.code == 404
     assert missing_resp.data is None
+
+
+def test_game_screenshots_and_illustrations_stay_out_of_highlights(session):
+    user = _user(session)
+    _photo(session, user, when=datetime(2026, 2, 4, 21, 0),
+           description="游戏胜利界面显示角色MVP", tags=["游戏", "截图"], quality=95, memory=90)
+    _photo(session, user, when=datetime(2026, 2, 5, 21, 0),
+           description="一张动漫风格的女性角色照片", tags=["动漫"], quality=95, memory=90)
+    _photo(session, user, when=datetime(2026, 5, 31, 9, 0), city="西安市", lat=34.26, lng=108.94,
+           description="湖面上的天鹅振翅而起", narrative="天鹅振翅，水花四溅", tags=["动物", "自然"])
+    story = _story(session, user)
+    labels = [w["label"] for w in story["wall"]["items"]]
+    assert all("游戏" not in l and "动漫" not in l for l in labels)
+    assert "游戏" not in story["photos"]["feature"]["title"]
+    assert all("游戏" not in c["title"] for c in story["photos"]["candidates"])
+
+
+def test_title_skips_narrative_lead_in_clauses(session):
+    user = _user(session)
+    _photo(session, user, when=datetime(2026, 6, 1, 0, 3),
+           description="照片展示了雪山与云海", narrative="看完会让人向往这份宁静与美好，雪山在云里若隐若现",
+           tags=["风景", "雪山"])
+    story = _story(session, user)
+    title = story["photos"]["feature"]["title"]
+    assert not title.startswith(("看完", "看着", "看到", "照片展示"))
+    assert title == "雪山在云里若隐若现"
+
+
+def test_tickets_dedup_companions_and_distance_source(session):
+    user = _user(session)
+    _photo(session, user, when=datetime(2026, 3, 1, 9, 0), city="郑州市", lat=34.75, lng=113.62, tags=["旅行"])
+    for name in ("Owner", "Friend"):
+        session.add(TrainTicket(
+            id=str(uuid4()), train_code="G1", departure_station="郑州东", arrival_station="北京西",
+            date_time=datetime(2026, 3, 1, 10, 0), carriage="1", seat_num="1A", price=300,
+            seat_type="二等座", name=name, total_mileage=693.5, owner_id=user.id,
+        ))
+    session.commit()
+    story = annual_story.build_annual_story(session, user.id, 2026)
+    assert story["totals"]["tickets"] == 1
+    assert story["totals"]["distanceKm"] == 694
+    assert story["totals"]["distanceSource"] == "tickets"
+    assert story["cities"]["tickets"][0]["from"] == "郑州东"
+
+
+def test_burst_day_is_labelled_as_import(session, monkeypatch):
+    monkeypatch.setattr(annual_story, "BURST_DAY_THRESHOLD", 5)
+    user = _user(session)
+    for i in range(6):
+        _photo(session, user, when=datetime(2026, 5, 10, 12, 0, i), description=f"批量导入 {i}", tags=["日常"])
+    story = _story(session, user)
+    busiest = story["rhythm"]["insights"][1]
+    assert busiest["title"] == "最热闹的一天"
+    assert "批量导入" in busiest["desc"]
+
+
+def test_palette_neutral_does_not_force_warm_claim(session):
+    user = _user(session)
+    # Warm and cool are within 2pt; cream / midnight are neutrals and must not vote.
+    for day in range(1, 5):
+        _photo(session, user, when=datetime(2026, 4, day, 12, 0),
+               colors=[{"hex": "#F2643D", "ratio": 0.30}, {"hex": "#8FA9BA", "ratio": 0.28},
+                       {"hex": "#EADCC5", "ratio": 0.25}, {"hex": "#1D2328", "ratio": 0.17}], tags=["日常"])
+    story = _story(session, user)
+    assert "冷暖均衡" in story["palette"]["headlineHtml"]
+    assert story["palette"]["tempChip"]["label"] == "BALANCED"
+
+
+def test_passing_city_does_not_anchor_narrative(session):
+    user = _user(session)
+    for day in range(1, 7):
+        _photo(session, user, when=datetime(2026, 6, day, 12, 0), city="西安市", lat=34.26, lng=108.94, tags=["旅行"])
+    _photo(session, user, when=datetime(2026, 7, 1, 12, 0), city="阿拉善盟", lat=38.85, lng=105.73, tags=["旅行"])
+    story = _story(session, user)
+    cities = {c["name"]: c for c in story["cities"]["list"]}
+    assert cities["阿拉善盟"]["passing"] is True
+    assert "路过" in cities["阿拉善盟"]["note"]
+    assert cities["西安"]["firstDate"] == "06.01"
+    extremes = {e["label"]: e["city"] for e in story["cities"]["extremes"]}
+    assert extremes["最西 / WEST"] == "西安"
+    assert "阿拉善盟" not in story["cities"]["intro"]
+
+
+def test_candidates_and_cache_and_compare(session):
+    user = _user(session)
+    for day in range(1, 9):
+        _photo(session, user, when=datetime(2026, 3, day, 12, 0), city="厦门市", lat=24.48, lng=118.09,
+               description=f"海边的第 {day} 天", tags=["旅行", "自然"])
+    for day in range(1, 4):
+        _photo(session, user, when=datetime(2025, 3, day, 12, 0), city="北京市", lat=39.9, lng=116.4,
+               description=f"去年的第 {day} 天", tags=["旅行"])
+    session.commit()
+    story = annual_story.build_annual_story(session, user.id, 2026)
+    assert len(story["photos"]["candidates"]) >= 5
+    assert story["photos"]["feature"]["id"]
+
+    cached = annual_story.build_annual_story_cached(session, user.id, 2026)
+    assert cached is story or cached["meta"]["year"] == 2026
+    again = annual_story.build_annual_story_cached(session, user.id, 2026)
+    assert again is cached  # served from cache, not rebuilt
+
+    compare = annual_story.build_year_compare(session, user.id, 2026)
+    assert compare["previousYear"] == 2025
+    assert compare["current"]["photos"] == 8
+    assert compare["current"]["activeDays"] == 8
+    assert compare["previous"]["photos"] == 3
+    assert compare["previous"]["activeDays"] == 3
+    assert "厦门" in compare["newCities"]
+    assert "北京" in compare["goneCities"]
+
+
+def test_candidates_mix_burst_days_and_subjects(session):
+    """A high-score zoo burst must not swallow the whole candidate sheet."""
+    user = _user(session)
+    # One weekend: a pile of highly-scored bird shots, all the same afternoon.
+    for i in range(12):
+        _photo(session, user, when=datetime(2026, 5, 31, 10, i),
+               description=f"一只鸟展翅飞翔 {i}", tags=["鸟", "鸟类", "自然"], quality=98, memory=95)
+    # Rest of the year: quieter, lower-scored scenes/people/food.
+    _photo(session, user, when=datetime(2026, 1, 12, 9, 0), description="海边的日落", tags=["风景", "自然"], quality=80, memory=70)
+    _photo(session, user, when=datetime(2026, 3, 8, 12, 0), description="餐桌上的火锅", tags=["美食", "食物"], quality=80, memory=70)
+    _photo(session, user, when=datetime(2026, 7, 20, 15, 0), description="朋友在草地上合影", tags=["人物", "朋友"], quality=80, memory=70)
+    _photo(session, user, when=datetime(2026, 10, 2, 18, 0), description="满月挂在山顶", tags=["月亮", "夜景"], quality=80, memory=70)
+    story = _story(session, user)
+    candidates = story["photos"]["candidates"]
+    assert len(candidates) >= 5
+
+    def candidate_subject(c):
+        text = f"{c['title']}/{c['desc']}/{c['note']}"
+        for key, pattern in annual_story.HIGHLIGHT_SUBJECT_RULES:
+            if pattern.search(text):
+                return key
+        return "other"
+
+    subjects = [candidate_subject(c) for c in candidates]
+    assert subjects.count("bird") <= 2
+    assert {"scene", "food", "people", "moon"} <= set(subjects)
+    dates = {c["dateDot"] for c in candidates}
+    assert len(dates) >= 5
+
+
+def test_highlights_skip_visual_twins_across_dates(session, monkeypatch):
+    user = _user(session)
+    twin_a = _photo(session, user, when=datetime(2026, 5, 31, 21, 0),
+                    description="一只鸟叼着树枝飞过蓝天", tags=["鸟", "自然"], quality=98, memory=95)
+    twin_b = _photo(session, user, when=datetime(2026, 6, 4, 16, 0),
+                    description="一只鸟叼着树枝飞过蓝天", tags=["鸟", "自然"], quality=98, memory=95)
+    other = _photo(session, user, when=datetime(2026, 6, 1, 8, 0),
+                   description="雪山和云海", tags=["风景", "山"], quality=96, memory=90)
+    same_bits = {"bits": 0b1010, "rgb": [10] * 27}
+    flipped_bits = {"bits": 0b1010 ^ ((1 << 30) - 1), "rgb": [200] * 27}
+    fingerprint = {
+        str(twin_a.id): same_bits,
+        str(twin_b.id): same_bits,
+        str(other.id): flipped_bits,
+    }
+    monkeypatch.setattr(
+        annual_story._WallFingerprint, "get",
+        lambda self, photo: fingerprint.get(str(photo["id"])),
+    )
+    story = _story(session, user)
+    candidate_ids = {c["id"] for c in story["photos"]["candidates"]}
+    assert len(candidate_ids & {str(twin_a.id), str(twin_b.id)}) == 1
+    assert str(other.id) in candidate_ids

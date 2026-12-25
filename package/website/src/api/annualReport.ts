@@ -1,4 +1,4 @@
-import type { AnnualStoryData, AnnualStoryYears } from '@/types/annualStory';
+import type { AnnualStoryCompare, AnnualStoryData, AnnualStoryWallPayload, AnnualStoryYears } from '@/types/annualStory';
 import type {
   UserInfo,
   TimeMetrics,
@@ -37,6 +37,24 @@ export async function getAnnualStory(year?: number): Promise<AnnualStoryData | n
     params: year ? { year } : undefined,
     silentError: true,
   })) as unknown as ApiEnvelope<AnnualStoryData>;
+  return res.data ?? null;
+}
+
+/** Fast entrance photo wall only; the rest of the report is fetched separately. */
+export async function getAnnualStoryWall(year?: number): Promise<AnnualStoryWallPayload | null> {
+  const res = (await request.get<ApiEnvelope<AnnualStoryWallPayload>>('/api/annual-report/story/wall', {
+    params: year ? { year } : undefined,
+    silentError: true,
+  })) as unknown as ApiEnvelope<AnnualStoryWallPayload>;
+  return res.data ?? null;
+}
+
+/** This-year vs last-year aggregates for the Time Machine chapter. */
+export async function getAnnualStoryCompare(year?: number): Promise<AnnualStoryCompare | null> {
+  const res = (await request.get<ApiEnvelope<AnnualStoryCompare>>('/api/annual-report/story/compare', {
+    params: year ? { year } : undefined,
+    silentError: true,
+  })) as unknown as ApiEnvelope<AnnualStoryCompare>;
   return res.data ?? null;
 }
 

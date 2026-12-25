@@ -3,19 +3,95 @@
     ref="pageRoot"
     class="annual-report-page"
     :class="{ 'is-locked': scrollLocked, 'wall-pending': wallPending }"
-    @scroll.passive="onRootScroll"
     @pointermove.passive="onHeroPointer"
   >
+    <!-- Entrance wall: starts playing as soon as its own lightweight payload lands.
+         The rest of the report keeps building behind it. -->
+    <div
+      v-if="wallVisible && wall"
+      ref="wallRoot"
+      class="wall-intro"
+      :class="{ 'is-on': wallOn, 'is-leaving': wallLeaving, 'is-settled': wallSettled, 'is-ready': wallReady }"
+      :style="{ '--wall-dur': `${wallDur}s` }"
+      tabindex="-1"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="`年度照片墙：从 ${wall.total} 张照片里选出的 ${wall.count} 张精选`"
+      @click="closeWall"
+      @wheel.passive="onWallWheel"
+      @touchstart.passive="onWallTouchStart"
+      @touchmove.passive="onWallTouchMove"
+    >
+      <div class="wall-backdrop" aria-hidden="true"></div>
+      <div ref="wallStageRef" class="wall-stage" aria-hidden="true">
+        <div ref="wallGridRef" class="wall-grid">
+          <div
+            v-for="col in wallColumns"
+            :key="col.c"
+            class="wall-col"
+            :style="col.style"
+          >
+            <figure
+              v-for="card in col.cards"
+              :key="card.item.no"
+              class="wall-card"
+              :class="`r-${card.item.ratio || 'wide'}`"
+              :style="card.style"
+            >
+              <div class="wall-photo">
+                <img
+                  :src="media(card.item.src)"
+                  :width="card.item.width"
+                  :height="card.item.height"
+                  :alt="card.item.alt"
+                  loading="eager"
+                  decoding="async"
+                  :fetchpriority="card.idx < 12 ? 'high' : undefined"
+                />
+              </div>
+              <figcaption class="wall-cap">
+                <span class="wall-cap-date">{{ card.item.dateShort }}</span>
+                <span class="wall-cap-label">{{ card.item.label }}</span>
+              </figcaption>
+              <span class="wall-no" aria-hidden="true">{{ card.item.no || pad2(card.idx + 1) }}</span>
+              <span class="wall-place" aria-hidden="true">{{ card.item.sub }}</span>
+            </figure>
+          </div>
+        </div>
+      </div>
+      <div class="wall-glow" aria-hidden="true"></div>
+      <div class="wall-shade" aria-hidden="true"></div>
+      <div class="wall-vignette" aria-hidden="true"></div>
+      <div class="wall-ui">
+        <div class="wall-copy">
+          <p class="wall-kicker wall-rise" style="--d: .5s">{{ wall.total }} FRAMES · {{ pad2(wall.count) }} ON THE WALL</p>
+          <h2 class="wall-title">
+            <span class="wall-rise" style="--d: .62s">这一年，</span>
+            <span class="wall-rise" style="--d: .76s">值得<em>再看一眼</em></span>
+          </h2>
+          <p class="wall-sub wall-rise" style="--d: .98s">{{ wall.sub }}</p>
+          <button v-if="wallReady" class="wall-enter" id="wallEnter" type="button" @click.stop="closeWall">
+            <span>走进 {{ year }}</span><i aria-hidden="true">→</i>
+          </button>
+        </div>
+        <div class="wall-bottom">
+          <span class="wall-hint">{{ wallReady ? '点击任意位置 / 按任意键 进入' : '正在滚动回放这一年的精选…' }}</span>
+          <span class="wall-timer" aria-hidden="true"><i></i></span>
+          <span class="wall-count"><b>{{ wallCountNum }}</b> 张</span>
+        </div>
+      </div>
+    </div>
+
     <!-- Loading -->
-    <div v-if="loading" class="state-screen" role="status" aria-live="polite">
+    <div v-if="(loading || storyLoading) && !story && !wallVisible" class="state-screen" role="status" aria-live="polite">
       <span class="state-spinner" aria-hidden="true"></span>
       <p class="state-kicker">DEVELOPING YOUR YEAR</p>
-      <h2>正在整理你的年度报告…</h2>
-      <p>正在读这一年的照片，请稍等片刻</p>
+      <h2>{{ wallPending ? '正在整理你的年度报告…' : '正在挑选今年的照片…' }}</h2>
+      <p>{{ wallPending ? '照片墙已经准备好了，报告内容马上就好' : '先从这一年的相册里挑出值得再看一眼的照片' }}</p>
     </div>
 
     <!-- Empty / Error -->
-    <div v-else-if="!story" class="state-screen">
+    <div v-else-if="!story && !wallVisible && !loading && !storyLoading" class="state-screen">
       <p class="state-kicker">TRAILSNAP ANNUAL REPORT</p>
       <h2>{{ emptyLibrary ? '相册里还没有照片' : '年度报告暂时没能加载出来' }}</h2>
       <p v-if="emptyLibrary">先上传并同步一些照片，年度报告会自动生成，不用额外设置</p>
@@ -27,150 +103,26 @@
     </div>
 
     <!-- Report -->
-    <template v-else>
-      <!-- Fullscreen entrance: the annual photo wall -->
-      <div
-        v-show="wallVisible"
-        ref="wallRoot"
-        class="wall-intro"
-        :class="{ 'is-on': wallOn, 'is-leaving': wallLeaving, 'is-settled': wallSettled }"
-        :style="{ '--wall-dur': `${wallDur}s` }"
-        tabindex="-1"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="`年度照片墙：从 ${story.wall.total} 张照片里选出的 ${story.wall.count} 张精选`"
-        @click="closeWall"
-        @wheel.passive="onWallWheel"
-        @touchstart.passive="onWallTouchStart"
-        @touchmove.passive="onWallTouchMove"
-        @pointermove.passive="onWallPointerMove"
-      >
-        <div class="wall-backdrop" aria-hidden="true"></div>
-        <div class="wall-stage" aria-hidden="true">
-          <div ref="wallGridRef" class="wall-grid">
-            <div
-              v-for="col in wallColumns"
-              :key="col.c"
-              class="wall-col"
-              :class="col.down ? 'down' : 'up'"
-              :style="col.style"
-            >
-              <figure
-                v-for="card in col.cards"
-                :key="card.item.no"
-                class="wall-card"
-                :class="`r-${card.item.ratio || 'wide'}`"
-                :style="card.style"
-              >
-                <div class="wall-photo">
-                  <img
-                    :src="media(card.item.src)"
-                    :width="card.item.width"
-                    :height="card.item.height"
-                    :alt="card.item.alt"
-                    loading="eager"
-                    decoding="async"
-                    :fetchpriority="card.idx < 8 ? 'high' : undefined"
-                  />
-                </div>
-                <figcaption class="wall-cap">
-                  <span class="wall-cap-date">{{ card.item.dateShort }}</span>
-                  <span class="wall-cap-label">{{ card.item.label }}</span>
-                </figcaption>
-                <span class="wall-no" aria-hidden="true">{{ card.item.no || pad2(card.idx + 1) }}</span>
-                <span class="wall-place" aria-hidden="true">{{ card.item.sub }}</span>
-              </figure>
-            </div>
-          </div>
-        </div>
-        <div class="wall-glow" aria-hidden="true"></div>
-        <div class="wall-shade" aria-hidden="true"></div>
-        <div class="wall-vignette" aria-hidden="true"></div>
-        <div class="wall-ui">
-          <div class="wall-top">
-            <span class="wall-brand"><i aria-hidden="true"></i>{{ story.wall.kicker }}</span>
-            <button class="wall-skip" type="button" @click.stop="closeWall">跳过 <span aria-hidden="true">SKIP →</span></button>
-          </div>
-          <div class="wall-copy">
-            <p class="wall-kicker wall-rise" style="--d: .5s">{{ story.wall.total }} FRAMES · {{ pad2(story.wall.count) }} ON THE WALL</p>
-            <h2 class="wall-title">
-              <span class="wall-rise" style="--d: .62s">这一年，</span>
-              <span class="wall-rise" style="--d: .76s">值得<em>再看一眼</em></span>
-            </h2>
-            <p class="wall-sub wall-rise" style="--d: .98s">{{ story.wall.sub }}</p>
-            <button class="wall-enter wall-rise" id="wallEnter" type="button" style="--d: 1.12s" @click.stop="closeWall">
-              <span>走进 {{ year }}</span><i aria-hidden="true">→</i>
-            </button>
-          </div>
-          <div class="wall-bottom">
-            <span class="wall-hint">点击任意位置 / 滚动 / 按任意键 进入</span>
-            <span class="wall-timer" aria-hidden="true"><i></i></span>
-            <span class="wall-count"><b>{{ wallCountNum }}</b> 张</span>
-          </div>
-        </div>
-      </div>
+    <template v-else-if="story">
 
       <div class="grain" aria-hidden="true"></div>
-      <div class="scroll-progress" aria-hidden="true"><span :style="{ transform: `scaleX(${progress})` }"></span></div>
 
-      <header class="site-bar" :class="{ 'is-scrolled': scrolled, 'on-dark': headerDark }">
-        <a class="brand" href="#top" aria-label="TrailSnap 年度相册报告，回到顶部" @click.prevent="scrollTo('top')">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M2 12a10 10 0 0 1 20 0Z" fill="currentColor" /><circle cx="17.4" cy="7.6" r="1.15" fill="currentColor" /></svg>
-          <span class="brand-name">TrailSnap</span><span class="brand-slash">/</span><span class="brand-year">{{ year }}</span>
-        </a>
-        <div class="bar-center">{{ year }} 年度相册报告</div>
-        <div class="bar-actions">
-          <button
-            class="sound-toggle"
-            :class="{ 'is-on': audioOn }"
-            type="button"
-            :aria-pressed="audioOn"
-            aria-label="开关年度环境声"
-            @click="toggleAudio"
-          >
-            <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="sound-label">{{ audioOn ? '环境声 开' : '环境声' }}</span>
-          </button>
-          <router-link class="bar-history" to="/annual-report/2025" aria-label="查看 2025 历史年度报告">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5A6 6 0 1 1 2.4 9" /><path d="M3 1.8v3h3" /><path d="M8 5.2v3.1l2 1.2" /></svg>
-            <span class="history-long">2025 历史报告</span>
-            <span class="history-short">2025</span>
-          </router-link>
-          <button class="bar-poster" type="button" @click="openPoster">
-            <span>保存海报</span>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.8 7l3.2 3.2L11.2 7M2.5 13h11" /></svg>
-          </button>
-        </div>
-      </header>
-
-      <nav class="chapter-rail" :class="{ 'on-dark': railDark }" aria-label="章节导航">
-        <a
-          v-for="ch in chapters"
-          :key="ch.id"
-          :href="`#${ch.id}`"
-          :class="{ 'is-active': activeRail === ch.id }"
-          @click.prevent="scrollTo(ch.id)"
-        >
-          <span class="rail-dot"></span>
-          <span class="rail-label"><b>{{ ch.no }}</b>{{ ch.label }}</span>
-        </a>
-      </nav>
-
-      <main>
+      <main
+        ref="playerRef"
+        class="report-player"
+        :data-dir="playerDir"
+        @wheel="onPlayerWheel"
+        @touchstart.passive="onPlayerTouchStart"
+        @touchend.passive="onPlayerTouchEnd"
+      >
         <!-- Hero -->
-        <section class="hero" id="top" data-header="light">
+        <section class="hero player-page" :class="{ 'is-active': currentPageId === 'top' }" id="top" data-header="light">
           <div class="hero-gridlines" aria-hidden="true"></div>
           <div class="hero-sun" aria-hidden="true"></div>
           <div class="hero-watermark" aria-hidden="true">{{ year }}</div>
           <div class="hero-side-note" aria-hidden="true">{{ story.hero.sideNote }}</div>
           <div class="wrap hero-inner">
             <div class="hero-copy">
-              <label v-if="years.length > 1" class="year-switch hero-year-switch">
-                <span class="year-switch-label">切换年度</span>
-                <select :value="year" aria-label="切换年度" @change="onYearChange">
-                  <option v-for="y in years" :key="y" :value="y">{{ y }} 年度</option>
-                </select>
-              </label>
               <div class="hero-kicker hero-anim">
                 <span class="kicker-dot" aria-hidden="true"></span>
                 <span>TrailSnap · {{ year }} 年度相册报告</span>
@@ -202,7 +154,7 @@
               <div class="hero-meta hero-anim">
                 <div><strong>{{ fmt(story.totals.photos) }}</strong><span>张照片</span></div>
                 <div><strong>{{ story.totals.cities }}</strong><span>座城市</span></div>
-                <div><strong>{{ fmt(story.totals.distanceKm) }}</strong><span>公里</span></div>
+                <div><strong>{{ fmt(story.totals.distanceKm) }}</strong><span>{{ story.totals.distanceSource === 'tickets' ? '公里 · 车票里程' : '公里' }}</span></div>
               </div>
             </div>
             <div ref="heroStage" class="hero-stage" :aria-label="`${year} 年度照片精选`">
@@ -256,7 +208,7 @@
         </section>
 
         <!-- 01 Overview -->
-        <section class="section overview" id="overview" data-header="light">
+        <section class="section overview player-page" :class="{ 'is-active': currentPageId === 'overview' }" id="overview" data-header="light">
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta">
@@ -270,7 +222,7 @@
               <h2 class="overview-h2" data-reveal v-reveal="0.06">
                 你按下了<br />
                 <span class="stat-inline">
-                  <span class="count" :data-count="story.totals.photos">{{ fmt(story.totals.photos) }}</span><span class="unit">次快门</span>
+                  <span class="count" :data-count="story.overview.shutterCount">{{ fmt(story.overview.shutterCount) }}</span><span class="unit">{{ story.overview.shutterUnit }}</span>
                 </span>
               </h2>
               <div class="overview-sub" data-reveal v-reveal="0.12">
@@ -324,7 +276,7 @@
         </section>
 
         <!-- 02 Rhythm -->
-        <section class="section rhythm" id="rhythm" data-header="dark">
+        <section class="section rhythm player-page" :class="{ 'is-active': currentPageId === 'rhythm' }" id="rhythm" data-header="dark">
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta light">
@@ -393,12 +345,49 @@
           </div>
         </section>
 
-        <!-- 03 Palette -->
-        <section class="section palette" id="palette" data-header="light">
+        <!-- 03 Time Calendar -->
+        <section class="section calendar player-page" :class="{ 'is-active': currentPageId === 'calendar' }" id="calendar" data-header="dark">
+          <div class="cal-bg" aria-hidden="true">
+            <img :src="media(story.photos.feature.src)" alt="" decoding="async" />
+          </div>
+          <div class="cal-shade" aria-hidden="true"></div>
+          <div class="wrap cal-inner">
+            <header class="sec-head" data-reveal v-reveal>
+              <div class="sec-meta light">
+                <span class="sec-no">03</span><span class="sec-line"></span>
+                <span class="sec-en">Time Calendar</span><span class="cn">时光日历</span>
+                <span class="meta-right">365 DAYS / {{ story.calendar.activeDays }} LIT</span>
+              </div>
+            </header>
+            <h2 class="display cal-title" data-reveal v-reveal>
+              你点亮了时光日历上的<br /><span class="orange-text">{{ story.calendar.activeDays }}</span> 天
+            </h2>
+            <p class="cal-sub" data-reveal v-reveal="0.1">每一格亮起的背后，都是一次你按下快门的瞬间</p>
+            <div class="cal-grid" data-reveal v-reveal="0.16" aria-label="年度拍摄日历热力图">
+              <div v-for="m in calendarMonths" :key="m.m" class="cal-month">
+                <div class="cal-month-head"><b>{{ pad2(m.m) }}</b><span>{{ MONTH_EN[m.m - 1] }}</span></div>
+                <div class="cal-cells">
+                  <i
+                    v-for="(cell, ci) in m.cells"
+                    :key="ci"
+                    :class="{ 'is-lit': cell.lit, 'is-pad': cell.pad, 'is-best': cell.best }"
+                    :style="{ '--cd': `${cell.delay}ms` }"
+                  ></i>
+                </div>
+              </div>
+            </div>
+            <p class="cal-foot" data-reveal v-reveal="0.24">
+              最亮的一天是 <b>{{ story.calendar.bestDay }}</b>，你拍了 <b>{{ fmt(story.calendar.bestDayCount) }}</b> 张
+            </p>
+          </div>
+        </section>
+
+        <!-- 04 Palette -->
+        <section class="section palette player-page" :class="{ 'is-active': currentPageId === 'palette' }" id="palette" data-header="light">
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta">
-                <span class="sec-no">03</span><span class="sec-line"></span>
+                <span class="sec-no">04</span><span class="sec-line"></span>
                 <span class="sec-en">Color Memory</span><span class="cn">年度色彩</span>
                 <span class="meta-right">{{ story.palette.metaRight }}</span>
               </div>
@@ -444,12 +433,12 @@
           </div>
         </section>
 
-        <!-- 04 Cities -->
-        <section class="section cities" id="cities" data-header="dark">
+        <!-- 05 Cities -->
+        <section class="section cities player-page" :class="{ 'is-active': currentPageId === 'cities' }" id="cities" data-header="dark">
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta light">
-                <span class="sec-no">04</span><span class="sec-line"></span>
+                <span class="sec-no">05</span><span class="sec-line"></span>
                 <span class="sec-en">City Constellation</span><span class="cn">城市漫游</span>
                 <span class="meta-right">{{ story.cities.metaRight }}</span>
               </div>
@@ -460,8 +449,14 @@
             </div>
             <div class="city-layout">
               <div class="map-panel" data-reveal v-reveal>
-                <div class="map-top"><span>YOUR {{ year }} TRAIL / 城市星图</span><span>点击光点，查看那座城</span></div>
-                <div class="map-wrap">
+                <div class="map-top">
+                  <span>YOUR {{ year }} TRAIL / {{ cityView === 'map' ? '城市星图' : '年度列车' }}</span>
+                  <div class="view-switch" role="tablist" aria-label="切换城市视图">
+                    <button type="button" role="tab" :aria-selected="cityView === 'map'" :class="{ 'is-on': cityView === 'map' }" @click="cityView = 'map'">星图</button>
+                    <button type="button" role="tab" :aria-selected="cityView === 'train'" :class="{ 'is-on': cityView === 'train' }" @click="cityView = 'train'">列车</button>
+                  </div>
+                </div>
+                <div v-if="cityView === 'map'" class="map-wrap">
                   <svg
                     ref="mapSvgRef"
                     class="map-svg"
@@ -501,7 +496,7 @@
                       :key="c.id"
                       type="button"
                       class="map-node"
-                      :class="{ 'is-major': c.major, 'is-active': activeCityId === c.id }"
+                      :class="{ 'is-major': c.major, 'is-active': activeCityId === c.id, 'is-passing': c.passing }"
                       :style="{ left: `${(c.x / 1000) * 100}%`, top: `${(c.y / 620) * 100}%` }"
                       :aria-label="`${c.name}，拍下 ${fmt(c.photos)} 张照片`"
                       :aria-pressed="activeCityId === c.id"
@@ -512,10 +507,39 @@
                     </button>
                   </div>
                 </div>
-                <div class="map-legend">
+                <div v-if="cityView === 'map'" class="map-legend">
                   <span><i class="legend-dot" aria-hidden="true"></i>你拍下的城市</span>
                   <span><i class="legend-line" aria-hidden="true"></i>{{ year }} 城市轨迹</span>
                   <span>{{ story.cities.legendText }}</span>
+                </div>
+                <div v-else class="train-wrap">
+                  <div class="train-col">
+                    <div class="train-head"><span>TIMETABLE / 到站时刻</span><b>{{ stations.length }} 站</b></div>
+                    <ol class="train-line" :aria-label="`${year} 年按首次到达时间排序的城市`">
+                      <li v-for="(c, i) in stations" :key="c.id" class="station" :class="{ 'is-passing': c.passing, 'is-active': activeCityId === c.id }">
+                        <span class="station-dot" aria-hidden="true"></span>
+                        <button type="button" class="station-body" :aria-pressed="activeCityId === c.id" @click="selectCity(c.id)">
+                          <span class="station-no" aria-hidden="true">{{ pad2(i + 1) }}</span>
+                          <span class="station-date">{{ c.firstDate }}</span>
+                          <span class="station-name"><strong>{{ c.name }}</strong><em v-if="c.passing">路过</em></span>
+                          <span class="station-meta">{{ fmt(c.photos) }} 张 · {{ c.days }} 天</span>
+                        </button>
+                      </li>
+                    </ol>
+                  </div>
+                  <div v-if="story.cities.tickets.length" class="ticket-roll">
+                    <div class="ticket-roll-head"><span>TICKETS / 年度车票</span><b>{{ story.cities.tickets.length }} 张</b></div>
+                    <div class="ticket-roll-track" tabindex="0" aria-label="年度火车票票根，可上下滚动">
+                      <div v-for="(t, i) in story.cities.tickets" :key="`${t.date}-${t.code}-${i}`" class="stub">
+                        <span class="stub-date">{{ t.date }}</span>
+                        <strong class="stub-route">{{ t.from }}<i aria-hidden="true">→</i>{{ t.to }}</strong>
+                        <span class="stub-code">{{ t.code || '—' }}</span>
+                        <span class="stub-km">{{ fmt(t.km) }} km</span>
+                      </div>
+                    </div>
+                  </div>
+                  <p v-else class="train-empty">这一年还没有车票记录，星图里的路线按城市位置连成</p>
+                  <p class="train-next">最好的风景，在下一站</p>
                 </div>
                 <div ref="cityChipsRef" class="city-chips" aria-label="选择城市">
                   <button
@@ -558,12 +582,12 @@
           </div>
         </section>
 
-        <!-- 05 Photo -->
-        <section class="section photo" id="photo" data-header="dark">
+        <!-- 06 Photo -->
+        <section class="section photo player-page" :class="{ 'is-active': currentPageId === 'photo' }" id="photo" data-header="dark">
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta light">
-                <span class="sec-no">05</span><span class="sec-line"></span>
+                <span class="sec-no">06</span><span class="sec-line"></span>
                 <span class="sec-en">The Photo of the Year</span><span class="cn">年度照片</span>
                 <span class="meta-right">{{ story.photos.metaRight }}</span>
               </div>
@@ -573,6 +597,10 @@
               <p data-reveal v-reveal="0.1">
                 从 <strong>{{ fmt(story.totals.photos) }}</strong> 张里选了 <strong>{{ story.photos.selectedCount }}</strong> 张，不一定最完美，但很像你的 {{ year }}
               </p>
+            </div>
+            <div class="pick-bar" data-reveal v-reveal>
+              <span>这张由算法选出，不一定最合你心意</span>
+              <button type="button" class="pick-btn" @click="featurePickerOpen = true">换一张 <i aria-hidden="true">⇄</i></button>
             </div>
             <article class="feature">
               <div class="feature-frame" data-reveal v-reveal>
@@ -645,12 +673,12 @@
           </div>
         </section>
 
-        <!-- 06 Persona -->
-        <section class="section persona" id="persona" data-header="light">
+        <!-- 07 Persona -->
+        <section class="section persona player-page" :class="{ 'is-active': currentPageId === 'persona' }" id="persona" data-header="light">
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta">
-                <span class="sec-no">06</span><span class="sec-line"></span>
+                <span class="sec-no">07</span><span class="sec-line"></span>
                 <span class="sec-en">Your Photo Persona</span><span class="cn">影像人格</span>
                 <span class="meta-right">MEMORY LAB / {{ year }}</span>
               </div>
@@ -703,12 +731,51 @@
           </div>
         </section>
 
-        <!-- 07 Outro -->
-        <section class="section outro" id="outro" data-header="light">
+        <!-- 07 Time Machine -->
+        <section v-if="compare && compare.previous" class="section timemachine player-page" :class="{ 'is-active': currentPageId === 'timemachine' }" id="timemachine" data-header="light">
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta">
-                <span class="sec-no">07</span><span class="sec-line"></span>
+                <span class="sec-no">08</span><span class="sec-line"></span>
+                <span class="sec-en">Time Machine</span><span class="cn">时光机</span>
+                <span class="meta-right">{{ compare.previousYear }} → {{ compare.year }}</span>
+              </div>
+            </header>
+            <div class="tm-head">
+              <h2 class="display" data-reveal v-reveal v-html="tmHeadline"></h2>
+              <p data-reveal v-reveal="0.1">把两年放在一起看，变化比单看一年更清楚</p>
+            </div>
+            <div class="tm-ledger" data-reveal v-reveal>
+              <div class="tm-row tm-head-row" aria-hidden="true">
+                <span></span><span>{{ compare.previousYear }}</span><span></span><span>{{ compare.year }}</span><span>变化</span>
+              </div>
+              <div v-for="r in tmRows" :key="r.label" class="tm-row">
+                <span class="tm-label">{{ r.label }}<small>{{ r.en }}</small></span>
+                <span class="tm-prev">{{ r.prev }}</span>
+                <span class="tm-arrow" aria-hidden="true">→</span>
+                <span class="tm-cur">{{ r.cur }}</span>
+                <span class="tm-delta" :class="r.tone">{{ r.delta }}</span>
+              </div>
+            </div>
+            <div class="tm-cities">
+              <div v-if="compare.newCities.length" class="tm-city-block" data-reveal v-reveal>
+                <b>今年第一次去</b>
+                <span v-for="c in compare.newCities" :key="c" class="tm-city new">{{ c }}</span>
+              </div>
+              <div v-if="compare.goneCities.length" class="tm-city-block" data-reveal v-reveal="0.08">
+                <b>去年去过、今年没去</b>
+                <span v-for="c in compare.goneCities" :key="c" class="tm-city gone">{{ c }}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 09 Outro -->
+        <section class="section outro player-page" :class="{ 'is-active': currentPageId === 'outro' }" id="outro" data-header="light">
+          <div class="wrap">
+            <header class="sec-head" data-reveal v-reveal>
+              <div class="sec-meta">
+                <span class="sec-no">{{ compare && compare.previous ? '09' : '08' }}</span><span class="sec-line"></span>
                 <span class="sec-en">Before the Next Frame</span><span class="cn">写在最后</span>
                 <span class="meta-right">TO BE CONTINUED</span>
               </div>
@@ -726,9 +793,6 @@
                 <button class="btn btn-outline" type="button" @click="replayStory">
                   <span>再看一遍</span><span class="btn-icon" aria-hidden="true">↺</span>
                 </button>
-                <router-link class="btn btn-outline" to="/annual-report/2025">
-                  <span>翻看 2025 历史报告</span><span class="btn-icon" aria-hidden="true">→</span>
-                </router-link>
               </div>
               <p class="outro-sign" data-reveal v-reveal="0.24">—— TrailSnap · {{ year }} 年度报告</p>
             </div>
@@ -758,6 +822,47 @@
           </footer>
         </section>
       </main>
+
+      <!-- Chapter player dock -->
+      <div class="player-dock" role="toolbar" aria-label="年度报告播放控制">
+        <button class="dock-btn" type="button" aria-label="上一页" :disabled="currentPageIndex === 0" @click="prevPage">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+        </button>
+        <button class="dock-btn dock-play" type="button" :aria-label="playerPlaying ? '暂停自动播放' : '继续自动播放'" @click="togglePlay">
+          <svg v-if="playerPlaying" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="3.4" width="2.6" height="9.2" rx="1" /><rect x="9.4" y="3.4" width="2.6" height="9.2" rx="1" /></svg>
+          <svg v-else viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.2v9.6L13 8z" /></svg>
+        </button>
+        <button class="dock-btn" type="button" aria-label="下一页" :disabled="currentPageIndex === pages.length - 1" @click="nextPage">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+        </button>
+        <div class="dock-dots" aria-label="章节">
+          <button
+            v-for="(p, i) in pages"
+            :key="p.id"
+            type="button"
+            class="dock-dot"
+            :class="{ 'is-active': i === currentPageIndex }"
+            :aria-label="`第 ${i + 1} 页 ${p.label}`"
+            :aria-current="i === currentPageIndex ? 'page' : undefined"
+            @click="goToPage(i)"
+          ><i></i><span class="dock-tip">{{ p.no }} {{ p.label }}</span></button>
+        </div>
+        <span class="dock-count"><b>{{ pad2(currentPageIndex + 1) }}</b> / {{ pad2(pages.length) }}</span>
+        <span class="dock-progress" aria-hidden="true"><i :key="currentPageId" :class="{ 'is-paused': !playerPlaying, 'is-idle': currentDwell === 0 }" :style="{ '--dwell': `${currentDwell}ms` }"></i></span>
+        <button
+          class="dock-btn dock-sound sound-toggle"
+          :class="{ 'is-on': audioOn }"
+          type="button"
+          :aria-pressed="audioOn"
+          aria-label="开关年度环境声"
+          @click="toggleAudio"
+        >
+          <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+        </button>
+        <button class="dock-btn dock-poster" type="button" aria-label="保存年度海报" @click="openPoster">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.8 7l3.2 3.2L11.2 7M2.5 13h11" /></svg>
+        </button>
+      </div>
 
       <!-- Lightbox -->
       <div
@@ -789,6 +894,47 @@
         </div>
       </div>
 
+      <!-- Feature picker: overrule the algorithm -->
+      <div
+        class="picker-modal"
+        :class="{ 'is-open': featurePickerOpen }"
+        :aria-hidden="!featurePickerOpen"
+        role="dialog"
+        aria-modal="true"
+        aria-label="换一张年度照片"
+        @click.self="featurePickerOpen = false"
+      >
+        <div class="picker-dialog">
+          <div class="picker-top">
+            <div>
+              <p class="picker-kicker">CONTACT SHEET / 候选底片</p>
+              <h3>换一张年度照片</h3>
+            </div>
+            <button class="picker-close" type="button" aria-label="关闭候选照片" @click="featurePickerOpen = false">×</button>
+          </div>
+          <p class="picker-sub">算法挑了 {{ story.photos.candidates.length }} 张候选，点一张把它定为年度照片；选择会记在这台设备上</p>
+          <div class="picker-sheet">
+            <button
+              v-for="c in story.photos.candidates"
+              :key="c.id"
+              type="button"
+              class="picker-cell"
+              :class="{ 'is-current': story.photos.feature.id === c.id }"
+              :aria-pressed="story.photos.feature.id === c.id"
+              @click="pickFeature(c.id)"
+            >
+              <span class="picker-img"><img :src="media(c.src)" :alt="c.alt" loading="lazy" decoding="async" /></span>
+              <span class="picker-meta"><b>{{ c.title }}</b><small>{{ c.dateDot }}</small></span>
+              <span v-if="story.photos.feature.id === c.id" class="picker-badge">当前</span>
+            </button>
+          </div>
+          <div class="picker-foot">
+            <button type="button" class="picker-reset" @click="resetFeature">恢复自动选择</button>
+            <span>不满意？明年再拍一张更好的</span>
+          </div>
+        </div>
+      </div>
+
       <!-- Poster studio -->
       <div
         ref="posterModalRef"
@@ -803,7 +949,7 @@
         <div class="poster-dialog">
           <button ref="posterCloseRef" class="poster-close" type="button" aria-label="关闭年度海报弹窗" @click="closePoster">×</button>
           <div class="poster-preview">
-            <canvas id="posterCanvas" ref="posterCanvasRef" width="1080" height="1440" role="img" aria-label="TrailSnap 年度海报预览"></canvas>
+            <canvas id="posterCanvas" ref="posterCanvasRef" :width="posterSize.w" :height="posterSize.h" role="img" aria-label="TrailSnap 年度海报预览"></canvas>
             <span v-if="posterBusy" class="poster-loading">正在冲洗海报…</span>
           </div>
           <div class="poster-copy">
@@ -821,7 +967,7 @@
                 :aria-selected="posterStyle === s.id"
                 @click="setPosterStyle(s.id)"
               >
-                <canvas class="poster-thumb" width="360" height="480" :data-thumb="s.id" aria-hidden="true"></canvas>
+                <span class="ps-thumb" :style="{ aspectRatio: s.ratio }"><canvas class="poster-thumb" :data-thumb="s.id" aria-hidden="true"></canvas></span>
                 <span class="ps-name">{{ s.name }}</span>
               </button>
             </div>
@@ -835,7 +981,7 @@
                 复制文案
               </button>
             </div>
-            <p class="poster-tip">4 种风格 · 1080 × 1440 PNG · 保存后可分享至朋友圈 / 小红书</p>
+            <p class="poster-tip">{{ posterStyleList.length }} 种风格 · {{ posterSize.w }} × {{ posterSize.h }} PNG · 保存后可分享至朋友圈 / 小红书</p>
           </div>
         </div>
       </div>
@@ -846,14 +992,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Directive } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Directive } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   getAnnualStory,
+  getAnnualStoryCompare,
   getAnnualStoryPhotoBase64,
+  getAnnualStoryWall,
   getAnnualStoryYears,
 } from '@/api/annualReport';
-import type { AnnualStoryData } from '@/types/annualStory';
+import type { AnnualStoryCompare, AnnualStoryData, AnnualStoryWallPayload } from '@/types/annualStory';
 import { toServerUrl } from '@/config/server';
 import {
   POSTER_STYLES,
@@ -883,15 +1031,20 @@ const OUTRO_ICONS = [
   '<path d="M18 4.5l3.4 10.1L31.5 18l-10.1 3.4L18 31.5l-3.4-10.1L4.5 18l10.1-3.4z"/>',
 ];
 
-const chapters = [
-  { id: 'overview', no: '01', label: '年度总览' },
-  { id: 'rhythm', no: '02', label: '时间节律' },
-  { id: 'palette', no: '03', label: '年度色彩' },
-  { id: 'cities', no: '04', label: '城市漫游' },
-  { id: 'photo', no: '05', label: '年度照片' },
-  { id: 'persona', no: '06', label: '影像人格' },
-  { id: 'outro', no: '07', label: '写在最后' },
-];
+const chapters = computed(() => {
+  const base = [
+    { id: 'overview', no: '01', label: '年度总览' },
+    { id: 'rhythm', no: '02', label: '时间节律' },
+    { id: 'calendar', no: '03', label: '时光日历' },
+    { id: 'palette', no: '04', label: '年度色彩' },
+    { id: 'cities', no: '05', label: '城市漫游' },
+    { id: 'photo', no: '06', label: '年度照片' },
+    { id: 'persona', no: '07', label: '影像人格' },
+  ];
+  if (compare.value?.previous) base.push({ id: 'timemachine', no: '08', label: '时光机' });
+  base.push({ id: 'outro', no: compare.value?.previous ? '09' : '08', label: '写在最后' });
+  return base;
+});
 
 const pageRoot = ref<HTMLElement | null>(null);
 const heroStage = ref<HTMLElement | null>(null);
@@ -901,53 +1054,134 @@ const cityChipsRef = ref<HTMLElement | null>(null);
 const cityDetailRef = ref<HTMLElement | null>(null);
 
 const loading = ref(true);
+const storyLoading = ref(false);
 const story = ref<AnnualStoryData | null>(null);
+const wallPreview = ref<AnnualStoryWallPayload | null>(null);
+const reportYear = ref<number | null>(null);
 const years = ref<number[]>([]);
 const errorMessage = ref('');
 const emptyLibrary = ref(false);
-const year = computed(() => story.value?.meta.year || new Date().getFullYear());
+const year = computed(() => story.value?.meta.year || reportYear.value || new Date().getFullYear());
+const wall = computed(() => wallPreview.value?.wall || story.value?.wall || null);
+const compare = ref<AnnualStoryCompare | null>(null);
+const cityView = ref<'map' | 'train'>('map');
+const featurePickerOpen = ref(false);
+let autoFeature: AnnualStoryData['photos']['feature'] | null = null;
+let autoLightboxHead: AnnualStoryData['photos']['lightbox'][number] | null = null;
+
+const featureStoreKey = (y: number) => `ts-annual-feature-${y}`;
+const stations = computed(() => {
+  const list = story.value?.cities.list || [];
+  return list
+    .filter((c) => c.id !== 'unknown' && c.firstDate)
+    .slice()
+    .sort((a, b) => a.firstDate.localeCompare(b.firstDate));
+});
+const scrollLocked = computed(() => wallLocked.value || lightboxOpen.value || posterOpen.value || featurePickerOpen.value);
 
 const loadReport = async (requestedYear?: number) => {
   loading.value = true;
+  storyLoading.value = false;
   errorMessage.value = '';
   emptyLibrary.value = false;
   story.value = null;
+  wallPreview.value = null;
+  reportYear.value = null;
   wallVisible.value = false;
+  wallReady.value = false;
   wallLocked.value = false;
+  wallPending.value = false;
+  wallDone.value = false;
   lightboxOpen.value = false;
   posterOpen.value = false;
+  compare.value = null;
+  playerStarted = false;
+  currentPageId.value = 'top';
+  playerPlaying.value = true;
+  stopPlayerTimer();
   resetWallTimers();
   try {
     const info = await getAnnualStoryYears();
     years.value = info.years || [];
     if (!years.value.length) {
       emptyLibrary.value = true;
+      loading.value = false;
       return;
     }
     const queryYear = Number(route.query.year) || undefined;
     const wanted = requestedYear ?? queryYear;
     const target = wanted && years.value.includes(wanted) ? wanted : (info.latestYear ?? years.value[0]);
-    const data = await getAnnualStory(target);
-    if (!data) {
-      errorMessage.value = '这一年的照片还不太够，暂时生成不了年度报告，换一年试试';
-      return;
+    reportYear.value = target;
+
+    // Fire both together: the wall payload is tiny and paints first, while the
+    // full story keeps building on the server behind it.
+    storyLoading.value = true;
+    const storyTask = getAnnualStory(target);
+    const wallTask = getAnnualStoryWall(target).catch(() => null);
+
+    storyTask
+      .then((data) => {
+        if (reportYear.value !== target) return;
+        if (!data) {
+          if (!wallPreview.value) errorMessage.value = '这一年的照片还不太够，暂时生成不了年度报告';
+          return;
+        }
+        story.value = data;
+        autoFeature = data.photos.feature;
+        autoLightboxHead = data.photos.lightbox[0] || null;
+        const saved = localStorage.getItem(featureStoreKey(target));
+        if (saved) {
+          const cand = (data.photos.candidates || []).find((c) => c.id === saved);
+          if (cand) installFeature(data, cand);
+        }
+        applyStoryLocals(data);
+        getAnnualStoryCompare(target)
+          .then((c) => { if (story.value?.meta.year === target) compare.value = c; })
+          .catch(() => undefined);
+        if (!wallPreview.value && data.wall?.items?.length) {
+          // Wall endpoint unavailable: fall back to the wall embedded in the full report.
+          wallPreview.value = { year: target, wall: data.wall };
+          nextTick(() => startWallIntro());
+        }
+        nextTick(() => {
+          measureMapRoute();
+          maybeStartPlayer();
+        });
+      })
+      .catch((err) => {
+        console.error('[annual-report] load failed', err);
+        if (!wallPreview.value) {
+          errorMessage.value =
+            err?.response?.status === 404
+              ? '这一年的照片还不太够，暂时生成不了年度报告'
+              : '网络好像断了一下，请稍后再试';
+        }
+      })
+      .finally(() => {
+        storyLoading.value = false;
+        loading.value = false;
+      });
+
+    const wallRes = await wallTask;
+    if (
+      wallRes?.wall?.items?.length &&
+      reportYear.value === target &&
+      !wallPreview.value &&
+      !wallVisible.value &&
+      !wallDone.value
+    ) {
+      wallPreview.value = wallRes;
+      loading.value = false;
+      await nextTick();
+      // Make sure the wall photos are decoded before the curtain goes up.
+      await preloadWallImages(wallRes.wall.items);
+      if (reportYear.value !== target || wallVisible.value || wallDone.value) return;
+      startWallIntro();
     }
-    story.value = data;
-    applyStoryLocals(data);
   } catch (err: any) {
     console.error('[annual-report] load failed', err);
-    errorMessage.value =
-      err?.response?.status === 404
-        ? '这一年的照片还不太够，暂时生成不了年度报告，换一年试试'
-        : '网络好像断了一下，请稍后再试';
-  } finally {
+    errorMessage.value = '网络好像断了一下，请稍后再试';
     loading.value = false;
-  }
-  if (story.value) {
-    await nextTick();
-    updateScrollUI();
-    measureMapRoute();
-    startWallIntro();
   }
 };
 
@@ -955,6 +1189,8 @@ const applyStoryLocals = (data: AnnualStoryData) => {
   activeMonth.value = Math.min(Math.max(0, data.rhythm.peakIdx), Math.max(0, data.months.length - 1));
   activeColorKey.value = data.palette.colors[0]?.key || '';
   activeCityId.value = data.cities.defaultId || data.cities.list[0]?.id || '';
+  cityView.value = 'map';
+  featurePickerOpen.value = false;
   lightboxIndex.value = 0;
   posterStyle.value = 'classic';
   posterDrawn.value = false;
@@ -963,14 +1199,37 @@ const applyStoryLocals = (data: AnnualStoryData) => {
   pageRoot.value?.scrollTo({ top: 0, behavior: 'auto' });
 };
 
-const switchYear = (y: number) => {
-  if (y === year.value) return;
-  router.replace({ query: { ...route.query, year: String(y) } }).catch(() => undefined);
-  loadReport(y);
+const installFeature = (data: AnnualStoryData, cand: AnnualStoryData['photos']['feature']) => {
+  data.photos.feature = cand;
+  data.photos.lightbox = [
+    { src: cand.src, alt: cand.alt, title: cand.title, desc: cand.desc, meta: cand.dateLine },
+    ...data.photos.lightbox.slice(1),
+  ];
 };
-
-const onYearChange = (e: Event) => {
-  switchYear(Number((e.target as HTMLSelectElement).value));
+const pickFeature = (id: string) => {
+  const st = story.value;
+  if (!st) return;
+  const cand = (st.photos.candidates || []).find((c) => c.id === id);
+  if (!cand) return;
+  installFeature(st, cand);
+  localStorage.setItem(featureStoreKey(st.meta.year), id);
+  featurePickerOpen.value = false;
+  posterDrawn.value = false;
+  posterThumbsDone.value = false;
+  posterImageCache.clear();
+  showToast('已换为这张年度照片');
+};
+const resetFeature = () => {
+  const st = story.value;
+  if (!st || !autoFeature) return;
+  installFeature(st, autoFeature);
+  if (autoLightboxHead) st.photos.lightbox[0] = autoLightboxHead;
+  localStorage.removeItem(featureStoreKey(st.meta.year));
+  featurePickerOpen.value = false;
+  posterDrawn.value = false;
+  posterThumbsDone.value = false;
+  posterImageCache.clear();
+  showToast('已恢复自动选择');
 };
 
 const goHome = () => {
@@ -981,8 +1240,6 @@ const retry = () => loadReport();
 
 /* ============================== Wall entrance ============================== */
 const WALL_ROTS = [-2.4, 1.8, -1.2, 2.6, -1.8, 2.2, -2.8, 1.4, -1.6, 2.4, -2.1, 1.2, -2.6, 1.9, -1.4, 2.8, -1.9, 2.1, -2.2, 1.5, -2.5, 1.7];
-const WALL_COL_DURS = [11.5, 9.8, 12.6, 10.4, 13.2];
-const WALL_COL_DELAYS = [-2.4, -5.8, -1.2, -7.1, -3.6];
 
 const wallVisible = ref(false);
 const wallOn = ref(false);
@@ -991,29 +1248,61 @@ const wallSettled = ref(false);
 const wallLocked = ref(false);
 const wallPending = ref(false);
 const wallDone = ref(false);
+const wallReady = ref(false);
 const wallDur = ref(6.2);
 const wallColCount = ref(3);
 const wallCountNum = ref('00');
 const wallRoot = ref<HTMLElement | null>(null);
+const wallStageRef = ref<HTMLElement | null>(null);
 const wallGridRef = ref<HTMLElement | null>(null);
 
-let wallTimer = 0;
-let wallSettleTimer = 0;
+let wallScrollRaf = 0;
 let wallLeaveTimer = 0;
 let wallCountRaf = 0;
 let wallRaf1 = 0;
 let wallRaf2 = 0;
-let wallMoveRaf = 0;
-let wallWx = 0;
-let wallWy = 0;
-let wallGridX = 0;
-let wallGridY = 0;
 let wallTouchY = 0;
 
+const preloadWallImages = (items: AnnualStoryData['wall']['items']) =>
+  new Promise<void>((resolve) => {
+    if (typeof window === 'undefined' || !items.length) {
+      resolve();
+      return;
+    }
+    let left = items.length;
+    let settled = false;
+    let timer = 0;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+    timer = window.setTimeout(finish, 2800);
+    items.forEach((it) => {
+      const img = new Image();
+      const tick = () => {
+        left -= 1;
+        if (left <= 0) finish();
+      };
+      img.onload = tick;
+      img.onerror = tick;
+      img.src = media(it.src);
+    });
+  });
+
+const computeWallCols = () => {
+  if (typeof window === 'undefined') return 3;
+  if (window.innerWidth > 1280) return 7;
+  if (window.innerWidth > 1024) return 6;
+  if (window.innerWidth > 720) return 4;
+  return 3;
+};
+
 const wallColumns = computed(() => {
-  const st = story.value;
-  if (!st) return [];
-  const items = st.wall.items || [];
+  const w = wall.value;
+  if (!w) return [];
+  const items = w.items || [];
   const n = wallColCount.value || 3;
   if (!items.length || !n) return [];
   return Array.from({ length: n }, (_, c) => {
@@ -1035,42 +1324,70 @@ const wallColumns = computed(() => {
           '--r0': `${(rot * 3.4).toFixed(1)}deg`,
           '--ro': `${(rot * -0.45).toFixed(1)}deg`,
           '--oy': `${-(6 + (i % 3) * 3)}px`,
-          '--o': `${130 + row * 140 + c * 38}ms`,
-          '--fx': `${(row % 2 ? -1 : 1) * (36 + (i % 3) * 16)}px`,
+          '--o': `${150 + Math.min(row, 8) * 85 + c * 32}ms`,
+          '--fx': `${(row % 2 ? -1 : 1) * (34 + (i % 3) * 16)}px`,
           '--fy': `${92 + (i % 4) * 18}px`,
         },
       });
     }
-    return {
-      c,
-      down: c % 2 === 1,
-      style: {
-        '--dur': `${WALL_COL_DURS[c % WALL_COL_DURS.length]}s`,
-        '--delay': `${WALL_COL_DELAYS[c % WALL_COL_DELAYS.length]}s`,
-      },
-      cards,
-    };
+    return { c, style: {}, cards };
   });
 });
 
-const computeWallCols = () => {
-  if (typeof window === 'undefined') return 3;
-  return window.innerWidth > 1100 ? 5 : window.innerWidth > 720 ? 4 : 3;
-};
-
 const resetWallTimers = () => {
-  window.clearTimeout(wallTimer);
-  window.clearTimeout(wallSettleTimer);
+  cancelAnimationFrame(wallScrollRaf);
+  wallScrollRaf = 0;
   window.clearTimeout(wallLeaveTimer);
   cancelAnimationFrame(wallCountRaf);
   cancelAnimationFrame(wallRaf1);
   cancelAnimationFrame(wallRaf2);
-  cancelAnimationFrame(wallMoveRaf);
-  wallMoveRaf = 0;
+};
+
+const wallStopScroll = () => {
+  cancelAnimationFrame(wallScrollRaf);
+  wallScrollRaf = 0;
+};
+
+/** Continuous upward replay of the whole wall; when the last frame lands we wait for the visitor. */
+const startWallScroll = () => {
+  wallStopScroll();
+  const grid = wallGridRef.value;
+  const stage = wallStageRef.value;
+  if (!grid || !stage) {
+    wallSettled.value = true;
+    wallReady.value = true;
+    return;
+  }
+  const max = Math.max(0, grid.scrollHeight - stage.clientHeight);
+  const delay = reduceMotion ? 0 : 1700;
+  // Floor speed keeps small walls leisurely; cap total replay at ~46s so a 100-frame wall never drags.
+  const baseSpeed = window.innerWidth > 720 ? 62 : 50;
+  const speed = Math.max(baseSpeed, max / 46);
+  wallDur.value = Math.max(1, max / speed + delay / 1000);
+  if (max <= 0 || reduceMotion) {
+    grid.style.transform = `translate3d(0, ${-max}px, 0)`;
+    wallSettled.value = true;
+    wallReady.value = true;
+    return;
+  }
+  const t0 = performance.now();
+  const step = (now: number) => {
+    if (wallDone.value || !wallVisible.value) return;
+    const t = Math.max(0, (now - t0 - delay) / 1000);
+    const y = Math.min(max, t * speed);
+    grid.style.transform = `translate3d(0, ${(-y).toFixed(1)}px, 0)`;
+    if (y >= max) {
+      wallSettled.value = true;
+      wallReady.value = true;
+      return;
+    }
+    wallScrollRaf = requestAnimationFrame(step);
+  };
+  wallScrollRaf = requestAnimationFrame(step);
 };
 
 const runWallCount = () => {
-  const target = story.value?.wall.count || 0;
+  const target = wall.value?.count || 0;
   if (reduceMotion) {
     wallCountNum.value = pad2(target);
     return;
@@ -1087,29 +1404,26 @@ const runWallCount = () => {
 };
 
 const startWallIntro = () => {
-  const st = story.value;
-  if (!st) return;
+  const w = wall.value;
+  if (!w) return;
   resetWallTimers();
   wallDone.value = false;
   wallOn.value = false;
+  wallReady.value = false;
   wallLeaving.value = false;
   wallSettled.value = false;
   wallCountNum.value = '00';
-  wallGridX = 0;
-  wallGridY = 0;
-  wallWx = 0;
-  wallWy = 0;
   if (wallGridRef.value) {
     wallGridRef.value.style.transition = '';
     wallGridRef.value.style.transform = '';
   }
-  wallVisible.value = Array.isArray(st.wall.items) && st.wall.items.length > 0;
+  wallVisible.value = Array.isArray(w.items) && w.items.length > 0;
   if (!wallVisible.value) {
     wallPending.value = false;
     return;
   }
   wallColCount.value = computeWallCols();
-  wallDur.value = reduceMotion ? 3.2 : 6.2;
+  wallDur.value = 6.2;
   wallLocked.value = true;
   wallPending.value = true;
   pageRoot.value?.scrollTo({ top: 0, behavior: 'auto' });
@@ -1118,23 +1432,18 @@ const startWallIntro = () => {
     wallRaf2 = requestAnimationFrame(() => {
       if (wallDone.value || !wallVisible.value) return;
       wallOn.value = true;
-      if (!reduceMotion) {
-        wallSettleTimer = window.setTimeout(() => {
-          if (!wallDone.value) wallSettled.value = true;
-        }, 2400);
-      }
       try {
         wallRoot.value?.focus({ preventScroll: true });
       } catch {
         /* ignore focus errors on older browsers */
       }
+      startWallScroll();
     });
   });
-  wallTimer = window.setTimeout(() => closeWall(), wallDur.value * 1000);
 };
 
 const closeWall = () => {
-  if (wallDone.value || !wallVisible.value) return;
+  if (wallDone.value || !wallVisible.value || !wallReady.value) return;
   wallDone.value = true;
   resetWallTimers();
   wallLeaving.value = true;
@@ -1161,72 +1470,171 @@ const onWallTouchMove = (e: TouchEvent) => {
   const y = e.touches && e.touches[0] ? e.touches[0].clientY : wallTouchY;
   if (Math.abs(y - wallTouchY) > 10) closeWall();
 };
-const wallGlide = () => {
-  wallMoveRaf = 0;
-  wallGridX += (wallWx - wallGridX) * 0.14;
-  wallGridY += (wallWy - wallGridY) * 0.14;
-  if (!wallDone.value && wallGridRef.value) {
-    wallGridRef.value.style.transform = `translate3d(${(wallGridX * 16).toFixed(1)}px, ${(wallGridY * 10).toFixed(1)}px, 0)`;
-    if (Math.abs(wallWx - wallGridX) > 0.002 || Math.abs(wallWy - wallGridY) > 0.002) {
-      wallMoveRaf = requestAnimationFrame(wallGlide);
-    }
-  }
-};
-const onWallPointerMove = (e: PointerEvent) => {
-  if (reduceMotion || wallDone.value || !wallGridRef.value) return;
-  if (e.pointerType && e.pointerType !== 'mouse') return;
-  wallWx = (e.clientX / window.innerWidth - 0.5) * 2;
-  wallWy = (e.clientY / window.innerHeight - 0.5) * 2;
-  if (!wallMoveRaf) wallMoveRaf = requestAnimationFrame(wallGlide);
-};
 
-/* ============================ Scroll & reveal ============================== */
-const scrolled = ref(false);
-const progress = ref(0);
-const headerDark = ref(false);
-const railDark = ref(false);
-const activeRail = ref('top');
+/* ============================ Chapter player ============================== */
+const MONTH_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const playerRef = ref<HTMLElement | null>(null);
+const currentPageId = ref('top');
+const playerDir = ref<'next' | 'prev'>('next');
+const playerPlaying = ref(true);
+let playerTimer = 0;
+let playerStarted = false;
+let wheelLockUntil = 0;
 
-let scrollTicking = false;
-const updateScrollUI = () => {
-  const root = pageRoot.value;
-  if (!root) return;
-  const y = root.scrollTop;
-  const max = Math.max(1, root.scrollHeight - root.clientHeight);
-  progress.value = Math.min(1, Math.max(0, y / max));
-  scrolled.value = y > 24;
-  const sections = Array.from(root.querySelectorAll<HTMLElement>('section[data-header]'));
-  let dark = false;
-  for (const s of sections) {
-    const r = s.getBoundingClientRect();
-    if (r.top <= 44 && r.bottom > 44) {
-      dark = s.dataset.header === 'dark';
-      break;
-    }
-  }
-  headerDark.value = dark;
-  const probe = window.innerHeight * 0.46;
-  let active: string | null = null;
-  for (const s of sections) {
-    if (!s.id) continue;
-    const r = s.getBoundingClientRect();
-    if (r.top <= probe && r.bottom > probe) {
-      active = s.id;
-      break;
-    }
-  }
-  activeRail.value = active || 'top';
-  railDark.value = !!sections.find((s) => s.id === activeRail.value && s.dataset.header === 'dark');
+const pages = computed(() => [{ id: 'top', no: '00', label: '封面' }, ...chapters.value]);
+const currentPageIndex = computed(() => {
+  const i = pages.value.findIndex((p) => p.id === currentPageId.value);
+  return i < 0 ? 0 : i;
+});
+const PAGE_DWELL: Record<string, number> = {
+  top: 6500,
+  overview: 9000,
+  rhythm: 9000,
+  calendar: 9500,
+  palette: 9000,
+  cities: 14000,
+  photo: 12000,
+  persona: 10000,
+  timemachine: 10000,
+  outro: 0,
 };
+const currentDwell = computed(() => PAGE_DWELL[currentPageId.value] ?? 9000);
 
-const onRootScroll = () => {
-  if (scrollTicking) return;
-  scrollTicking = true;
-  requestAnimationFrame(() => {
-    scrollTicking = false;
-    updateScrollUI();
-    kickHero();
+const calendarMonths = computed(() => {
+  const cal = story.value?.calendar;
+  const y = story.value?.meta.year || reportYear.value || new Date().getFullYear();
+  const lit = new Set(cal?.days || []);
+  return Array.from({ length: 12 }, (_, mi) => {
+    const m = mi + 1;
+    const daysIn = new Date(y, m, 0).getDate();
+    const pad = (new Date(y, mi, 1).getDay() + 6) % 7;
+    const cells: { lit: boolean; pad: boolean; best: boolean; delay: number }[] = [];
+    for (let i = 0; i < pad; i += 1) cells.push({ lit: false, pad: true, best: false, delay: 0 });
+    for (let d = 1; d <= daysIn; d += 1) {
+      const dot = `${pad2(m)}.${pad2(d)}`;
+      cells.push({ lit: lit.has(`${y}-${pad2(m)}-${pad2(d)}`), pad: false, best: cal?.bestDay === dot, delay: mi * 55 + d * 7 });
+    }
+    return { m, cells };
   });
+});
+
+const activePageEl = () => playerRef.value?.querySelector<HTMLElement>(`#${currentPageId.value}`) || null;
+const pageScrollable = (el: HTMLElement) => {
+  const oy = getComputedStyle(el).overflowY;
+  return (oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 4;
+};
+
+const revealPage = (id: string) => {
+  const sec = playerRef.value?.querySelector<HTMLElement>(`#${id}`);
+  if (!sec) return;
+  sec.scrollTop = 0;
+  sec.querySelectorAll<HTMLElement>('[data-reveal]').forEach((el) => {
+    el.classList.add('is-in', 'is-inview');
+    el.querySelectorAll<HTMLElement>('.count').forEach(animateCounter);
+  });
+};
+
+const stopPlayerTimer = () => {
+  window.clearTimeout(playerTimer);
+  playerTimer = 0;
+};
+const schedulePlayer = () => {
+  stopPlayerTimer();
+  if (!playerStarted || !playerPlaying.value || scrollLocked.value || wallVisible.value) return;
+  const dwell = currentDwell.value;
+  if (!dwell) {
+    playerPlaying.value = false;
+    return;
+  }
+  playerTimer = window.setTimeout(() => {
+    const list = pages.value;
+    const idx = currentPageIndex.value;
+    if (idx < list.length - 1) goToPage(list[idx + 1].id, 'next', true);
+    else playerPlaying.value = false;
+  }, dwell);
+};
+const goToPage = (target: number | string, dir?: 'next' | 'prev', auto = false) => {
+  const list = pages.value;
+  const idx = typeof target === 'number' ? target : list.findIndex((p) => p.id === target);
+  if (idx < 0 || idx >= list.length) return;
+  const id = list[idx].id;
+  if (id === currentPageId.value) {
+    if (playerStarted) schedulePlayer();
+    return;
+  }
+  playerDir.value = dir || (idx > currentPageIndex.value ? 'next' : 'prev');
+  currentPageId.value = id;
+  if (!auto) playerPlaying.value = false;
+  nextTick(() => {
+    revealPage(id);
+    if (id === 'cities') measureMapRoute();
+    schedulePlayer();
+  });
+};
+const nextPage = () => goToPage(currentPageIndex.value + 1, 'next');
+const prevPage = () => goToPage(currentPageIndex.value - 1, 'prev');
+const togglePlay = () => {
+  if (playerPlaying.value) {
+    playerPlaying.value = false;
+    stopPlayerTimer();
+    return;
+  }
+  playerPlaying.value = true;
+  if (currentPageId.value === 'outro') {
+    goToPage(0, 'next', true);
+    return;
+  }
+  schedulePlayer();
+};
+const maybeStartPlayer = () => {
+  if (playerStarted || !story.value || wallVisible.value) return;
+  playerStarted = true;
+  playerPlaying.value = true;
+  currentPageId.value = 'top';
+  nextTick(() => {
+    revealPage('top');
+    schedulePlayer();
+  });
+};
+watch(wallVisible, (v) => {
+  if (!v) maybeStartPlayer();
+});
+
+const onPlayerWheel = (e: WheelEvent) => {
+  if (!playerStarted || scrollLocked.value || wallVisible.value) return;
+  const page = activePageEl();
+  if (!page || Math.abs(e.deltaY) < 12) return;
+  const down = e.deltaY > 0;
+  const canInner = pageScrollable(page) && (down
+    ? page.scrollTop + page.clientHeight < page.scrollHeight - 4
+    : page.scrollTop > 4);
+  if (canInner) return;
+  e.preventDefault();
+  const now = Date.now();
+  if (now < wheelLockUntil) return;
+  wheelLockUntil = now + 950;
+  if (down) nextPage();
+  else prevPage();
+};
+let touchStartY = 0;
+let touchStartScroll = 0;
+const onPlayerTouchStart = (e: TouchEvent) => {
+  touchStartY = e.touches[0]?.clientY || 0;
+  touchStartScroll = activePageEl()?.scrollTop || 0;
+};
+const onPlayerTouchEnd = (e: TouchEvent) => {
+  if (!playerStarted || scrollLocked.value || wallVisible.value) return;
+  const dy = (e.changedTouches[0]?.clientY || 0) - touchStartY;
+  if (Math.abs(dy) < 64) return;
+  const page = activePageEl();
+  if (!page) return;
+  if (dy < 0) {
+    if (pageScrollable(page) && touchStartScroll + page.clientHeight < page.scrollHeight - 4) return;
+    nextPage();
+  } else {
+    if (pageScrollable(page) && touchStartScroll > 4) return;
+    prevPage();
+  }
 };
 
 let heroTx = 0;
@@ -1237,9 +1645,8 @@ const kickHero = () => {
   heroRaf = requestAnimationFrame(() => {
     heroRaf = 0;
     if (!heroStage.value) return;
-    const y = pageRoot.value?.scrollTop || 0;
     heroStage.value.style.setProperty('--px', heroTx.toFixed(3));
-    heroStage.value.style.setProperty('--py', (heroTy + Math.min(y / 900, 1) * 0.4).toFixed(3));
+    heroStage.value.style.setProperty('--py', heroTy.toFixed(3));
   });
 };
 const onHeroPointer = (e: PointerEvent) => {
@@ -1249,15 +1656,10 @@ const onHeroPointer = (e: PointerEvent) => {
   kickHero();
 };
 
-const scrollTo = (id: string) => {
-  const root = pageRoot.value;
-  if (!root) return;
-  const el = root.querySelector<HTMLElement>(`#${id}`);
-  if (!el) return;
-  el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-};
+const scrollTo = (id: string) => goToPage(id);
 const replayStory = () => {
-  pageRoot.value?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  playerPlaying.value = true;
+  goToPage(0, 'prev', true);
 };
 
 const measureMapRoute = () => {
@@ -1298,38 +1700,17 @@ const animateCounter = (el: HTMLElement) => {
   requestAnimationFrame(tick);
 };
 
-let revealObserver: IntersectionObserver | null = null;
+/* Pages are stacked in the player viewport, so reveals fire on page activation
+   (revealPage) instead of an IntersectionObserver. */
 const vReveal: Directive<HTMLElement, number | string | undefined> = {
   mounted(el, binding) {
     if (binding.value !== undefined && binding.value !== '') {
       el.style.setProperty('--d', typeof binding.value === 'number' ? `${binding.value}s` : String(binding.value));
     }
-    const finish = () => {
+    if (reduceMotion) {
       el.classList.add('is-in', 'is-inview');
       el.querySelectorAll<HTMLElement>('.count').forEach(animateCounter);
-    };
-    if (reduceMotion || typeof IntersectionObserver === 'undefined') {
-      finish();
-      return;
     }
-    if (!revealObserver) {
-      revealObserver = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (!entry.isIntersecting) return;
-            const target = entry.target as HTMLElement;
-            target.classList.add('is-in', 'is-inview');
-            target.querySelectorAll<HTMLElement>('.count').forEach(animateCounter);
-            revealObserver?.unobserve(target);
-          });
-        },
-        { threshold: 0.12, rootMargin: '0px 0px -6% 0px' },
-      );
-    }
-    revealObserver.observe(el);
-  },
-  unmounted(el) {
-    revealObserver?.unobserve(el);
   },
 };
 
@@ -1529,6 +1910,48 @@ const posterStyleList = (Object.keys(POSTER_STYLES) as PosterStyleId[]).map((id)
 }));
 const posterTitleHtml = computed(() => POSTER_STYLES[posterStyle.value].title(year.value));
 const posterBlurb = computed(() => POSTER_STYLES[posterStyle.value].blurb);
+const posterSize = computed(() => {
+  const meta = POSTER_STYLES[posterStyle.value];
+  return { w: meta.w || 1080, h: meta.h || 1440 };
+});
+
+/* ============================== Time machine =============================== */
+const MONTH_CN = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
+const tmRows = computed(() => {
+  const c = compare.value;
+  if (!c || !c.previous) return [];
+  const cur = c.current;
+  const prev = c.previous;
+  const row = (label: string, en: string, p: number, q: number, unit = '') => {
+    const d = q - p;
+    const tone = d > 0 ? 'up' : d < 0 ? 'down' : 'flat';
+    const delta = d === 0 ? '持平' : `${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}${unit}`;
+    return { label, en, prev: fmt(p), cur: fmt(q), delta, tone };
+  };
+  return [
+    row('照片', 'FRAMES', prev.photos, cur.photos),
+    row('有坐标的城市', 'CITIES', prev.cities, cur.cities),
+    row('拍摄日', 'DAYS', prev.activeDays, cur.activeDays),
+    row('车票里程', 'KM', prev.distanceKm, cur.distanceKm),
+    {
+      label: '最忙的月份', en: 'PEAK MONTH',
+      prev: prev.peakMonth ? MONTH_CN[prev.peakMonth - 1] : '—',
+      cur: cur.peakMonth ? MONTH_CN[cur.peakMonth - 1] : '—',
+      delta: prev.peakMonth === cur.peakMonth ? '没变' : '换了',
+      tone: 'flat',
+    },
+  ];
+});
+const tmHeadline = computed(() => {
+  const c = compare.value;
+  if (!c || !c.previous) return '';
+  const d = c.current.photos - c.previous.photos;
+  const cities = c.current.cities - c.previous.cities;
+  if (cities > 0) return `和 ${c.previousYear} 比，<br />你多去了 <em>${cities}</em> 座城市`;
+  if (d > 0) return `和 ${c.previousYear} 比，<br />你多拍了 <em>${fmt(d)}</em> 张`;
+  if (d < 0) return `和 ${c.previousYear} 比，<br />快门少了，<em>日子没少</em>`;
+  return `和 ${c.previousYear} 比，<br />节奏差不多，<em>人不一样了</em>`;
+});
 
 const posterImageCache = new Map<string, Promise<HTMLImageElement | null>>();
 const loadPosterImage: PosterImageLoader = (src: string) => {
@@ -1563,6 +1986,8 @@ const drawPoster = async (styleId: PosterStyleId) => {
   const st = story.value;
   if (!canvas || !st) return;
   const seq = ++posterSeq;
+  // Let Vue apply the bound canvas width/height first; setting them clears the bitmap.
+  await nextTick();
   await renderAnnualStoryPoster(canvas, styleId, st, loadPosterImage);
   if (seq !== posterSeq) return;
 };
@@ -1591,7 +2016,7 @@ const drawPosterThumbs = async () => {
     for (const canvas of canvases) {
       const id = canvas.dataset.thumb as PosterStyleId;
       if (POSTER_STYLES[id]) {
-        await renderAnnualStoryPoster(canvas, id, story.value, loadPosterImage);
+        await renderAnnualStoryPoster(canvas, id, story.value, loadPosterImage, 1 / 3);
       }
     }
   } catch (err) {
@@ -1807,28 +2232,72 @@ const disposeAudio = () => {
 };
 
 /* ============================== Global events ============================== */
+watch(scrollLocked, (locked) => {
+  if (locked) stopPlayerTimer();
+  else if (playerStarted) schedulePlayer();
+});
+
 const onWindowKeydown = (e: KeyboardEvent) => {
   if (wallVisible.value && !wallDone.value) {
-    e.preventDefault();
-    closeWall();
+    if (wallReady.value) {
+      e.preventDefault();
+      closeWall();
+    }
+    return;
+  }
+  if (featurePickerOpen.value && e.key === 'Escape') {
+    featurePickerOpen.value = false;
     return;
   }
   if (posterOpen.value && e.key === 'Escape') {
     closePoster();
     return;
   }
-  if (!lightboxOpen.value) return;
-  if (e.key === 'Escape') closeLightbox();
-  else if (e.key === 'ArrowLeft') stepLightbox(-1);
-  else if (e.key === 'ArrowRight') stepLightbox(1);
+  if (lightboxOpen.value) {
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === 'ArrowLeft') stepLightbox(-1);
+    else if (e.key === 'ArrowRight') stepLightbox(1);
+    return;
+  }
+  if (!story.value || wallVisible.value || scrollLocked.value) return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown') {
+    e.preventDefault();
+    nextPage();
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+    e.preventDefault();
+    prevPage();
+  } else if (e.key === 'Home') {
+    e.preventDefault();
+    goToPage(0);
+  } else if (e.key === 'End') {
+    e.preventDefault();
+    goToPage(pages.value.length - 1);
+  }
 };
 
 const onWindowResize = () => {
   if (wallVisible.value && !wallDone.value) {
     const n = computeWallCols();
-    if (n !== wallColCount.value) wallColCount.value = n;
+    if (n !== wallColCount.value) {
+      const wasReady = wallReady.value;
+      wallColCount.value = n;
+      wallStopScroll();
+      wallSettled.value = wasReady;
+      nextTick(() => {
+        if (wallDone.value || !wallVisible.value) return;
+        if (wasReady) {
+          // Already finished: keep the visitor at the last frame after re-flow.
+          const grid = wallGridRef.value;
+          const stage = wallStageRef.value;
+          if (grid && stage) grid.style.transform = `translate3d(0, ${-Math.max(0, grid.scrollHeight - stage.clientHeight)}px, 0)`;
+        } else if (wallOn.value) {
+          if (wallGridRef.value) wallGridRef.value.style.transform = '';
+          startWallScroll();
+        }
+      });
+    }
   }
-  updateScrollUI();
+  measureMapRoute();
 };
 
 onMounted(() => {
@@ -1841,8 +2310,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown, true);
   window.removeEventListener('resize', onWindowResize);
   resetWallTimers();
-  revealObserver?.disconnect();
-  revealObserver = null;
+  stopPlayerTimer();
   cancelAnimationFrame(heroRaf);
   window.clearTimeout(toastTimer);
   disposeAudio();
@@ -1852,71 +2320,6 @@ onBeforeUnmount(() => {
 <style scoped src="./annual-report.css"></style>
 
 <style scoped>
-.hero-year-switch {
-  margin-bottom: 22px;
-  position: relative;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  max-width: 100%;
-  padding: 5px 7px 5px 16px;
-  border-radius: 100px;
-  background: rgba(250, 246, 238, .82);
-  border: 1px solid rgba(22, 20, 17, .12);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: .04em;
-  color: var(--ink-2);
-}
-.year-switch-label {
-  opacity: .58;
-  white-space: nowrap;
-}
-.hero-year-switch select {
-  appearance: none;
-  -webkit-appearance: none;
-  height: 30px;
-  padding: 0 30px 0 14px;
-  border: 0;
-  border-radius: 100px;
-  background: var(--ink);
-  color: var(--paper-3);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-}
-.hero-year-switch::after {
-  content: "▾";
-  position: absolute;
-  right: 17px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--paper-3);
-  font-size: 10px;
-  pointer-events: none;
-}
-.hero-year-switch select:focus-visible {
-  outline: 2px solid var(--orange);
-  outline-offset: 2px;
-}
-@media (max-width: 720px) {
-  .hero-year-switch {
-    margin-bottom: 16px;
-    padding: 4px 4px 4px 12px;
-    gap: 7px;
-    font-size: 10px;
-  }
-  .hero-year-switch select {
-    height: 28px;
-    padding: 0 27px 0 12px;
-  }
-  .hero-year-switch::after {
-    right: 13px;
-  }
-}
 .poster-preview {
   position: relative;
 }

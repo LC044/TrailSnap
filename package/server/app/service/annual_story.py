@@ -10,13 +10,17 @@ from __future__ import annotations
 import math
 import os
 import re
+import threading
+import time
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from sqlalchemy import func, or_
+from sqlalchemy import Date, and_, desc, func, or_
 from sqlalchemy.orm import Session, joinedload
 
+from app.db.models.image_description import ImageDescription
 from app.db.models.photo import FileType, ImageType, Photo
+from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.tag import PhotoTag, PhotoTagRelation
 from app.db.models.trip import TrainTicket
 from app.service.media_urls import thumbnail_url
@@ -113,7 +117,34 @@ PERSONA_TYPES = {
 
 BAD_TAG_RE = re.compile(r"证件|证书|截图|票据|车票|机票|试卷|文档|文字|表格|二维码|名片|广告|海报")
 WALL_BAD_RE = re.compile(r"证件|证书|车票|火车票|机票|截图|二维码|票务|自拍|身份证|护照|银行卡|收据|发票|试卷|文档|表格|文字|名片|广告|海报")
-WALL_MAX = 20
+# Game UI / rendered illustrations are not "your year" even when the AI scores
+# them highly; keep them out of the wall and the annual highlights.
+GAME_UI_RE = re.compile(r"游戏|战绩|结算|排位|段位|皮肤|抽卡|开箱|对战|副本|装备|英雄|手游|电竞|胜率|MVP|奖励界面")
+ILLUSTRATION_RE = re.compile(r"动漫|动画风格|插画|卡通|漫画|表情包|二次元")
+# Narrative lead-ins ("看完…/看着…/照片展示了…") are not titles.
+TITLE_LEAD_RE = re.compile(r"^(看完|看着|看到|望着|凝视|欣赏|感受|享受|回忆|心里|记录|这双|这张|照片展示|照片里|画面中|画面里|这是一张|图中|让人|令人|仿佛|不禁|忍不住)")
+WALL_MAX = 100
+WALL_POOL = 360
+# Highlights (cover, collage, annual feature, gallery, swap candidates) are
+# curated from a wider pool so one photo trip cannot fill the whole report.
+HIGHLIGHT_CURATE_POOL = 500
+HIGHLIGHT_ORDER_LIMIT = 48
+# Finer than ``_wall_family``: keeps a single zoo outing from turning the
+# annual contact sheet into a bird album.
+HIGHLIGHT_SUBJECT_RULES = [
+    ("bird", re.compile(r"鸟|鹦鹉|孔雀|鸭|鹅|猫头鹰|企鹅|飞禽|天鹅|白鹭|鹰|鹤")),
+    ("wildlife", re.compile(r"熊猫|panda|熊|猴|猩猩|chimpanzee|鹿|大象|狮子|老虎|狼|长颈鹿|河马|袋鼠|羊驼|考拉")),
+    ("pet", re.compile(r"宠物|幼犬|哈士奇|柯基|猫|狗|犬")),
+    ("people", re.compile(r"人物|人像|儿童|孩子|女孩|男孩|新娘|新郎|婚纱|毕业|自拍|合影|朋友|聚会|情侣|女性|男性")),
+    # Generic animal wording comes after people/pet so stale "动物园场景" tags
+    # on a portrait do not turn a child into wildlife.
+    ("wildlife", re.compile(r"动物园|动物(?!园)")),
+    ("food", re.compile(r"美食|食物|餐桌|烤肉|烤串|火锅|菜肴|饭菜|早餐|午餐|晚餐|甜品|甜点|蛋糕|咖啡|水果|饮品|奶茶|面条|米饭|餐盘|餐具|料理")),
+    ("moon", re.compile(r"月亮|满月|月夜")),
+    ("scene", re.compile(r"风景|山水|开阔风景|自然|山|湖|海|雪|日出|日落|夕阳|天空|云|森林|草原|沙|瀑布|河|桥|港口|夜景|城市|建筑|街|花|植物|旅行|户外|露台|游乐场|摩天轮")),
+]
+CITY_STORY_MIN_PHOTOS = 5
+BURST_DAY_THRESHOLD = 500
 # Keep each ``IN (...)`` query comfortably below SQLite's variable limit
 # (999 on older builds) so large libraries still build on local SQLite.
 TAG_QUERY_CHUNK_SIZE = 500
@@ -180,6 +211,33 @@ def _haversine(a: Dict[str, Any], b: Dict[str, Any]) -> float:
     d_lng = math.radians(b["lng"] - a["lng"])
     h = math.sin(d_lat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(d_lng / 2) ** 2
     return 2 * radius * math.asin(min(1.0, math.sqrt(h)))
+
+
+def _collect_tickets(ticket_rows: Iterable[Any]) -> List[Dict[str, Any]]:
+    """Deduplicate companion / split-segment tickets so mileage is not inflated."""
+    seen: set = set()
+    tickets: List[Dict[str, Any]] = []
+    for t in ticket_rows:
+        try:
+            km = float(t.total_mileage or 0)
+        except (TypeError, ValueError):
+            km = 0
+        if not (0 < km < 20000):
+            continue
+        date = t.date_time.strftime("%Y-%m-%d") if t.date_time else ""
+        key = (date, t.train_code or "", t.departure_station or "", t.arrival_station or "")
+        if key in seen:
+            continue
+        seen.add(key)
+        tickets.append({
+            "code": t.train_code or "",
+            "from": t.departure_station or "",
+            "to": t.arrival_station or "",
+            "km": km,
+            "date": date,
+        })
+    tickets.sort(key=lambda t: (t["date"], t["code"]))
+    return tickets
 
 
 def _optimized_city_route(city_list: List[Dict[str, Any]]) -> List[str]:
@@ -415,11 +473,32 @@ def _story_line(photo: Dict[str, Any]) -> str:
     return _clean_line(photo.get("narrative")) or _clean_line(photo.get("description"))
 
 
+def _meaningful_clauses(text: str) -> List[str]:
+    clauses = [c.strip() for c in re.split(r"[，。,.；;？?！!：:]", str(text or "")) if c.strip()]
+    return [c for c in clauses if not TITLE_LEAD_RE.match(c)]
+
+
+def _is_synthetic(photo: Dict[str, Any]) -> bool:
+    """Game screenshots / rendered illustrations are excluded from highlights."""
+    text = (photo.get("description") or "") + "/" + "/".join(photo.get("tags") or [])
+    return bool(GAME_UI_RE.search(text) or ILLUSTRATION_RE.search(text))
+
+
 def _auto_title(photo: Dict[str, Any]) -> str:
-    first = re.split(r"[，。,.；;？?！!]", _story_line(photo), maxsplit=1)[0].strip()
-    if len(first) > 18:
-        return first[:18] + "…"
-    return first or f"{photo['month']} 月的一张照片"
+    for source in (_story_line(photo), photo.get("description") or ""):
+        clauses = _meaningful_clauses(source)
+        if clauses:
+            first = clauses[0]
+            return first[:18] + "…" if len(first) > 18 else first
+    tag = photo["tags"][0] if photo.get("tags") else ""
+    city = _short_city(photo.get("city"))
+    if tag and city:
+        return f"{city}的{tag}"
+    if tag:
+        return f"{tag}的一帧"
+    if city:
+        return f"{city}的一帧"
+    return f"{photo['month']} 月的一张照片"
 
 
 def _short_desc(text: str, limit: int = 42) -> str:
@@ -442,10 +521,12 @@ def _distinct_tags(tags: List[str], limit: int = 3) -> List[str]:
 
 
 def _wall_label(photo: Dict[str, Any]) -> str:
-    first = re.split(r"[，。,.；;？?！!]", photo.get("description") or "", maxsplit=1)[0].strip()
-    if len(first) > 13:
-        return first[:12] + "…"
-    return first or f"{_short_city(photo.get('city')) or (photo['tags'][0] if photo['tags'] else '日常')}的一帧"
+    for source in (photo.get("narrative") or "", photo.get("description") or ""):
+        clauses = _meaningful_clauses(source)
+        if clauses:
+            first = clauses[0]
+            return first[:12] + "…" if len(first) > 12 else first
+    return f"{_short_city(photo.get('city')) or (photo['tags'][0] if photo['tags'] else '日常')}的一帧"
 
 
 def _score_photo(photo: Dict[str, Any]) -> float:
@@ -487,6 +568,61 @@ def _wall_ratio(width: int, height: int) -> str:
     if aspect >= 0.72:
         return "portrait"
     return "tall"
+
+
+def _feature_payload(photo: Dict[str, Any], renderer: "_PhotoRenderer", n: int) -> Dict[str, Any]:
+    """Presentation-ready annual-photo object; reused for swap candidates."""
+    sp = photo.get("shootingParams") or {}
+    exif_chips: List[str] = []
+    if isinstance(sp, dict):
+        try:
+            if sp.get("focal_length_35mm") not in (None, ""):
+                exif_chips.append(f"{round(float(sp['focal_length_35mm']))}mm")
+        except (TypeError, ValueError):
+            pass
+        try:
+            if sp.get("f_number") not in (None, ""):
+                exif_chips.append(f"f/{float(sp['f_number']):.1f}")
+        except (TypeError, ValueError):
+            pass
+        try:
+            if sp.get("exposure_time") not in (None, ""):
+                et = float(sp["exposure_time"])
+                exif_chips.append(f"1/{round(1 / et)}s" if et < 1 else f"{et:g}s")
+        except (TypeError, ValueError, ZeroDivisionError):
+            pass
+        try:
+            if sp.get("iso") not in (None, ""):
+                exif_chips.append(f"ISO {round(float(sp['iso']))}")
+        except (TypeError, ValueError):
+            pass
+    width, height = photo["width"], photo["height"]
+    aspect = width / height if width and height else 0
+    aspect_label = f"{_round1(aspect)}:1" if aspect > 1.15 else (f"1:{_round1(1 / aspect)}" if 0 < aspect < 0.87 else "1:1")
+    if not exif_chips:
+        exif_chips = [f"{width}×{height}", aspect_label]
+    title = _auto_title(photo)
+    city = _short_city(photo.get("city")) or "未标注地点"
+    a = renderer.asset(photo)
+    return {
+        "id": photo["id"],
+        "src": a["src"], "width": a["width"], "height": a["height"],
+        "alt": a["alt"], "dateDot": photo["dateDot"], "dateFull": photo["dateFull"],
+        "code": f"FRAME {photo['id'][:4].upper()}",
+        "title": title,
+        "titleHtml": title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"),
+        "desc": _story_line(photo) or "没有文字描述",
+        "captionLeft": f"{photo.get('model') or '未记录设备'} · {width} × {height}",
+        "captionRight": f"{city} · {photo['dateDot']}",
+        "dateLine": f"{photo['dateDot']} / {_pad2(photo['hour'])}:{_pad2(photo['minute'])} / {city}",
+        "exif": exif_chips[:5],
+        "foot": [
+            f"拍下于 <b>{photo['dateDot']}</b>",
+            "入选 <b>年度精选</b>",
+            f"来自 <b>{_fmt(n)}</b> 张照片",
+        ],
+        "note": "、".join(photo["tags"][:3]),
+    }
 
 
 def _norm_text(text: str) -> str:
@@ -595,7 +731,7 @@ def _sim_reason(a: Dict[str, Any], b: Dict[str, Any], fp_a: Optional[Dict[str, A
 def _pick_wall(photos: List[Dict[str, Any]], fp: _WallFingerprint) -> Tuple[List[Dict[str, Any]], int]:
     pool = []
     for p in photos:
-        if p["isScreenshot"]:
+        if p["isScreenshot"] or _is_synthetic(p):
             continue
         text = (p.get("description") or "") + "/" + "/".join(p.get("tags") or [])
         if WALL_BAD_RE.search(text):
@@ -606,11 +742,10 @@ def _pick_wall(photos: List[Dict[str, Any]], fp: _WallFingerprint) -> Tuple[List
             pool.append(p)
     if not pool:
         # Graceful fallback for libraries that have not been scored yet.
-        pool = [p for p in photos if not p["isScreenshot"] and not WALL_BAD_RE.search((p.get("description") or "") + "/" + "/".join(p.get("tags") or []))][:40]
+        pool = [p for p in photos if not p["isScreenshot"] and not _is_synthetic(p) and not WALL_BAD_RE.search((p.get("description") or "") + "/" + "/".join(p.get("tags") or []))][:WALL_POOL * 2]
     if not pool:
         pool = photos[:WALL_MAX]
-    pool = pool[:80]
-    ranked = sorted(pool, key=lambda p: p["quality"] * 0.45 + p["memory"] * 0.55, reverse=True)
+    ranked = sorted(pool, key=lambda p: p["quality"] * 0.45 + p["memory"] * 0.55, reverse=True)[:WALL_POOL]
 
     chosen: List[Dict[str, Any]] = []
     fam: Dict[str, int] = {}
@@ -649,7 +784,7 @@ def _pick_wall(photos: List[Dict[str, Any]], fp: _WallFingerprint) -> Tuple[List
             city[c] = city.get(c, 0) + 1
         return True
 
-    for limits in ({"dayFam": 1, "day": 5, "fam": 6, "city": 3}, {"dayFam": 2, "day": 7, "fam": 6, "city": 3}):
+    for limits in ({"dayFam": 1, "day": 6, "fam": 10, "city": 6}, {"dayFam": 2, "day": 10, "fam": 14, "city": 9}):
         for p in ranked:
             if len(chosen) >= WALL_MAX:
                 break
@@ -663,6 +798,255 @@ def _pick_wall(photos: List[Dict[str, Any]], fp: _WallFingerprint) -> Tuple[List
             chosen_ids.add(p["id"])
     removed = sum(1 for p in pool if p["id"] not in chosen_ids and similar_reason(p))
     return chosen, removed
+
+
+def _highlight_subject(photo: Dict[str, Any]) -> str:
+    """Coarse subject bucket for the annual highlights (bird / pet / people / ...)."""
+    text = "/".join(photo.get("tags") or []) + "/" + (photo.get("description") or "")
+    for key, pattern in HIGHLIGHT_SUBJECT_RULES:
+        if pattern.search(text):
+            return key
+    return "other"
+
+
+def _is_visual_twin(a: Dict[str, Any], fa: Optional[Dict[str, Any]], fb: Optional[Dict[str, Any]]) -> bool:
+    """Near-identical frames (same capture / re-exported copy), even across days."""
+    if not fa or not fb:
+        return False
+    hamming = bin(fa["bits"] ^ fb["bits"]).count("1")
+    if hamming <= 12:
+        return True
+    if hamming <= 20:
+        rgb_diff = sum(abs(x - y) for x, y in zip(fa["rgb"], fb["rgb"])) / max(1, len(fa["rgb"]))
+        return rgb_diff <= 12
+    return False
+
+
+def _curate_highlights(
+    ranked: List[Dict[str, Any]],
+    fp: "Optional[_WallFingerprint]" = None,
+) -> List[Dict[str, Any]]:
+    """Turn the raw score order into a varied shortlist for the annual story.
+
+    Raw AI scores saturate during trips/outings, and ties fall back to date/id,
+    so plain ``ranked[:14]`` is just the first afternoon of a single zoo visit.
+    Here we:
+      1. drop near-identical frames (same picture, even if dated differently);
+      2. pick round-robin across months so every season gets a turn;
+      3. cap each day, each subject bucket and each month, then relax the caps
+         only if the library is too thin to fill the shortlist;
+      4. avoid placing the same subject twice in a row, so the cover, collage,
+         feature and gallery never open on a wall of birds.
+    """
+    if not ranked:
+        return []
+    unique: List[Dict[str, Any]] = []
+    for p in ranked[:HIGHLIGHT_CURATE_POOL]:
+        f = fp.get(p) if fp else None
+        if any(_is_visual_twin(p, f, fp.get(q) if fp else None) for q in unique):
+            continue
+        unique.append(p)
+
+    by_month: Dict[int, List[Dict[str, Any]]] = {}
+    for p in unique:  # already in score order
+        by_month.setdefault(p["month"], []).append(p)
+    month_order = sorted(by_month, key=lambda m: (-_score_photo(by_month[m][0]), m))
+
+    chosen: List[Dict[str, Any]] = []
+    chosen_ids: set = set()
+    day_count: Dict[str, int] = {}
+    subject_count: Dict[str, int] = {}
+    month_count: Dict[int, int] = {}
+    last_subject: Optional[str] = None
+
+    # (max per day, max per subject bucket, max per month) — strictest first.
+    # Deliberately stops before becoming unbounded: if a library cannot fill a
+    # varied shortlist, fewer candidates is better than ten birds in a row.
+    tiers = [(1, 2, 2), (1, 3, 3), (2, 4, 4), (2, 6, 5)]
+    for day_cap, subject_cap, month_cap in tiers:
+        while len(chosen) < HIGHLIGHT_ORDER_LIMIT:
+            progressed = False
+            for month in month_order:
+                if len(chosen) >= HIGHLIGHT_ORDER_LIMIT:
+                    break
+                if month_count.get(month, 0) >= month_cap:
+                    continue
+                picked: Optional[Dict[str, Any]] = None
+                # Prefer a different subject than the previous pick, but fall
+                # back to the same one when a thin month has nothing else.
+                for avoid_repeat in (True, False):
+                    for p in by_month[month]:
+                        if p["id"] in chosen_ids:
+                            continue
+                        if day_count.get(p["dateKey"], 0) >= day_cap:
+                            continue
+                        subject = _highlight_subject(p)
+                        if subject_count.get(subject, 0) >= subject_cap:
+                            continue
+                        if avoid_repeat and subject == last_subject:
+                            continue
+                        picked = p
+                        break
+                    if picked is not None:
+                        break
+                if picked is None:
+                    continue
+                subject = _highlight_subject(picked)
+                chosen.append(picked)
+                chosen_ids.add(picked["id"])
+                day_count[picked["dateKey"]] = day_count.get(picked["dateKey"], 0) + 1
+                subject_count[subject] = subject_count.get(subject, 0) + 1
+                month_count[month] = month_count.get(month, 0) + 1
+                last_subject = subject
+                progressed = True
+            if not progressed:
+                break
+    return chosen
+
+
+def _wall_payload(
+    db: Session,
+    user_id: Any,
+    year: int,
+    photos: List[Dict[str, Any]],
+    total_images: int,
+) -> Dict[str, Any]:
+    """Presentation payload for the entrance photo wall."""
+    wall_fp = _WallFingerprint(db, user_id)
+    wall_chosen, _ = _pick_wall(photos, wall_fp)
+    renderer = _PhotoRenderer(user_id)
+    items = []
+    for i, p in enumerate(wall_chosen):
+        a = renderer.asset(p)
+        items.append({
+            "src": a["src"], "width": a["width"], "height": a["height"], "alt": a["alt"],
+            "date": a["dateShort"], "dateShort": a["dateShort"], "dateDot": a["dateDot"],
+            "no": _pad2(i + 1),
+            "sub": _short_city(p.get("city")) or (p["tags"][0] if p["tags"] else "日常"),
+            "label": _wall_label(p),
+            "ratio": _wall_ratio(a["width"], a["height"]),
+        })
+    sub = (
+        f"从这一年的照片里，挑出了 {len(items)} 张最想给你看的"
+        if items else "这一年还没有照片"
+    )
+    return {
+        "kicker": f"TRAILSNAP ANNUAL WALL / {year}",
+        "total": _fmt(total_images),
+        "count": len(items),
+        "sub": sub,
+        "items": items,
+    }
+
+
+def _wall_row_to_photo(row: Any, start: datetime) -> Dict[str, Any]:
+    """Convert a lightweight wall query row into the dict shape ``_pick_wall`` expects."""
+    pid, photo_time, width, height, city, description, narrative, tags_raw, quality, memory = row
+    dt = photo_time or start
+    tags: List[str] = []
+    for t in _parse_maybe_json(tags_raw, []):
+        if t and not isinstance(t, (dict, list)):
+            name = str(t).strip()
+            if name and name not in tags:
+                tags.append(name)
+    return {
+        "id": str(pid),
+        "year": dt.year, "month": dt.month, "day": dt.day,
+        "hour": dt.hour, "minute": dt.minute, "second": dt.second,
+        "dateKey": dt.strftime("%Y-%m-%d"),
+        "dateShort": dt.strftime("%m.%d"),
+        "dateDot": dt.strftime("%Y.%m.%d"),
+        "dateFull": dt.strftime("%Y.%m.%d / %H:%M:%S"),
+        "fileType": "image",
+        "isScreenshot": False,
+        "width": int(width or 0),
+        "height": int(height or 0),
+        "city": (city or "").strip(),
+        "province": "",
+        "description": (description or "").strip(),
+        "narrative": (narrative or "").strip(),
+        "quality": float(quality or 0),
+        "memory": float(memory or 0),
+        "tags": tags,
+    }
+
+
+def build_annual_wall(db: Session, user_id: Any, year: int) -> Optional[Dict[str, Any]]:
+    """Fast path for the entrance wall: only a few columns, never the whole story."""
+    start = datetime(year, 1, 1)
+    end = datetime(year + 1, 1, 1)
+    base_filters = [
+        Photo.owner_id == user_id,
+        Photo.is_deleted.is_(False),
+        Photo.is_public.is_(True),
+        Photo.photo_time >= start,
+        Photo.photo_time < end,
+        Photo.file_type != FileType.video,
+    ]
+    total_images = int(db.query(func.count(Photo.id)).filter(*base_filters).scalar() or 0)
+    if total_images <= 0:
+        return None
+
+    quality = ImageDescription.quality_score
+    memory = ImageDescription.memory_score
+    score_expr = func.coalesce(quality, 0.0) * 0.45 + func.coalesce(memory, 0.0) * 0.55
+    columns = [
+        Photo.id, Photo.photo_time, Photo.width, Photo.height,
+        PhotoMetadata.city, ImageDescription.description, ImageDescription.narrative,
+        ImageDescription.tags, quality, memory,
+    ]
+    base = (
+        db.query(*columns)
+        .outerjoin(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
+        .outerjoin(ImageDescription, ImageDescription.photo_id == Photo.id)
+        .filter(*base_filters)
+    )
+    eligible = base.filter(
+        Photo.image_type != ImageType.SCREENSHOT,
+        Photo.width >= 600,
+        Photo.height >= 400,
+        or_(
+            and_(quality >= 75, memory >= 60),
+            and_(quality >= 90, memory >= 50),
+        ),
+    ).order_by(desc(score_expr)).limit(WALL_POOL * 2).all()
+    rows = eligible
+    if len(rows) < WALL_MAX:
+        # Unscored / small libraries: mirror ``_pick_wall``'s graceful fallback.
+        rows = (
+            base.filter(Photo.image_type != ImageType.SCREENSHOT)
+            .order_by(desc(score_expr))
+            .limit(WALL_POOL * 2)
+            .all()
+        )
+    photos = [_wall_row_to_photo(r, start) for r in rows]
+
+    # Photo-tag names feed the family classifier; one query for the whole candidate set.
+    if photos:
+        raw_ids = [r[0] for r in rows]
+        tag_names: Dict[str, List[str]] = {}
+        for offset in range(0, len(raw_ids), TAG_QUERY_CHUNK_SIZE):
+            chunk = raw_ids[offset:offset + TAG_QUERY_CHUNK_SIZE]
+            for pid, tag_name in (
+                db.query(PhotoTagRelation.photo_id, PhotoTag.tag_name)
+                .join(PhotoTag, PhotoTag.id == PhotoTagRelation.tag_id)
+                .filter(
+                    PhotoTagRelation.photo_id.in_(chunk),
+                    PhotoTagRelation.is_deleted.is_(False),
+                    PhotoTag.is_deleted.is_(False),
+                )
+                .all()
+            ):
+                name = (str(tag_name) if tag_name is not None else "").strip()
+                if name:
+                    tag_names.setdefault(str(pid), []).append(name)
+        for p in photos:
+            for t in tag_names.get(p["id"], []):
+                if t not in p["tags"]:
+                    p["tags"].append(t)
+
+    wall = _wall_payload(db, user_id, year, photos, total_images)
+    return {"year": year, "wall": wall}
 
 
 def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[str, Any]]:
@@ -725,6 +1109,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     day_counts = _count_by(photos, lambda p: p["dateKey"])
     busiest_day, busiest_count = day_counts[0] if day_counts else (photos[0]["dateKey"], 1)
     busiest_display = busiest_day[5:].replace("-", ".")
+    calendar_days = sorted({p["dateKey"] for p in photos})
     weekend_count = sum(1 for p in photos if datetime(p["year"], p["month"], p["day"]).weekday() >= 5)
     weekend_pct = _round1(weekend_count / n * 100)
 
@@ -740,20 +1125,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         )
         .all()
     )
-    tickets = []
-    for t in ticket_rows:
-        try:
-            km = float(t.total_mileage or 0)
-        except (TypeError, ValueError):
-            km = 0
-        if 0 < km < 20000:
-            tickets.append({
-                "code": t.train_code or "",
-                "from": t.departure_station or "",
-                "to": t.arrival_station or "",
-                "km": km,
-                "date": t.date_time.strftime("%Y-%m-%d") if t.date_time else "",
-            })
+    tickets = _collect_tickets(ticket_rows)
     ticket_km = int(round(sum(t["km"] for t in tickets)))
 
     city_groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -770,11 +1142,14 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         raw_tags = [t for t, _ in _count_by(sub, lambda p: p["tags"])[:8]]
         tags = _distinct_tags(raw_tags, 3)
         days = len({p["dateKey"] for p in sub})
+        first_date = min(p["dateKey"] for p in sub)
         short = _short_city(name)
         city_list.append({
             "id": short, "name": short, "rawName": name, "province": sub[0].get("province") or "",
             "en": CITY_EN_MAP.get(short) or CITY_EN_MAP.get(name) or "CITY",
             "lat": lat, "lng": lng, "photos": len(sub), "days": days, "tags": tags,
+            "firstDate": first_date[5:].replace("-", "."),
+            "passing": len(sub) < CITY_STORY_MIN_PHOTOS,
             "share": _round1(len(sub) / n * 100),
         })
     located_count = sum(c["photos"] for c in city_list)
@@ -785,7 +1160,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "id": "unknown", "name": "未标注", "rawName": "", "province": "", "en": "UNKNOWN",
             "lat": 35.0, "lng": 105.0, "photos": n,
             "days": len({p["dateKey"] for p in photos}),
-            "tags": top_tags[:3], "share": 100.0,
+            "tags": top_tags[:3], "firstDate": "", "passing": False, "share": 100.0,
         })
     city_list.sort(key=lambda c: (-c["photos"], c["name"]))
 
@@ -856,16 +1231,21 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         tag_txt = "、".join(c["tags"]) if c["tags"] else "日常"
         if c["id"] == "unknown" and not real_city_count:
             c["note"] = f"这一年拍了 {_fmt(n)} 张照片，还没有位置信息"
+        elif c.get("passing"):
+            c["note"] = f"路过{c['name']}，留下了 {_fmt(c['photos'])} 张照片"
         else:
             c["note"] = f"在{c['name']}拍了 {_fmt(c['photos'])} 张照片，有 {c['days']} 天都在拍；拍得最多的是{tag_txt}"
 
     route = _optimized_city_route(city_list)
     by_id = {c["id"]: c for c in city_list}
     default_city = city_list[0]
-    north = sorted(city_list, key=lambda c: -c["lat"])[0]
-    south = sorted(city_list, key=lambda c: c["lat"])[0]
-    west = sorted(city_list, key=lambda c: c["lng"])[0]
-    east = sorted(city_list, key=lambda c: -c["lng"])[0]
+    # Only cities with enough photos anchor the narrative and the four extremes;
+    # a single geotagged frame should not redefine "from X to Y".
+    anchored = [c for c in city_list if not c.get("passing") and c["id"] != "unknown"] or city_list
+    north = sorted(anchored, key=lambda c: -c["lat"])[0]
+    south = sorted(anchored, key=lambda c: c["lat"])[0]
+    west = sorted(anchored, key=lambda c: c["lng"])[0]
+    east = sorted(anchored, key=lambda c: -c["lng"])[0]
 
     route_km = 0.0
     for i in range(1, len(route)):
@@ -874,6 +1254,8 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             route_km += _haversine(a, b)
     distance_km = ticket_km or int(round(route_km)) or 0
     distance_is_ticket = ticket_km > 0
+    distance_source = "tickets" if distance_is_ticket else ("route" if route_km else "none")
+    screenshots = sum(1 for p in photos if p["isScreenshot"])
 
     # ---------- colours ----------
     fam_rgb = [_rgb(f["hex"]) for f in COLOR_FAMILIES]
@@ -929,25 +1311,43 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         })
     palette.sort(key=lambda c: (-c["pct"], c["name"]))
     pct_of = {c["key"]: c["pct"] for c in palette}
+    # Cream and midnight are neutrals: they do not vote warm or cool.
     cool_share = pct_of.get("blue", 0) + pct_of.get("green", 0)
-    warm_share = pct_of.get("orange", 0) + pct_of.get("cream", 0)
-    is_cool = cool_share >= warm_share
+    warm_share = pct_of.get("orange", 0)
+    night_share = pct_of.get("night", 0)
+    tone_diff = warm_share - cool_share
+    if abs(tone_diff) >= 8 and max(warm_share, cool_share) >= 20:
+        tone = "warm" if tone_diff > 0 else "cool"
+    elif night_share >= 35:
+        tone = "night"
+    else:
+        tone = "balanced"
+    is_cool = tone == "cool"
     top_palette_names = [c["name"] for c in palette[:3]]
 
     # ---------- photo selection ----------
     bad_tags_filtered = [
         p for p in photos
-        if not p["isScreenshot"] and not any(BAD_TAG_RE.search(t) for t in p["tags"])
+        if not p["isScreenshot"] and not _is_synthetic(p) and not any(BAD_TAG_RE.search(t) for t in p["tags"])
     ]
     auto_ranked = sorted(
         [p for p in bad_tags_filtered if p["width"] >= 800],
         key=lambda p: (-_score_photo(p), p["dateDot"], p["id"]),
     )
+    candidate_ranked = auto_ranked
     if not auto_ranked:
         auto_ranked = sorted(
             bad_tags_filtered or photos,
             key=lambda p: (-_score_photo(p), p["dateDot"], p["id"]),
         )
+        candidate_ranked = auto_ranked
+    else:
+        # Keep the highest-scoring photo first, but break up bursts and twins so
+        # the cover, gallery and swap candidates actually represent the year.
+        candidate_ranked = _curate_highlights(auto_ranked, _WallFingerprint(db, user_id))
+        curated_ids = {p["id"] for p in candidate_ranked}
+        rest = [p for p in auto_ranked if p["id"] not in curated_ids][:64]
+        auto_ranked = candidate_ranked + rest
     used_ids: set = set()
 
     def pick(photo_id: Optional[str], fallback_index: int) -> Dict[str, Any]:
@@ -984,7 +1384,6 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         a = renderer.asset(p)
         a["caption"] = f"{_pad2(p['month'])}.{_pad2(p['day'])} / {_auto_title(p)}"
         collage.append(a)
-    feature_a = renderer.asset(feature_p)
     gallery = []
     for p in gallery_ps:
         a = renderer.asset(p)
@@ -996,69 +1395,13 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         gallery.append(a)
 
     # ---------- entrance wall ----------
-    wall_fp = _WallFingerprint(db, user_id)
-    wall_chosen, _ = _pick_wall(photos, wall_fp)
-    wall_items = []
-    for i, p in enumerate(wall_chosen):
-        a = renderer.asset(p)
-        wall_items.append({
-            "src": a["src"], "width": a["width"], "height": a["height"], "alt": a["alt"],
-            "date": a["dateShort"], "dateShort": a["dateShort"], "dateDot": a["dateDot"],
-            "no": _pad2(i + 1),
-            "sub": _short_city(p.get("city")) or (p["tags"][0] if p["tags"] else "日常"),
-            "label": _wall_label(p),
-            "ratio": _wall_ratio(a["width"], a["height"]),
-        })
+    wall = _wall_payload(db, user_id, year, photos, n)
     # ---------- feature details ----------
-    sp = feature_p.get("shootingParams") or {}
-    exif_chips: List[str] = []
-    if isinstance(sp, dict):
-        try:
-            if sp.get("focal_length_35mm") not in (None, ""):
-                exif_chips.append(f"{round(float(sp['focal_length_35mm']))}mm")
-        except (TypeError, ValueError):
-            pass
-        try:
-            if sp.get("f_number") not in (None, ""):
-                exif_chips.append(f"f/{float(sp['f_number']):.1f}")
-        except (TypeError, ValueError):
-            pass
-        try:
-            if sp.get("exposure_time") not in (None, ""):
-                et = float(sp["exposure_time"])
-                exif_chips.append(f"1/{round(1 / et)}s" if et < 1 else f"{et:g}s")
-        except (TypeError, ValueError, ZeroDivisionError):
-            pass
-        try:
-            if sp.get("iso") not in (None, ""):
-                exif_chips.append(f"ISO {round(float(sp['iso']))}")
-        except (TypeError, ValueError):
-            pass
-    width, height = feature_p["width"], feature_p["height"]
-    aspect = width / height if width and height else 0
-    aspect_label = f"{_round1(aspect)}:1" if aspect > 1.15 else (f"1:{_round1(1 / aspect)}" if 0 < aspect < 0.87 else "1:1")
-    if not exif_chips:
-        exif_chips = [f"{width}×{height}", aspect_label]
-    feature_title = _auto_title(feature_p)
+    feature = _feature_payload(feature_p, renderer, n)
+    feature_title = feature["title"]
     feat_city = _short_city(feature_p.get("city")) or "未标注地点"
-    feature = {
-        "src": feature_a["src"], "width": feature_a["width"], "height": feature_a["height"],
-        "alt": feature_a["alt"], "dateDot": feature_p["dateDot"], "dateFull": feature_p["dateFull"],
-        "code": f"FRAME {feature_p['id'][:4].upper()}",
-        "title": feature_title,
-        "titleHtml": feature_title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"),
-        "desc": _story_line(feature_p) or "没有文字描述",
-        "captionLeft": f"{feature_p.get('model') or '未记录设备'} · {width} × {height}",
-        "captionRight": f"{feat_city} · {feature_p['dateDot']}",
-        "dateLine": f"{feature_p['dateDot']} / {_pad2(feature_p['hour'])}:{_pad2(feature_p['minute'])} / {feat_city}",
-        "exif": exif_chips[:5],
-        "foot": [
-            f"拍下于 <b>{feature_p['dateDot']}</b>",
-            "入选 <b>年度精选</b>",
-            f"来自 <b>{_fmt(n)}</b> 张照片",
-        ],
-        "note": "、".join(feature_p["tags"][:3]),
-    }
+    # A contact sheet of alternates so the user can overrule the auto pick.
+    candidates = [_feature_payload(p, renderer, n) for p in candidate_ranked[:14]]
     lightbox = [{
         "src": feature["src"], "alt": feature["alt"], "title": feature_title,
         "desc": feature["desc"], "meta": f"{feature_p['dateDot']} · {feat_city} · #{feature_p['tags'][0] if feature_p['tags'] else '精选'}",
@@ -1173,31 +1516,48 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         city_desc = "这一年的照片还没有位置信息"
     stats.append({"idx": "C", "label": "CITIES / 城市", "value": real_city_count, "display": _fmt(real_city_count), "unit": "座", "desc": city_desc})
     if distance_is_ticket:
-        distance_desc = f"{len(tickets)} 张火车票，一共 {_fmt(distance_km)} 公里"
+        distance_desc = f"{len(tickets)} 张火车票的累计里程（已合并同行人 / 分段票），共 {_fmt(distance_km)} 公里"
     elif distance_km:
         distance_desc = f"按城市位置估算，大约 {_fmt(distance_km)} 公里"
     else:
         distance_desc = "还没有能连成路线的位置信息"
-    stats.append({"idx": "D", "label": "DISTANCE / 里程", "value": distance_km, "display": _fmt(distance_km), "unit": "公里", "desc": distance_desc})
+    stats.append({"idx": "D", "label": "DISTANCE / 车票里程" if distance_is_ticket else "DISTANCE / 里程", "value": distance_km, "display": _fmt(distance_km), "unit": "公里", "desc": distance_desc})
+    shutter_count = max(0, n - screenshots)
+    shutter_unit = "次快门" if shutter_count else "张照片"
     ticker_items = [{"value": _fmt(c), "label": f"{t}照片"} for t, c in top_tags_all[:8]]
     ticker_items.extend([
-        {"value": _fmt(n), "label": "次快门"},
+        {"value": _fmt(shutter_count or n), "label": shutter_unit},
         {"value": str(real_city_count), "label": "座城市"},
-        {"value": _fmt(distance_km), "label": "公里"},
+        {"value": _fmt(distance_km), "label": "公里车票里程" if distance_is_ticket else "公里"},
         {"value": f"{palette[0]['pct']}%", "label": f"是{palette[0]['name']}"},
     ])
 
     name_html = ptype["nameHtml"]
-    headline_palette = f"今年拍的照片<br><em>{'偏冷' if is_cool else '偏暖'}</em>"
-    headline_cities = (
-        f'<span class="orange-text">{real_city_count}</span> 座城市，<br>'
-        f'<span class="num-serif">{_fmt(distance_km)}</span> 公里'
-    )
+    tone_word = {"warm": "偏暖", "cool": "偏冷", "night": "夜色偏多", "balanced": "冷暖均衡"}[tone]
+    headline_palette = f"今年拍的照片<br><em>{tone_word}</em>"
     if real_city_count > 1:
-        cities_intro = (
-            f"从{west['name']}到{east['name']}，你在 {real_city_count} 座城市拍了带位置的照片"
-            + (f"，还有 {_fmt(unlocated)} 张没有记录地点" if unlocated else "")
+        headline_cities = (
+            f'<span class="orange-text">{real_city_count}</span> 座城市，<br>'
+            f'<span class="num-serif">{_fmt(located_count)}</span> 张有迹可循'
         )
+    elif real_city_count == 1:
+        headline_cities = (
+            f'照片都拍在<br><span class="orange-text">{city_list[0]["name"]}</span>'
+        )
+    else:
+        headline_cities = '这一年，<br>还没留下坐标'
+    if real_city_count > 1:
+        passing_count = sum(1 for c in city_list if c.get("passing"))
+        if len(anchored) == 1:
+            cities_intro = (
+                f"带位置的照片大多拍在{anchored[0]['name']}，另外 {passing_count} 座城市只是路过"
+                + (f"，还有 {_fmt(unlocated)} 张没有记录地点" if unlocated else "")
+            )
+        else:
+            cities_intro = (
+                f"从{west['name']}到{east['name']}，你在 {real_city_count} 座城市拍了带位置的照片"
+                + (f"，还有 {_fmt(unlocated)} 张没有记录地点" if unlocated else "")
+            )
     elif real_city_count == 1:
         cities_intro = (
             f"这一年你的带位置照片都拍在{city_list[0]['name']}"
@@ -1206,21 +1566,18 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     else:
         cities_intro = f"这一年拍了 {_fmt(n)} 张照片，还没有位置信息"
     legend_text = " · ".join(filter(None, [
-        f"{_fmt(len(tickets))} 张车票 · {_fmt(distance_km)} 公里" if distance_is_ticket and tickets else (f"轨迹约 {_fmt(distance_km)} 公里" if distance_km else ""),
+        f"{_fmt(len(tickets))} 张车票 · 里程 {_fmt(distance_km)} 公里" if distance_is_ticket and tickets else (f"轨迹约 {_fmt(distance_km)} 公里" if distance_km else ""),
         f"{_fmt(unlocated)} 张没有位置" if unlocated else "",
     ]))
     active_days = len(day_counts)
     avg_per_day = max(1, round(n / max(active_days, 1)))
     subline = (
-        f"{active_days} 天里拍了 {_fmt(n)} 张，平均每天 {_fmt(avg_per_day)} 张"
+        f"{active_days} 天里新增 {_fmt(n)} 张，平均每天 {_fmt(avg_per_day)} 张"
+        + (f"，其中 {_fmt(screenshots)} 张是截图与保存的图" if screenshots else "")
         + (f"，拍得最多的是{'、'.join(top_tags[:3])}" if top_tags else "")
     )
     stamp = f"ROLL {str(n).zfill(3)} / {(model_short if top_model else 'MEMORY ARCHIVE').upper()} / {year}"
 
-    wall_sub = (
-        f"从这一年的照片里，挑出了 {len(wall_items)} 张最想给你看的"
-        if wall_items else "这一年还没有照片"
-    )
     gallery_count = len(gallery)
 
     return {
@@ -1234,12 +1591,9 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "photos": n, "videos": videos, "cities": real_city_count,
             "distanceKm": distance_km, "tickets": len(tickets),
             "unlocated": unlocated, "located": located_count, "totalPhotosAll": total_photos_all,
+            "screenshots": screenshots, "distanceSource": distance_source,
         },
-        "wall": {
-            "kicker": f"TRAILSNAP ANNUAL WALL / {year}",
-            "total": _fmt(n), "count": len(wall_items),
-            "sub": wall_sub, "items": wall_items,
-        },
+        "wall": wall,
         "hero": {
             "volume": "VOL. 04",
             "sideNote": f"TRAILSNAP LOCAL ARCHIVE · {_fmt(total_photos_all)} FRAMES · {year}",
@@ -1250,8 +1604,15 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         "overview": {
             "kicker": f"来看看你 {year} 年拍了多少",
             "subline": subline, "stamp": stamp, "collage": collage, "stats": stats, "ticker": ticker_items,
+            "shutterCount": shutter_count or n, "shutterUnit": shutter_unit,
         },
         "months": [{"m": m["m"], "count": m["count"], "note": m["note"]} for m in months],
+        "calendar": {
+            "activeDays": len(calendar_days),
+            "days": calendar_days,
+            "bestDay": busiest_display,
+            "bestDayCount": busiest_count,
+        },
         "rhythm": {
             "peakIdx": peak_idx, "peakMonthName": peak["name"], "peakCount": peak_count,
             "peakShare": peak_share, "aside": peak_note,
@@ -1266,7 +1627,12 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
                 },
                 {
                     "top": "02 / BUSIEST DAY", "b": busiest_display, "val": _fmt(busiest_count), "unit": "张",
-                    "title": "拍得最多的一天", "desc": f"这天一共拍了 {_fmt(busiest_count)} 张",
+                    "title": "最热闹的一天" if busiest_count > BURST_DAY_THRESHOLD else "拍得最多的一天",
+                    "desc": (
+                        f"这一天有 {_fmt(busiest_count)} 张照片入库，多半是一次批量导入"
+                        if busiest_count > BURST_DAY_THRESHOLD
+                        else f"这天一共拍了 {_fmt(busiest_count)} 张"
+                    ),
                 },
                 {
                     "top": "03 / WEEKEND ESCAPE", "b": "SAT / SUN", "val": str(round(weekend_pct)), "unit": "%",
@@ -1280,23 +1646,24 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "headlineHtml": headline_palette,
             "aside": f"从 {_fmt(n)} 张照片的颜色来看，最常出现的是" + "、".join(top_palette_names),
             "tempChip": {
-                "label": "COOL TONE" if is_cool else "WARM TONE",
-                "value": f"{cool_share if is_cool else warm_share}%",
-                "note": "冷色更多一些" if is_cool else "暖色更多一些",
+                "label": {"warm": "WARM TONE", "cool": "COOL TONE", "night": "NIGHT TONE", "balanced": "BALANCED"}[tone],
+                "value": f"{max(warm_share, cool_share) if tone in ('warm', 'cool') else (night_share if tone == 'night' else warm_share + cool_share)}%",
+                "note": f"暖色 {warm_share}% · 冷色 {cool_share}%" + (" · 中性色不参与判定" if tone == "balanced" else ""),
             },
             "colors": palette,
         },
         "cities": {
-            "metaRight": f"{real_city_count} CITIES / {_fmt(distance_km)} KM",
+            "metaRight": f"{real_city_count} CITIES / {_fmt(located_count)} FRAMES",
             "headlineHtml": headline_cities, "intro": cities_intro,
-            "mapLabel": f"{year} · {real_city_count} CITIES · {_fmt(distance_km)} KM",
+            "mapLabel": f"{year} · {real_city_count} CITIES · {_fmt(located_count)} FRAMES",
             "mapCoord": f"{north['lat']:.1f}°N / {east['lng']:.1f}°E",
             "legendText": legend_text,
             "list": [
-                {k: c[k] for k in ("id", "name", "en", "x", "y", "pos", "lx", "ly", "major", "photos", "days", "share", "coord", "note")} | {"tags": c["tags"] or ["日常"]}
+                {k: c[k] for k in ("id", "name", "en", "x", "y", "pos", "lx", "ly", "major", "photos", "days", "share", "coord", "note", "firstDate", "passing")} | {"tags": c["tags"] or ["日常"]}
                 for c in city_list
             ],
             "defaultId": default_city["id"], "route": route,
+            "tickets": tickets[:60],
             "extremes": [
                 {"label": "最北 / NORTH", "city": north["name"], "val": f"{north['lat']:.1f}°N"},
                 {"label": "最南 / SOUTH", "city": south["name"], "val": f"{south['lat']:.1f}°N"},
@@ -1311,6 +1678,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         "photos": {
             "metaRight": f"{1 + gallery_count} SELECTED FROM {_fmt(n)}",
             "selectedCount": 1 + gallery_count, "feature": feature, "gallery": gallery, "lightbox": lightbox,
+            "candidates": candidates,
         },
         "persona": {
             "nameHtml": name_html, "flatName": ptype["flatName"], "en": ptype["en"], "desc": ptype["desc"],
@@ -1327,9 +1695,144 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             ],
             "shareText": (
                 f"我的 TrailSnap {year} 年度报告\n"
-                f"拍了 {_fmt(n)} 张照片，走过 {real_city_count} 座城市，走了 {_fmt(distance_km)} 公里\n"
-                f"年度色：{palette[0]['name']}、{palette[min(1, len(palette) - 1)]['name']}｜影像人格：{ptype['flatName']}\n"
+                f"新增 {_fmt(n)} 张照片，{real_city_count} 座城市留下坐标"
+                + (f"，{len(tickets)} 张车票累计 {_fmt(distance_km)} 公里" if distance_is_ticket else "")
+                + f"\n年度色：{palette[0]['name']}、{palette[min(1, len(palette) - 1)]['name']}｜影像人格：{ptype['flatName']}\n"
                 "#TrailSnap #年度相册报告"
             ),
         },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Cached access: rebuilding a 40k-photo story on every visit is wasteful.
+# ---------------------------------------------------------------------------
+_STORY_CACHE: Dict[str, Tuple[str, float, Dict[str, Any]]] = {}
+_WALL_CACHE: Dict[str, Tuple[str, float, Dict[str, Any]]] = {}
+_STORY_CACHE_LOCK = threading.Lock()
+_STORY_CACHE_TTL = 600.0
+_STORY_CACHE_MAX = 64
+
+
+def _library_version(db: Session, user_id: Any) -> str:
+    row = (
+        db.query(
+            func.count(Photo.id),
+            func.max(Photo.upload_time),
+            func.max(Photo.photo_time),
+            func.max(Photo.deleted_at),
+        )
+        .filter(Photo.owner_id == user_id)
+        .one()
+    )
+    return "|".join(str(x) for x in row)
+
+
+def build_annual_story_cached(db: Session, user_id: Any, year: int) -> Optional[Dict[str, Any]]:
+    key = f"{user_id}:{year}"
+    version = _library_version(db, user_id)
+    now = time.time()
+    with _STORY_CACHE_LOCK:
+        hit = _STORY_CACHE.get(key)
+        if hit and hit[0] == version and now - hit[1] < _STORY_CACHE_TTL:
+            return hit[2]
+    story = build_annual_story(db, user_id, year)
+    if story is not None:
+        with _STORY_CACHE_LOCK:
+            _STORY_CACHE[key] = (version, now, story)
+            _WALL_CACHE[key] = (version, now, {"year": year, "wall": story["wall"]})
+            for cache in (_STORY_CACHE, _WALL_CACHE):
+                if len(cache) > _STORY_CACHE_MAX:
+                    oldest = min(cache, key=lambda k: cache[k][1])
+                    cache.pop(oldest, None)
+    return story
+
+
+def build_annual_wall_cached(db: Session, user_id: Any, year: int) -> Optional[Dict[str, Any]]:
+    """Entrance wall only — loads in a fraction of a second so the report can build behind it."""
+    key = f"{user_id}:{year}"
+    version = _library_version(db, user_id)
+    now = time.time()
+    with _STORY_CACHE_LOCK:
+        story_hit = _STORY_CACHE.get(key)
+        if story_hit and story_hit[0] == version and now - story_hit[1] < _STORY_CACHE_TTL:
+            return {"year": year, "wall": story_hit[2]["wall"]}
+        hit = _WALL_CACHE.get(key)
+        if hit and hit[0] == version and now - hit[1] < _STORY_CACHE_TTL:
+            return hit[2]
+    data = build_annual_wall(db, user_id, year)
+    if data is not None:
+        with _STORY_CACHE_LOCK:
+            _WALL_CACHE[key] = (version, now, data)
+            if len(_WALL_CACHE) > _STORY_CACHE_MAX:
+                oldest = min(_WALL_CACHE, key=lambda k: _WALL_CACHE[k][1])
+                _WALL_CACHE.pop(oldest, None)
+    return data
+
+
+def _year_brief(db: Session, user_id: Any, year: int) -> Dict[str, Any]:
+    """Lightweight SQL aggregates for the cross-year Time Machine chapter."""
+    start, end = datetime(year, 1, 1), datetime(year + 1, 1, 1)
+    base = [
+        Photo.owner_id == user_id,
+        Photo.is_deleted.is_(False),
+        Photo.is_public.is_(True),
+        Photo.photo_time >= start,
+        Photo.photo_time < end,
+    ]
+    dialect = db.bind.dialect.name if db.bind is not None else "sqlite"
+    month_expr = func.strftime("%m", Photo.photo_time) if dialect == "sqlite" else func.extract("month", Photo.photo_time)
+    day_expr = func.date(Photo.photo_time) if dialect == "sqlite" else func.cast(Photo.photo_time, Date)
+    photos = db.query(func.count(Photo.id)).filter(*base, Photo.file_type != FileType.video).scalar() or 0
+    videos = db.query(func.count(Photo.id)).filter(*base, Photo.file_type == FileType.video).scalar() or 0
+    screenshots = db.query(func.count(Photo.id)).filter(*base, Photo.file_type != FileType.video, Photo.image_type == ImageType.SCREENSHOT).scalar() or 0
+    active_days = db.query(func.count(func.distinct(day_expr))).filter(*base, Photo.file_type != FileType.video).scalar() or 0
+    geo = (
+        db.query(PhotoMetadata.city, func.count(Photo.id))
+        .join(Photo, Photo.id == PhotoMetadata.photo_id)
+        .filter(*base, Photo.file_type != FileType.video, PhotoMetadata.latitude.isnot(None), PhotoMetadata.longitude.isnot(None), PhotoMetadata.city.isnot(None))
+        .group_by(PhotoMetadata.city)
+        .all()
+    )
+    city_names = {_short_city(c) for c, _ in geo if c}
+    located = sum(cnt for _, cnt in geo)
+    month_rows = (
+        db.query(month_expr, func.count(Photo.id))
+        .filter(*base, Photo.file_type != FileType.video)
+        .group_by(month_expr)
+        .all()
+    )
+    peak_month = 0
+    if month_rows:
+        peak_month = int(float(max(month_rows, key=lambda r: r[1])[0] or 0))
+    ticket_rows = db.query(TrainTicket).filter(TrainTicket.owner_id == user_id, TrainTicket.date_time >= start, TrainTicket.date_time < end).all()
+    distance_km = int(round(sum(t["km"] for t in _collect_tickets(ticket_rows))))
+    cached = _STORY_CACHE.get(f"{user_id}:{year}")
+    keywords = list(cached[2]["persona"]["keywords"]) if cached else []
+    return {
+        "year": year, "photos": photos, "screenshots": screenshots, "videos": videos,
+        "activeDays": active_days, "cities": len(city_names), "located": located,
+        "peakMonth": peak_month, "distanceKm": distance_km, "keywords": keywords,
+        "_cityNames": sorted(city_names),
+    }
+
+
+def build_year_compare(db: Session, user_id: Any, year: int) -> Dict[str, Any]:
+    years = available_years(db, user_id)
+    previous = next((y for y in years if y < year), None)
+    current = _year_brief(db, user_id, year)
+    prev_brief = _year_brief(db, user_id, previous) if previous else None
+    new_cities: List[str] = []
+    gone_cities: List[str] = []
+    if prev_brief:
+        cur_set, prev_set = set(current["_cityNames"]), set(prev_brief["_cityNames"])
+        new_cities = sorted(cur_set - prev_set)[:8]
+        gone_cities = sorted(prev_set - cur_set)[:8]
+    current.pop("_cityNames", None)
+    if prev_brief:
+        prev_brief.pop("_cityNames", None)
+    return {
+        "year": year, "previousYear": previous,
+        "current": current, "previous": prev_brief,
+        "newCities": new_cities, "goneCities": gone_cities,
     }

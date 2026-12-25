@@ -16,6 +16,8 @@ export interface AnnualStoryTotals {
   unlocated: number;
   located: number;
   totalPhotosAll: number;
+  screenshots: number;
+  distanceSource: 'tickets' | 'route' | 'none' | string;
 }
 
 export interface AnnualStoryWallItem {
@@ -85,6 +87,8 @@ export interface AnnualStoryOverview {
   collage: AnnualStoryCover[];
   stats: AnnualStoryStat[];
   ticker: AnnualStoryTickerItem[];
+  shutterCount: number;
+  shutterUnit: string;
 }
 
 export interface AnnualStoryMonth {
@@ -149,6 +153,16 @@ export interface AnnualStoryCity {
   coord: string;
   tags: string[];
   note: string;
+  firstDate: string;
+  passing: boolean;
+}
+
+export interface AnnualStoryTicket {
+  code: string;
+  from: string;
+  to: string;
+  km: number;
+  date: string;
 }
 
 export interface AnnualStoryCities {
@@ -163,9 +177,11 @@ export interface AnnualStoryCities {
   route: string[];
   extremes: { label: string; city: string; val: string }[];
   far: { label: string; value: string; sub: string };
+  tickets: AnnualStoryTicket[];
 }
 
 export interface AnnualStoryFeature {
+  id: string;
   src: string;
   width: number;
   height: number;
@@ -204,6 +220,7 @@ export interface AnnualStoryPhotosChapter {
   feature: AnnualStoryFeature;
   gallery: AnnualStoryGalleryItem[];
   lightbox: AnnualStoryLightboxItem[];
+  candidates: AnnualStoryFeature[];
 }
 
 export interface AnnualStoryPersona {
@@ -233,6 +250,7 @@ export interface AnnualStoryData {
   hero: AnnualStoryHero;
   overview: AnnualStoryOverview;
   months: AnnualStoryMonth[];
+  calendar: { activeDays: number; days: string[]; bestDay: string; bestDayCount: number };
   rhythm: AnnualStoryRhythm;
   palette: AnnualStoryPalette;
   cities: AnnualStoryCities;
@@ -241,7 +259,34 @@ export interface AnnualStoryData {
   outro: AnnualStoryOutro;
 }
 
+export interface AnnualStoryWallPayload {
+  year: number;
+  wall: AnnualStoryWall;
+}
+
 export interface AnnualStoryYears {
   years: number[];
   latestYear: number | null;
+}
+
+export interface AnnualStoryYearBrief {
+  year: number;
+  photos: number;
+  screenshots: number;
+  videos: number;
+  activeDays: number;
+  cities: number;
+  located: number;
+  peakMonth: number;
+  distanceKm: number;
+  keywords: string[];
+}
+
+export interface AnnualStoryCompare {
+  year: number;
+  previousYear: number | null;
+  current: AnnualStoryYearBrief;
+  previous: AnnualStoryYearBrief | null;
+  newCities: string[];
+  goneCities: string[];
 }
