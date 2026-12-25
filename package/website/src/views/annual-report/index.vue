@@ -134,6 +134,11 @@
             <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="sound-label">{{ audioOn ? '环境声 开' : '环境声' }}</span>
           </button>
+          <router-link class="bar-history" to="/annual-report/2025" aria-label="查看 2025 历史年度报告">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5A6 6 0 1 1 2.4 9" /><path d="M3 1.8v3h3" /><path d="M8 5.2v3.1l2 1.2" /></svg>
+            <span class="history-long">2025 历史报告</span>
+            <span class="history-short">2025</span>
+          </router-link>
           <button class="bar-poster" type="button" @click="openPoster">
             <span>保存海报</span>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.8 7l3.2 3.2L11.2 7M2.5 13h11" /></svg>
@@ -728,6 +733,9 @@
                 <button class="btn btn-outline" type="button" @click="replayStory">
                   <span>再看一遍</span><span class="btn-icon" aria-hidden="true">↺</span>
                 </button>
+                <router-link class="btn btn-outline" to="/annual-report/2025">
+                  <span>翻看 2025 历史报告</span><span class="btn-icon" aria-hidden="true">→</span>
+                </router-link>
               </div>
               <p class="outro-sign" data-reveal v-reveal="0.24">—— TrailSnap，和你的 {{ year }}</p>
             </div>

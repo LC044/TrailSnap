@@ -232,6 +232,8 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     await expect(page.getByRole("button", { name: "2026 年度" })).toHaveAttribute("aria-pressed", "true")
     await expect(page.getByRole("button", { name: "2025 年度" })).toBeVisible()
     await expect(page.getByText("把日子，", { exact: false }).first()).toBeVisible()
+    // 2025 原版年度报告保留为历史入口
+    await expect(page.getByRole("link", { name: /2025 历史报告/ }).first()).toHaveAttribute("href", "/annual-report/2025")
 
     // 01 总览
     await expect(page.locator("#overview")).toContainText("你按下了")
@@ -283,6 +285,15 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     await expect(page.locator(".wall-intro")).toBeVisible()
     await page.locator(".wall-skip").click()
     await expect(page.locator(".hero-lede")).toContainText("这是 2025 年的备用故事", { timeout: 10_000 })
+  })
+
+  test("2025 历史报告入口 -> 保留原版页面且可返回新报告", async ({ authedPage: page }) => {
+    await page.route("**/api/annual-report/**", (route) =>
+      route.fulfill({ json: { code: 500, msg: "mock legacy failure", data: null } }),
+    )
+    await page.goto("/annual-report/2025")
+    await expect(page.getByRole("link", { name: "返回年度相册报告" })).toHaveAttribute("href", "/annual-report")
+    await expect(page.getByText("时光数据加载失败，请刷新重试")).toBeVisible({ timeout: 15_000 })
   })
 
   test("接口 500 -> 渲染错误态并可返回首页", async ({ authedPage: page }) => {
