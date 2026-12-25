@@ -34,7 +34,7 @@ description: "Backend stack and module layout: FastAPI, async SQLAlchemy, task q
 
 ```mermaid
 graph TD
-    Request[Client Request] --> Middleware[Middleware (Logging/CORS)]
+    Request[Client Request] --> Middleware["Middleware (Logging/CORS)"]
     Middleware --> Router[API Routers]
     
     subgraph Modules [Functional Modules]

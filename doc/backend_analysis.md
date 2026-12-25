@@ -30,7 +30,7 @@
 
 ```mermaid
 graph TD
-    Request[Client Request] --> Middleware[Middleware (Logging/CORS)]
+    Request[Client Request] --> Middleware["Middleware (Logging/CORS)"]
     Middleware --> Router[API Routers]
     
     subgraph Modules [功能模块]
