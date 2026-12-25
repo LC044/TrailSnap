@@ -78,8 +78,8 @@
           <span class="lm-annual-dot" aria-hidden="true"></span>
           ANNUAL ALBUM REPORT · {{ annualReportYear }}
         </p>
-        <h2 id="lm-annual-title" class="lm-annual-title">你的 <em>{{ annualReportYear }}</em>，值得被重新冲洗一次。</h2>
-        <p class="lm-annual-desc">全屏动态照片墙、时间节律、城市星图与 4 款可保存年度海报，都在这一卷里。</p>
+        <h2 id="lm-annual-title" class="lm-annual-title">你的 <em>{{ annualReportYear }}</em> 年度相册报告来了</h2>
+        <p class="lm-annual-desc">照片墙、时间节律、城市星图和 4 款可保存的年度海报，都在里面</p>
       </div>
       <div class="lm-annual-actions">
         <RouterLink to="/annual-report" class="lm-annual-cta lm-sheen">
@@ -553,7 +553,7 @@ const solarMood = computed(() => {
 const annualReportYear = new Date().getFullYear()
 
 const exploreLinks = [
-  { href: '/annual-report', label: '年度相册报告', desc: '把这一年，重新冲洗成一部影像故事', icon: CalendarDays },
+  { href: '/annual-report', label: '年度相册报告', desc: '用照片回顾你的这一年', icon: CalendarDays },
   { href: '/ticket', label: '旅程票夹', desc: '珍藏车票与登机牌存根', icon: Ticket },
   { href: '/moon', label: '月迹月相', desc: '收集不同夜晚拍下的月光', icon: Moon },
   { href: '/swipe-filter', label: '断舍离闪筛', desc: '左右轻滑清理冗余底片', icon: Layers },

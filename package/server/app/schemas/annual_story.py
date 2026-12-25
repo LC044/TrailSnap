@@ -34,8 +34,6 @@ class AnnualStoryWallItem(BaseModel):
     no: str
     sub: str
     label: str
-    quality: float = 0
-    memory: float = 0
     ratio: str
 
 
@@ -43,13 +41,7 @@ class AnnualStoryWall(BaseModel):
     kicker: str
     total: str
     count: int
-    avgQuality: int = 0
-    avgMemory: int = 0
-    families: int = 0
-    cities: int = 0
-    removedSimilar: int = 0
     sub: str
-    criteria: List[str]
     items: List[AnnualStoryWallItem]
 
 

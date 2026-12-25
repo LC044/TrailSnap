@@ -29,8 +29,6 @@ export interface AnnualStoryWallItem {
   no: string;
   sub: string;
   label: string;
-  quality: number;
-  memory: number;
   ratio: 'wide' | 'square' | 'portrait' | 'tall' | string;
 }
 
@@ -38,13 +36,7 @@ export interface AnnualStoryWall {
   kicker: string;
   total: string;
   count: number;
-  avgQuality: number;
-  avgMemory: number;
-  families: number;
-  cities: number;
-  removedSimilar: number;
   sub: string;
-  criteria: string[];
   items: AnnualStoryWallItem[];
 }
 

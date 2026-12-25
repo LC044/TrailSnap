@@ -60,23 +60,23 @@ CITY_EN_MAP = {
 COLOR_FAMILIES = [
     {
         "key": "orange", "name": "落日橘", "en": "SUNSET ORANGE", "hex": "#F2643D", "fg": "#1A1410",
-        "base": "落日、晚霞和暖灯，总能把普通的一天点亮。",
+        "base": "落日、晚霞和暖灯，是你照片里最常见的暖色",
     },
     {
         "key": "blue", "name": "雾霭蓝", "en": "HAZE BLUE", "hex": "#8FA9BA", "fg": "#102028",
-        "base": "湖面、海雾和傍晚的天空，蓝色是快门最常遇到的底色。",
+        "base": "湖面、海雾和傍晚的天空，拍出来总是这种蓝",
     },
     {
         "key": "green", "name": "松针绿", "en": "PINE GREEN", "hex": "#4D6854", "fg": "#F6EEDF",
-        "base": "山野、草地和树荫，绿色把远方装进了相册。",
+        "base": "山野、草地和树荫，绿色大多来自出门的时候",
     },
     {
         "key": "cream", "name": "奶油白", "en": "CREAM WHITE", "hex": "#EADCC5", "fg": "#1A1410",
-        "base": "云、浪花、餐盘与日光，它让所有浓烈的颜色都有了呼吸的地方。",
+        "base": "云、浪花、餐盘和日光，是很常见的浅色",
     },
     {
         "key": "night", "name": "午夜黑", "en": "MIDNIGHT", "hex": "#1D2328", "fg": "#F6EEDF",
-        "base": "夜色、桥影和暗下来的窗，是你相册里最大的一块。",
+        "base": "夜色、桥影和关灯后的窗，是你照片里最多的暗色",
     },
 ]
 
@@ -84,30 +84,30 @@ PERSONA_TYPES = {
     "wide": {
         "nameHtml": '生活的<br><span class="hl">广角镜</span>', "flatName": "生活的广角镜",
         "en": "The Wide-Angle Wanderer",
-        "desc": "你既会把镜头举向远方的山海与大桥，也愿意认真收好身边的猫、狗、一顿饭和每一次出发。你的这一年，装得下风景，也装得下日常。",
-        "tags": ["# 山海收集者", "# 落日捕手", "# 周末出发", "# 生活切片爱好者"],
-        "quote": "你是一个，把远方和日常都收进相册的人。",
+        "desc": "你既会拍远方的山和海，也会认真拍身边的猫、狗和一顿饭，风景和日常都没落下",
+        "tags": ["#爱拍风景", "#爱拍日常", "#周末出门", "#什么都拍"],
+        "quote": "远方和日常，你都拍得挺多",
     },
     "travel": {
         "nameHtml": '远方的<br><span class="hl">追光旅人</span>', "flatName": "远方的追光旅人",
         "en": "The Light Chaser",
-        "desc": "你总在路上。城市、山野、桥梁和落日，是你最常按快门的理由。你的相册里有一种不停出发的冲动。",
-        "tags": ["# 山海收集者", "# 城市漫游者", "# 落日捕手"],
-        "quote": "你是一个，永远在去下一个地方的人。",
+        "desc": "你的照片大多是在路上拍的，城市、山野和落日都没少拍，一有空就想出门",
+        "tags": ["#爱拍风景", "#爱出门", "#城市漫游", "#追着日落拍"],
+        "quote": "你总在去下一个地方的路上",
     },
     "daily": {
         "nameHtml": '日常的<br><span class="hl">拾光者</span>', "flatName": "日常的拾光者",
         "en": "The Everyday Archivist",
-        "desc": "你擅长把普通的一天拍出温度：一顿饭、一只猫、一个午后。时间是温柔的，而你刚好很会看见。",
-        "tags": ["# 生活切片爱好者", "# 日常收藏家", "# 慢一点"],
-        "quote": "你是一个，把普通日子过出电影感的人。",
+        "desc": "你拍得最多的是一顿饭、一只猫、一个普通的下午，平常的日子被你记得很清楚",
+        "tags": ["#爱拍日常", "#记录吃饭", "#家里最好拍", "#慢一点"],
+        "quote": "普通的一天，你也能拍得挺好看",
     },
     "archivist": {
         "nameHtml": '生活的<br><span class="hl">记录者</span>', "flatName": "生活的记录者",
         "en": "The Life Archivist",
-        "desc": "你认真记录着属于自己的节奏。风景、朋友、餐桌与远方，都被你妥善地收进同一本相册。",
-        "tags": ["# 生活切片爱好者", "# 城市漫游者", "# 保持好奇"],
-        "quote": "你是一个，认真生活、也认真记住的人。",
+        "desc": "风景、朋友、吃饭、出门，你都会顺手拍下来，一年下来攒成了这本相册",
+        "tags": ["#随手拍", "#记录生活", "#爱出门", "#保持好奇"],
+        "quote": "你只是习惯把生活随手记下来",
     },
 }
 
@@ -356,6 +356,7 @@ def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, A
             "model": (getattr(meta, "model", None) or "").strip(),
             "shootingParams": shooting_params,
             "description": (getattr(desc_row, "description", None) or "").strip(),
+            "narrative": (getattr(desc_row, "narrative", None) or "").strip(),
             "quality": float(getattr(desc_row, "quality_score", None) or 0),
             "memory": float(getattr(desc_row, "memory_score", None) or 0),
             "tags": tags,
@@ -404,8 +405,18 @@ class _PhotoRenderer:
         }
 
 
+def _clean_line(text: Any) -> str:
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
+    return cleaned.rstrip("。.；;，, ")
+
+
+def _story_line(photo: Dict[str, Any]) -> str:
+    """Prefer the short display narrative; fall back to the older caption."""
+    return _clean_line(photo.get("narrative")) or _clean_line(photo.get("description"))
+
+
 def _auto_title(photo: Dict[str, Any]) -> str:
-    first = re.split(r"[，。,.；;？?！!]", photo.get("description") or "", maxsplit=1)[0].strip()
+    first = re.split(r"[，。,.；;？?！!]", _story_line(photo), maxsplit=1)[0].strip()
     if len(first) > 18:
         return first[:18] + "…"
     return first or f"{photo['month']} 月的一张照片"
@@ -413,7 +424,21 @@ def _auto_title(photo: Dict[str, Any]) -> str:
 
 def _short_desc(text: str, limit: int = 42) -> str:
     cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
-    return cleaned[:limit] + "…" if len(cleaned) > limit else cleaned
+    if len(cleaned) > limit:
+        return cleaned[:limit] + "…"
+    return cleaned
+
+
+def _distinct_tags(tags: List[str], limit: int = 3) -> List[str]:
+    picked: List[str] = []
+    for raw in tags:
+        tag = str(raw or "").strip()
+        if not tag or any(tag in kept or kept in tag for kept in picked):
+            continue
+        picked.append(tag)
+        if len(picked) >= limit:
+            break
+    return picked
 
 
 def _wall_label(photo: Dict[str, Any]) -> str:
@@ -666,25 +691,19 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     max_month_count = max(1, max(m["count"] for m in months))
     chart_max = max(5, math.ceil(max_month_count * 1.15 / 10) * 10)
 
-    def season_note(month: int) -> str:
-        if month <= 2 or month == 12:
-            return "天冷了，镜头开始偏爱窗内的光。"
-        if month <= 5:
-            return "春天一到，你按快门的频率明显变高了。"
-        if month <= 8:
-            return "夏天把白天拉长，你的镜头也没停下来。"
-        return "秋天很适合出门，你把颜色都收了进来。"
-
     for idx, month in enumerate(months):
         pct = _round1(month["count"] / month_total * 100)
         if month["count"] == 0:
-            month["note"] = "这个月相册空着，像胶片上留白的一格。"
+            month["note"] = "这个月没拍照片"
         elif idx == peak_idx:
-            month["note"] = f"全年最多。{month['name']}，你拍下全年 {pct}% 的照片。"
+            month["note"] = f"全年最多，拍了 {_fmt(month['count'])} 张，占 {pct}%"
         else:
-            month["note"] = f"{month['name']}拍下 {month['count']} 张，占全年的 {pct}%。"
+            month["note"] = f"拍了 {_fmt(month['count'])} 张，占全年 {pct}%"
         month["pct"] = pct
-    peak_note = f"{peak['name']}，你拍下 {peak_count} 张照片，占全年的 {peak_share}%。{season_note(peak['m'])}" if peak_count else "这一年还没有照片，等待下一卷胶片。"
+    peak_note = (
+        f"{peak['name']}拍了 {_fmt(peak_count)} 张，占全年的 {peak_share}%"
+        if peak_count else "这一年还没有照片"
+    )
 
     hour_counts = [0] * 24
     for p in photos:
@@ -693,15 +712,15 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     peak_hour_count = hour_counts[peak_hour]
     peak_hour_share = _round1(peak_hour_count / n * 100)
     if 5 <= peak_hour <= 9:
-        hour_note = "清晨的光很轻，你起得不算晚。"
+        hour_note = "早上拍照最多"
     elif 11 <= peak_hour <= 14:
-        hour_note = "午后的光正好，你总在这个时刻抬头。"
+        hour_note = "中午拍照最多"
     elif 17 <= peak_hour <= 20:
-        hour_note = "傍晚的光线最温柔，你总忍不住停下来。"
+        hour_note = "傍晚拍照最多"
     elif peak_hour >= 21 or peak_hour <= 4:
-        hour_note = "夜色是你灵感的开关。"
+        hour_note = "你习惯在晚上拍照"
     else:
-        hour_note = "这个时刻，刚好有值得记录的事发生。"
+        hour_note = "这个时间拍照最多"
 
     day_counts = _count_by(photos, lambda p: p["dateKey"])
     busiest_day, busiest_count = day_counts[0] if day_counts else (photos[0]["dateKey"], 1)
@@ -748,7 +767,8 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             continue
         lat = sum(p["lat"] for p in geo) / len(geo)
         lng = sum(p["lng"] for p in geo) / len(geo)
-        tags = [t for t, _ in _count_by(sub, lambda p: p["tags"])[:3]]
+        raw_tags = [t for t, _ in _count_by(sub, lambda p: p["tags"])[:8]]
+        tags = _distinct_tags(raw_tags, 3)
         days = len({p["dateKey"] for p in sub})
         short = _short_city(name)
         city_list.append({
@@ -833,11 +853,11 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         c["ly"] = 0
         c["major"] = idx < 3
         c["coord"] = f"{c['lat']:.2f}°N / {c['lng']:.2f}°E"
-        tag_txt = "、".join("「" + t + "」" for t in c["tags"]) if c["tags"] else "「日常」"
+        tag_txt = "、".join(c["tags"]) if c["tags"] else "日常"
         if c["id"] == "unknown" and not real_city_count:
-            c["note"] = f"这一年的 {n} 张照片还没有带上坐标，但它们同样被好好收进了相册。"
+            c["note"] = f"这一年拍了 {_fmt(n)} 张照片，还没有位置信息"
         else:
-            c["note"] = f"在{c['name']}，你拍下 {c['photos']} 张照片，记录了 {c['days']} 天。镜头里最多的是{tag_txt}。"
+            c["note"] = f"在{c['name']}拍了 {_fmt(c['photos'])} 张照片，有 {c['days']} 天都在拍；拍得最多的是{tag_txt}"
 
     route = _optimized_city_route(city_list)
     by_id = {c["id"]: c for c in city_list}
@@ -904,7 +924,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         palette.append({
             "key": fam["key"], "name": fam["name"], "en": fam["en"], "hex": fam["hex"], "fg": fam["fg"],
             "pct": pct_ints[i],
-            "text": fam["base"] + (f" 有 {count} 张照片以它为底色。" if count else ""),
+            "text": fam["base"] + (f"，有 {_fmt(count)} 张照片以它为主色" if count else ""),
             "where": " · ".join(scenes) if scenes else f"全年 · 你的 {year}",
         })
     palette.sort(key=lambda c: (-c["pct"], c["name"]))
@@ -969,7 +989,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     for p in gallery_ps:
         a = renderer.asset(p)
         a["title"] = _auto_title(p)
-        a["desc"] = _short_desc(p["description"]) or "这一年的某个瞬间，被你按下了快门。"
+        a["desc"] = _short_desc(_story_line(p)) or "没有文字描述"
         a["tag"] = p["tags"][0] if p["tags"] else "日常"
         a["date"] = p["dateShort"]
         a["dateDot"] = p["dateDot"]
@@ -977,7 +997,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
 
     # ---------- entrance wall ----------
     wall_fp = _WallFingerprint(db, user_id)
-    wall_chosen, wall_removed = _pick_wall(photos, wall_fp)
+    wall_chosen, _ = _pick_wall(photos, wall_fp)
     wall_items = []
     for i, p in enumerate(wall_chosen):
         a = renderer.asset(p)
@@ -987,15 +1007,8 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "no": _pad2(i + 1),
             "sub": _short_city(p.get("city")) or (p["tags"][0] if p["tags"] else "日常"),
             "label": _wall_label(p),
-            "quality": round(p["quality"]),
-            "memory": round(p["memory"]),
             "ratio": _wall_ratio(a["width"], a["height"]),
         })
-    wall_family_count = len({_wall_family(p) for p in wall_chosen})
-    wall_city_count = len({p["city"] for p in wall_chosen if p.get("city")})
-    wall_avg_quality = round(sum(p["quality"] for p in wall_chosen) / len(wall_chosen)) if wall_chosen else 0
-    wall_avg_memory = round(sum(p["memory"] for p in wall_chosen) / len(wall_chosen)) if wall_chosen else 0
-
     # ---------- feature details ----------
     sp = feature_p.get("shootingParams") or {}
     exif_chips: List[str] = []
@@ -1028,27 +1041,23 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         exif_chips = [f"{width}×{height}", aspect_label]
     feature_title = _auto_title(feature_p)
     feat_city = _short_city(feature_p.get("city")) or "未标注地点"
-    if feature_p.get("lat") is not None and feature_p.get("lng") is not None:
-        geo_line = f"{feature_p['lat']:.2f}°N {feature_p['lng']:.2f}°E"
-    else:
-        geo_line = "无坐标"
     feature = {
         "src": feature_a["src"], "width": feature_a["width"], "height": feature_a["height"],
         "alt": feature_a["alt"], "dateDot": feature_p["dateDot"], "dateFull": feature_p["dateFull"],
         "code": f"FRAME {feature_p['id'][:4].upper()}",
         "title": feature_title,
         "titleHtml": feature_title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"),
-        "desc": feature_p["description"] or "这一年的某个瞬间，被你按下了快门。",
+        "desc": _story_line(feature_p) or "没有文字描述",
         "captionLeft": f"{feature_p.get('model') or '未记录设备'} · {width} × {height}",
         "captionRight": f"{feat_city} · {feature_p['dateDot']}",
         "dateLine": f"{feature_p['dateDot']} / {_pad2(feature_p['hour'])}:{_pad2(feature_p['minute'])} / {feat_city}",
         "exif": exif_chips[:5],
         "foot": [
             f"拍下于 <b>{feature_p['dateDot']}</b>",
-            f"记忆分 <b>{round(feature_p['memory'])}</b> / 100" if feature_p["memory"] else f"画面评分 <b>{round(feature_p['quality']) or '—'}</b>",
-            f"来自 <b>{_fmt(n)}</b> 张里的精选",
+            "入选 <b>年度精选</b>",
+            f"来自 <b>{_fmt(n)}</b> 张照片",
         ],
-        "note": f"TrailSnap 读图备注：{_short_desc(feature_p['description'], 52) or '一张被记住的照片。'} · {geo_line}",
+        "note": "、".join(feature_p["tags"][:3]),
     }
     lightbox = [{
         "src": feature["src"], "alt": feature["alt"], "title": feature_title,
@@ -1134,7 +1143,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         make = (sample or {}).get("make") or ""
         persona_facts.append({
             "value": model_short,
-            "label": (f"最常用设备 · {make}" if make else "最常用设备") + f"（{top_model[1]} 张）",
+            "label": (f"最常用设备 · {make}" if make else "最常用设备") + f"（{_fmt(top_model[1])} 张）",
         })
     else:
         persona_facts.append({"value": str(light_score), "label": "平均画面评分"})
@@ -1144,31 +1153,33 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     # ---------- overview / hero ----------
     ratio_all = n / total_photos_all if total_photos_all else 1
     if total_photos_all > n:
-        photo_stat_desc = f"相册里共 {_fmt(total_photos_all)} 张照片，差不多每 {max(1, round(total_photos_all / n))} 张就有 1 张来自 {year}。"
+        photo_stat_desc = f"相册里一共有 {_fmt(total_photos_all)} 张照片，其中 {_fmt(n)} 张是 {year} 年拍的"
     else:
-        photo_stat_desc = f"这一年，你的相册一共留下了 {_fmt(n)} 张照片。"
+        photo_stat_desc = f"这一年你一共拍了 {_fmt(n)} 张照片"
     stats = [{"idx": "A", "label": "PHOTOS / 照片", "value": n, "display": _fmt(n), "unit": "张", "desc": photo_stat_desc}]
     if videos > 0:
-        stats.append({"idx": "B", "label": "VIDEOS / 视频", "value": videos, "display": _fmt(videos), "unit": "段", "desc": f"除了照片，你还留下了 {videos} 段会动的记忆。"})
+        stats.append({"idx": "B", "label": "VIDEOS / 视频", "value": videos, "display": _fmt(videos), "unit": "段", "desc": f"另外还有 {_fmt(videos)} 段视频"})
     elif tickets:
-        route_text = "，".join(f"{_short_city(t['from'])}→{_short_city(t['to'])}" for t in tickets[:2])
-        stats.append({"idx": "B", "label": "TICKETS / 车票", "value": len(tickets), "display": _fmt(len(tickets)), "unit": "张", "desc": f"{route_text}。车票替你记下了出发的日期。"})
+        route_text = "、".join(f"{_short_city(t['from'])}→{_short_city(t['to'])}" for t in tickets[:2])
+        stats.append({"idx": "B", "label": "TICKETS / 车票", "value": len(tickets), "display": _fmt(len(tickets)), "unit": "张", "desc": f"常走的线路：{route_text}"})
     else:
         day_n = len(day_counts)
-        stats.append({"idx": "B", "label": "DAYS / 拍摄日", "value": day_n, "display": _fmt(day_n), "unit": "天", "desc": f"一年里有 {day_n} 天，你举起镜头，留下了新的照片。"})
-    if real_city_count:
-        city_desc = f"从{west['name']}到{east['name']}，{real_city_count} 座城市留下了带坐标的照片。"
+        stats.append({"idx": "B", "label": "DAYS / 拍摄日", "value": day_n, "display": _fmt(day_n), "unit": "天", "desc": f"有 {day_n} 天拍了照片"})
+    if real_city_count > 1:
+        city_desc = f"从{west['name']}到{east['name']}，一共去了 {real_city_count} 座城市"
+    elif real_city_count == 1:
+        city_desc = f"这一年的照片都拍在{city_list[0]['name']}"
     else:
-        city_desc = "这一年的照片还没有记录地点，下一次出发记得打开位置信息。"
+        city_desc = "这一年的照片还没有位置信息"
     stats.append({"idx": "C", "label": "CITIES / 城市", "value": real_city_count, "display": _fmt(real_city_count), "unit": "座", "desc": city_desc})
     if distance_is_ticket:
-        distance_desc = f"{len(tickets)} 张 {year} 年的火车票，共 {_fmt(distance_km)} 公里。车轮滚过的路，也成了相册的一部分。"
+        distance_desc = f"{len(tickets)} 张火车票，一共 {_fmt(distance_km)} 公里"
     elif distance_km:
-        distance_desc = f"按城市坐标估算的轨迹里程，大约 {_fmt(distance_km)} 公里。"
+        distance_desc = f"按城市位置估算，大约 {_fmt(distance_km)} 公里"
     else:
-        distance_desc = "这一年的足迹还没有连成路线，故事仍在继续。"
+        distance_desc = "还没有能连成路线的位置信息"
     stats.append({"idx": "D", "label": "DISTANCE / 里程", "value": distance_km, "display": _fmt(distance_km), "unit": "公里", "desc": distance_desc})
-    ticker_items = [{"value": str(c), "label": f"次{t}"} for t, c in top_tags_all[:8]]
+    ticker_items = [{"value": _fmt(c), "label": f"{t}照片"} for t, c in top_tags_all[:8]]
     ticker_items.extend([
         {"value": _fmt(n), "label": "次快门"},
         {"value": str(real_city_count), "label": "座城市"},
@@ -1177,39 +1188,39 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     ])
 
     name_html = ptype["nameHtml"]
-    headline_palette = f"今年，你的相册<br><em>{'偏冷' if is_cool else '偏暖'}。</em>"
+    headline_palette = f"今年拍的照片<br><em>{'偏冷' if is_cool else '偏暖'}</em>"
     headline_cities = (
         f'<span class="orange-text">{real_city_count}</span> 座城市，<br>'
-        f'<span class="num-serif">{_fmt(distance_km)}</span> 公里。'
+        f'<span class="num-serif">{_fmt(distance_km)}</span> 公里'
     )
-    if real_city_count:
+    if real_city_count > 1:
         cities_intro = (
-            f"从{west['name']}到{east['name']}，{real_city_count} 座城市留下了带坐标的照片"
-            + (f"；还有 {unlocated} 张照片，没有记录地点" if unlocated else "")
-            + "。每一次出发，都被相册悄悄记了下来。"
+            f"从{west['name']}到{east['name']}，你在 {real_city_count} 座城市拍了带位置的照片"
+            + (f"，还有 {_fmt(unlocated)} 张没有记录地点" if unlocated else "")
+        )
+    elif real_city_count == 1:
+        cities_intro = (
+            f"这一年你的带位置照片都拍在{city_list[0]['name']}"
+            + (f"，还有 {_fmt(unlocated)} 张没有记录地点" if unlocated else "")
         )
     else:
-        cities_intro = f"这一年的 {n} 张照片暂时没有带上地点坐标。等下一次出发，让相册替你记住走过的路。"
+        cities_intro = f"这一年拍了 {_fmt(n)} 张照片，还没有位置信息"
     legend_text = " · ".join(filter(None, [
-        f"{len(tickets)} 张车票 · {_fmt(distance_km)} km" if distance_is_ticket and tickets else (f"轨迹约 {_fmt(distance_km)} km" if distance_km else ""),
-        f"{unlocated} 张未记录地点" if unlocated else "",
+        f"{_fmt(len(tickets))} 张车票 · {_fmt(distance_km)} 公里" if distance_is_ticket and tickets else (f"轨迹约 {_fmt(distance_km)} 公里" if distance_km else ""),
+        f"{_fmt(unlocated)} 张没有位置" if unlocated else "",
     ]))
+    active_days = len(day_counts)
+    avg_per_day = max(1, round(n / max(active_days, 1)))
     subline = (
-        f"平均每 {max(1, round(365 / max(n, 1)))} 天，就有 1 次按下快门。"
-        + (f"大多数时候，你拍的是{'、'.join('「' + t + '」' for t in top_tags[:3])}。" if top_tags else "每一次按下快门，都是这一年留下的坐标。")
+        f"{active_days} 天里拍了 {_fmt(n)} 张，平均每天 {_fmt(avg_per_day)} 张"
+        + (f"，拍得最多的是{'、'.join(top_tags[:3])}" if top_tags else "")
     )
     stamp = f"ROLL {str(n).zfill(3)} / {(model_short if top_model else 'MEMORY ARCHIVE').upper()} / {year}"
 
     wall_sub = (
-        f"从 {_fmt(n)} 张照片里，按质量分、记忆分与题材多样性挑出 {len(wall_items)} 张，"
-        + (f"并过滤掉 {wall_removed} 张构图或题材相似的重复照片，" if wall_removed > 0 else "并已完成相似去重，")
-        + "挂上这面墙。"
+        f"从这一年的照片里，挑出了 {len(wall_items)} 张最想给你看的"
+        if wall_items else "这一年还没有照片"
     )
-    wall_criteria = [
-        f"质量均分 {wall_avg_quality}", f"记忆均分 {wall_avg_memory}",
-        f"{wall_family_count} 类题材", f"{wall_city_count} 座城市",
-        f"已过滤 {wall_removed} 张相似" if wall_removed > 0 else "相似去重",
-    ]
     gallery_count = len(gallery)
 
     return {
@@ -1227,53 +1238,51 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         "wall": {
             "kicker": f"TRAILSNAP ANNUAL WALL / {year}",
             "total": _fmt(n), "count": len(wall_items),
-            "avgQuality": wall_avg_quality, "avgMemory": wall_avg_memory,
-            "families": wall_family_count, "cities": wall_city_count,
-            "removedSimilar": wall_removed, "sub": wall_sub, "criteria": wall_criteria, "items": wall_items,
+            "sub": wall_sub, "items": wall_items,
         },
         "hero": {
             "volume": "VOL. 04",
             "sideNote": f"TRAILSNAP LOCAL ARCHIVE · {_fmt(total_photos_all)} FRAMES · {year}",
-            "lede": f"有些瞬间，拍照时并不知道它会成为年度记忆。现在，我们把 {year} 重新冲洗一遍。",
+            "lede": f"又到年底了，把你 {year} 年拍的照片重新翻了一遍",
             "stageNote": f"LOCAL ARCHIVE · {_fmt(n)} FRAMES · {year}",
             "cover": cover_a, "coverSub": cover_sub_a,
         },
         "overview": {
-            "kicker": f"如果把 {year} 摊开，它大概有这么厚——",
+            "kicker": f"来看看你 {year} 年拍了多少",
             "subline": subline, "stamp": stamp, "collage": collage, "stats": stats, "ticker": ticker_items,
         },
         "months": [{"m": m["m"], "count": m["count"], "note": m["note"]} for m in months],
         "rhythm": {
             "peakIdx": peak_idx, "peakMonthName": peak["name"], "peakCount": peak_count,
             "peakShare": peak_share, "aside": peak_note,
-            "peakLabel": f"{MONTH_EN[peak_idx]} / {peak_count} 张" if peak_count else f"{MONTH_EN[peak_idx]} / 0 张",
+            "peakLabel": f"{MONTH_EN[peak_idx]} / {_fmt(peak_count)} 张" if peak_count else f"{MONTH_EN[peak_idx]} / 0 张",
             "peakNote": months[peak_idx]["note"], "max": chart_max,
             "insights": [
                 {
                     "top": "01 / SHARP HOUR", "b": f"{_pad2(peak_hour)}:00",
                     "val": str(round(peak_hour_share)), "unit": "%",
-                    "title": f"的照片拍在 {_pad2(peak_hour)}:00 这一小时",
-                    "desc": f"全年有 {peak_hour_count} 张照片诞生在这个小时。{hour_note}",
+                    "title": f"的照片是在 {_pad2(peak_hour)}:00 拍的",
+                    "desc": f"这一小时一共拍了 {_fmt(peak_hour_count)} 张，{hour_note}",
                 },
                 {
-                    "top": "02 / BUSIEST DAY", "b": busiest_display, "val": str(busiest_count), "unit": "次",
-                    "title": "最丰收的一天", "desc": f"一天拍下 {busiest_count} 张，是全年最密集的一次记录。",
+                    "top": "02 / BUSIEST DAY", "b": busiest_display, "val": _fmt(busiest_count), "unit": "张",
+                    "title": "拍得最多的一天", "desc": f"这天一共拍了 {_fmt(busiest_count)} 张",
                 },
                 {
                     "top": "03 / WEEKEND ESCAPE", "b": "SAT / SUN", "val": str(round(weekend_pct)), "unit": "%",
-                    "title": "的照片拍在周末",
-                    "desc": f"全年有 {weekend_count} 张拍在周六和周日。工作日，大概都在为出发蓄力。",
+                    "title": "的照片是在周末拍的",
+                    "desc": f"周六周日一共拍了 {_fmt(weekend_count)} 张",
                 },
             ],
         },
         "palette": {
             "metaRight": f"READ FROM {_fmt(n)} PHOTOS",
             "headlineHtml": headline_palette,
-            "aside": f"我们读完了 {_fmt(n)} 张照片的颜色。{year} 的关键词，是" + "、".join("「" + name + "」" for name in top_palette_names) + "。",
+            "aside": f"从 {_fmt(n)} 张照片的颜色来看，最常出现的是" + "、".join(top_palette_names),
             "tempChip": {
                 "label": "COOL TONE" if is_cool else "WARM TONE",
                 "value": f"{cool_share if is_cool else warm_share}%",
-                "note": f"蓝与绿占全年的 {cool_share}%" if is_cool else f"橙与奶油白占全年的 {warm_share}%",
+                "note": "冷色更多一些" if is_cool else "暖色更多一些",
             },
             "colors": palette,
         },
@@ -1295,7 +1304,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
                 {"label": "最东 / EAST", "city": east["name"], "val": f"{east['lng']:.1f}°E"},
             ],
             "far": {
-                "label": "拍得最多的一座城", "value": f"{default_city['photos']} 张",
+                "label": "拍得最多的一座城", "value": f"{_fmt(default_city['photos'])} 张",
                 "sub": f"{default_city['name']} · 占全年的 {default_city['share']}%",
             },
         },
@@ -1307,7 +1316,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "nameHtml": name_html, "flatName": ptype["flatName"], "en": ptype["en"], "desc": ptype["desc"],
             "tags": ptype["tags"], "serial": f"NO. TS-{year}-{str(n).zfill(4)}", "radar": radar,
             "facts": persona_facts, "keywords": top_tags[:6], "quote": ptype["quote"],
-            "disclaimer": f"人格由本地相册 {_fmt(n)} 张照片的评分、标签、色彩与拍摄时间自动计算 · 仅作趣味解读",
+            "disclaimer": "只是根据这一年的照片算出来的，图个乐就好",
         },
         "outro": {
             "footNote": f"© {year} TrailSnap · 基于你的本地相册数据生成 · 共 {_fmt(n)} 张照片",
@@ -1317,9 +1326,10 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
                 {"zh": "保持好奇", "en": "STAY CURIOUS"}, {"zh": f"{year + 1} 见", "en": "NEXT ROLL"},
             ],
             "shareText": (
-                f"在 TrailSnap 的 {year} 里，我拍下 {_fmt(n)} 张照片，走过 {real_city_count} 座城市，攒下 {_fmt(distance_km)} 公里。\n"
-                f"年度色是{palette[0]['name']}与{palette[min(1, len(palette) - 1)]['name']}，影像人格是「{ptype['flatName']}」。\n"
-                f"{year} 已经冲洗完成，{year + 1} 继续按下快门。\n#TrailSnap #年度相册报告"
+                f"我的 TrailSnap {year} 年度报告\n"
+                f"拍了 {_fmt(n)} 张照片，走过 {real_city_count} 座城市，走了 {_fmt(distance_km)} 公里\n"
+                f"年度色：{palette[0]['name']}、{palette[min(1, len(palette) - 1)]['name']}｜影像人格：{ptype['flatName']}\n"
+                "#TrailSnap #年度相册报告"
             ),
         },
     }

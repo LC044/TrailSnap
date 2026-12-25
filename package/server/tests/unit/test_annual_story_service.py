@@ -47,6 +47,7 @@ def _photo(
     lat: float | None = None,
     lng: float | None = None,
     description: str = "山间日落，风很轻",
+    narrative: str = "",
     quality: float = 85,
     memory: float = 70,
     tags: list[str] | None = None,
@@ -85,6 +86,7 @@ def _photo(
     db.add(ImageDescription(
         photo_id=photo.id,
         description=description,
+        narrative=narrative or None,
         quality_score=quality,
         memory_score=memory,
         tags=list(tags or []),
@@ -162,7 +164,33 @@ def test_story_uses_only_visible_owned_photos_and_reports_years(session):
     assert city_names == {"西安", "成都"}
     assert all(item["width"] >= 600 for item in story["wall"]["items"])
     assert story["persona"]["flatName"]
-    assert story["outro"]["shareText"].startswith("在 TrailSnap 的 2026 里")
+    assert story["outro"]["shareText"].startswith("我的 TrailSnap 2026 年度报告")
+
+
+def test_photo_copy_prefers_narrative_over_description(session):
+    user = _user(session)
+    for day in range(1, 7):
+        _photo(
+            session,
+            user,
+            when=datetime(2026, 3, day, 12, 0),
+            city="厦门市",
+            description="照片展示了海边的日落和两个背影。",
+            narrative="海风把头发吹乱了，我们笑得很开心。",
+            tags=["旅行"],
+        )
+
+    story = _story(session, user)
+    feature = story["photos"]["feature"]
+    assert feature["title"] == "海风把头发吹乱了"
+    assert feature["desc"] == "海风把头发吹乱了，我们笑得很开心"
+    assert feature["note"] == "旅行"
+    assert "照片展示" not in feature["desc"]
+    for item in story["photos"]["gallery"]:
+        assert item["title"] == "海风把头发吹乱了"
+        assert item["desc"] == "海风把头发吹乱了，我们笑得很开心"
+    assert story["hero"]["cover"]["caption"]
+    assert story["hero"]["cover"]["caption"] == "海风把头发吹乱了"
 
 
 def test_wall_dedupes_similar_burst_photos(session):
@@ -179,8 +207,7 @@ def test_wall_dedupes_similar_burst_photos(session):
     story = _story(session, user)
     wall = story["wall"]
     assert wall["count"] == 2
-    assert wall["removedSimilar"] >= 1
-    assert any("过滤" in c for c in wall["criteria"])
+    assert "最想给你看的" in wall["sub"]
 
 
 def test_available_years_ignores_corrupt_future_years(session):

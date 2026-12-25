@@ -10,16 +10,16 @@
     <div v-if="loading" class="state-screen" role="status" aria-live="polite">
       <span class="state-spinner" aria-hidden="true"></span>
       <p class="state-kicker">DEVELOPING YOUR YEAR</p>
-      <h2>正在冲洗你的年度胶片…</h2>
-      <p>正在读取这一年的照片、足迹与颜色，请稍等片刻。</p>
+      <h2>正在整理你的年度报告…</h2>
+      <p>正在读这一年的照片，请稍等片刻</p>
     </div>
 
     <!-- Empty / Error -->
     <div v-else-if="!story" class="state-screen">
       <p class="state-kicker">TRAILSNAP ANNUAL REPORT</p>
-      <h2>{{ emptyLibrary ? '这一卷胶片，还在等你按下快门。' : '年度报告暂时没能加载出来。' }}</h2>
-      <p v-if="emptyLibrary">上传并同步一些照片后，年度报告会自动从你的相册里生成，不需要任何额外配置。</p>
-      <p v-else>{{ errorMessage || '请检查网络或稍后再试。' }}</p>
+      <h2>{{ emptyLibrary ? '相册里还没有照片' : '年度报告暂时没能加载出来' }}</h2>
+      <p v-if="emptyLibrary">先上传并同步一些照片，年度报告会自动生成，不用额外设置</p>
+      <p v-else>{{ errorMessage || '请检查网络后再试一次' }}</p>
       <div class="state-actions">
         <button v-if="!emptyLibrary" type="button" class="state-btn" @click="loadReport()">重新加载</button>
         <button type="button" class="state-btn ghost" @click="goHome">{{ emptyLibrary ? '去上传照片' : '返回首页' }}</button>
@@ -94,21 +94,18 @@
           <div class="wall-copy">
             <p class="wall-kicker wall-rise" style="--d: .5s">{{ story.wall.total }} FRAMES · {{ pad2(story.wall.count) }} ON THE WALL</p>
             <h2 class="wall-title">
-              <span class="wall-rise" style="--d: .62s">总有一些瞬间，</span>
-              <span class="wall-rise" style="--d: .76s">值得被<em>挂在墙上</em>。</span>
+              <span class="wall-rise" style="--d: .62s">这一年，</span>
+              <span class="wall-rise" style="--d: .76s">值得<em>再看一眼</em></span>
             </h2>
             <p class="wall-sub wall-rise" style="--d: .98s">{{ story.wall.sub }}</p>
-            <ul class="wall-criteria wall-rise" style="--d: 1.1s" aria-label="筛选口径">
-              <li v-for="c in story.wall.criteria" :key="c">{{ c }}</li>
-            </ul>
-            <button class="wall-enter wall-rise" id="wallEnter" type="button" style="--d: 1.24s" @click.stop="closeWall">
+            <button class="wall-enter wall-rise" id="wallEnter" type="button" style="--d: 1.12s" @click.stop="closeWall">
               <span>走进 {{ year }}</span><i aria-hidden="true">→</i>
             </button>
           </div>
           <div class="wall-bottom">
             <span class="wall-hint">点击任意位置 / 滚动 / 按任意键 进入</span>
             <span class="wall-timer" aria-hidden="true"><i></i></span>
-            <span class="wall-count"><b>{{ wallCountNum }}</b> / {{ story.wall.total }}</span>
+            <span class="wall-count"><b>{{ wallCountNum }}</b> 张</span>
           </div>
         </div>
       </div>
@@ -121,7 +118,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M2 12a10 10 0 0 1 20 0Z" fill="currentColor" /><circle cx="17.4" cy="7.6" r="1.15" fill="currentColor" /></svg>
           <span class="brand-name">TrailSnap</span><span class="brand-slash">/</span><span class="brand-year">{{ year }}</span>
         </a>
-        <div class="bar-center">把日子，拍成胶片。</div>
+        <div class="bar-center">{{ year }} 年度相册报告</div>
         <div class="bar-actions">
           <button
             class="sound-toggle"
@@ -168,26 +165,22 @@
           <div class="hero-side-note" aria-hidden="true">{{ story.hero.sideNote }}</div>
           <div class="wrap hero-inner">
             <div class="hero-copy">
-              <div v-if="years.length > 1" class="year-switch hero-year-switch" role="group" aria-label="切换年度">
-                <button
-                  v-for="y in years"
-                  :key="y"
-                  type="button"
-                  :class="{ 'is-on': y === year }"
-                  :aria-pressed="y === year"
-                  @click="switchYear(y)"
-                >{{ y }} 年度</button>
-              </div>
+              <label v-if="years.length > 1" class="year-switch hero-year-switch">
+                <span class="year-switch-label">切换年度</span>
+                <select :value="year" aria-label="切换年度" @change="onYearChange">
+                  <option v-for="y in years" :key="y" :value="y">{{ y }} 年度</option>
+                </select>
+              </label>
               <div class="hero-kicker hero-anim">
                 <span class="kicker-dot" aria-hidden="true"></span>
                 <span>TrailSnap · {{ year }} 年度相册报告</span>
                 <span class="kicker-en">{{ story.hero.volume }}</span>
               </div>
               <h1 class="hero-title">
-                <span class="line"><span>把日子，</span></span>
-                <span class="line"><span>拍成<em>胶片</em>。</span></span>
+                <span class="line"><span>这一年，</span></span>
+                <span class="line"><span>都在<em>这里</em></span></span>
               </h1>
-              <p class="hero-en hero-anim">A YEAR IN FRAMES — <i>shot on memory, developed in {{ year }}.</i></p>
+              <p class="hero-en hero-anim">A YEAR IN FRAMES — <i>made from your own photos.</i></p>
               <p class="hero-lede hero-anim">{{ story.hero.lede }}</p>
               <div class="hero-cta hero-anim">
                 <a class="btn btn-dark" href="#overview" @click.prevent="scrollTo('overview')">
@@ -277,7 +270,7 @@
               <h2 class="overview-h2" data-reveal v-reveal="0.06">
                 你按下了<br />
                 <span class="stat-inline">
-                  <span class="count" :data-count="story.totals.photos">{{ fmt(story.totals.photos) }}</span><span class="unit">次快门。</span>
+                  <span class="count" :data-count="story.totals.photos">{{ fmt(story.totals.photos) }}</span><span class="unit">次快门</span>
                 </span>
               </h2>
               <div class="overview-sub" data-reveal v-reveal="0.12">
@@ -341,7 +334,7 @@
               </div>
             </header>
             <div class="rhythm-head">
-              <h2 class="display" data-reveal v-reveal>你的镜头，<br />在<span class="orange-text">{{ story.rhythm.peakMonthName }}</span>最亮。</h2>
+              <h2 class="display" data-reveal v-reveal><span class="orange-text">{{ story.rhythm.peakMonthName }}</span>，<br />你拍得最多</h2>
               <div class="rhythm-aside" data-reveal v-reveal="0.1">
                 <p>{{ story.rhythm.aside }}</p>
                 <div class="rhythm-peak"><span>年度峰值</span><strong>{{ story.rhythm.peakLabel }}</strong></div>
@@ -353,7 +346,7 @@
                 <div class="chart-readout" aria-live="polite">
                   <span class="readout-month"><b>{{ pad2(currentMonth.m) }}</b><i>月</i></span>
                   <div class="readout-copy">
-                    <strong>{{ currentMonth.count }} 张</strong>
+                    <strong>{{ fmt(currentMonth.count) }} 张</strong>
                     <p>{{ currentMonth.note }}</p>
                   </div>
                 </div>
@@ -373,12 +366,12 @@
                   :class="{ 'is-active': activeMonth === i }"
                   :style="{ '--h': barHeight(d.count), '--i': i }"
                   :aria-pressed="activeMonth === i"
-                  :aria-label="`${d.m}月，拍下 ${d.count} 张照片`"
+                  :aria-label="`${d.m}月，拍下 ${fmt(d.count)} 张照片`"
                   @mouseenter="activeMonth = i"
                   @focus="activeMonth = i"
                   @click="activeMonth = i"
                 >
-                  <span class="bar-track"><span class="bar-fill"><span class="bar-value">{{ d.count }}</span></span></span>
+                  <span class="bar-track"><span class="bar-fill"><span class="bar-value">{{ fmt(d.count) }}</span></span></span>
                   <span class="bar-month">{{ d.m }}月</span>
                 </button>
               </div>
@@ -447,7 +440,7 @@
                 <div class="story-meta"><span>MOST SEEN IN</span><strong>{{ activeColor.where }}</strong></div>
               </div>
             </div>
-            <blockquote class="palette-quote" data-reveal v-reveal>“你偏爱的不是某种颜色，<br />而是光线刚好落在生活上的那一秒。”</blockquote>
+            <blockquote class="palette-quote" data-reveal v-reveal>“你常拍什么，<br />相册就长什么样”</blockquote>
           </div>
         </section>
 
@@ -510,7 +503,7 @@
                       class="map-node"
                       :class="{ 'is-major': c.major, 'is-active': activeCityId === c.id }"
                       :style="{ left: `${(c.x / 1000) * 100}%`, top: `${(c.y / 620) * 100}%` }"
-                      :aria-label="`${c.name}，拍下 ${c.photos} 张照片`"
+                      :aria-label="`${c.name}，拍下 ${fmt(c.photos)} 张照片`"
                       :aria-pressed="activeCityId === c.id"
                       @click="selectCity(c.id)"
                     >
@@ -545,8 +538,8 @@
                 <div class="city-name-row"><h3>{{ activeCity.name }}</h3><span>{{ activeCity.en }}</span></div>
                 <p class="city-note">{{ activeCity.note }}</p>
                 <div class="city-stats">
-                  <div><span>记录 / DAYS</span><strong>{{ activeCity.days }} 天</strong></div>
-                  <div><span>拍下 / FRAMES</span><strong>{{ activeCity.photos }} 张</strong></div>
+                  <div><span>记录 / DAYS</span><strong>{{ fmt(activeCity.days) }} 天</strong></div>
+                  <div><span>拍下 / FRAMES</span><strong>{{ fmt(activeCity.photos) }} 张</strong></div>
                   <div><span>占比 / SHARE</span><strong>{{ activeCity.share }}%</strong></div>
                 </div>
                 <div class="city-tags"><span v-for="t in activeCity.tags" :key="t">#{{ t }}</span></div>
@@ -576,9 +569,9 @@
               </div>
             </header>
             <div class="photo-head">
-              <h2 class="display" data-reveal v-reveal>有些照片，<br />值得被再看见一次。</h2>
+              <h2 class="display" data-reveal v-reveal>这几张，<br />想再给你看看</h2>
               <p data-reveal v-reveal="0.1">
-                从 <strong>{{ fmt(story.totals.photos) }}</strong> 张里，选出了 <strong>{{ story.photos.selectedCount }}</strong> 张。它们不一定最完美，却最像你的 {{ year }}。
+                从 <strong>{{ fmt(story.totals.photos) }}</strong> 张里选了 <strong>{{ story.photos.selectedCount }}</strong> 张，不一定最完美，但很像你的 {{ year }}
               </p>
             </div>
             <article class="feature">
@@ -615,14 +608,14 @@
                 <p class="eyebrow">THE PHOTO OF THE YEAR · NO. 01</p>
                 <p class="feature-date">{{ story.photos.feature.dateLine }}</p>
                 <h3 v-html="story.photos.feature.titleHtml"></h3>
-                <p class="feature-desc">{{ story.photos.feature.desc }}</p>
+                <p v-if="story.photos.feature.desc && story.photos.feature.desc !== story.photos.feature.title" class="feature-desc">{{ story.photos.feature.desc }}</p>
                 <div class="feature-exif"><span v-for="x in story.photos.feature.exif" :key="x">{{ x }}</span></div>
                 <div class="feature-foot"><span v-for="(x, i) in story.photos.feature.foot" :key="i" v-html="x"></span></div>
-                <p class="feature-note">— {{ story.photos.feature.note }}</p>
+                <p v-if="story.photos.feature.note" class="feature-note">— {{ story.photos.feature.note }}</p>
               </div>
             </article>
             <div v-if="story.photos.gallery.length" class="also-head" data-reveal v-reveal>
-              <h3>还有 {{ story.photos.gallery.length }} 张，也舍不得删。</h3>
+              <h3>还有 {{ story.photos.gallery.length }} 张，也舍不得删</h3>
               <span>点击查看 · 手机端可左右滑动</span>
             </div>
             <div v-if="story.photos.gallery.length" class="gallery" aria-label="其他年度入选照片">
@@ -646,7 +639,7 @@
                 </span>
                 <span class="gallery-meta"><span>{{ g.date }}</span><span># {{ g.tag }}</span></span>
                 <h4>{{ g.title }}</h4>
-                <p>{{ g.desc }}</p>
+                <p v-if="g.desc && g.desc !== g.title">{{ g.desc }}</p>
               </div>
             </div>
           </div>
@@ -663,8 +656,8 @@
               </div>
             </header>
             <div class="persona-head">
-              <h2 class="display" data-reveal v-reveal>镜头不会说谎。<br />它替你认出了自己。</h2>
-              <p data-reveal v-reveal="0.1">基于 {{ fmt(story.totals.photos) }} 张照片的评分、标签、色彩与拍摄时间，我们把你读成——</p>
+              <h2 class="display" data-reveal v-reveal>从照片里，<br />看看你是哪种拍摄者</h2>
+              <p data-reveal v-reveal="0.1">翻了翻这一年的照片，大概是这样——</p>
             </div>
             <div class="persona-ticket" data-reveal v-reveal>
               <div class="ticket-left">
@@ -722,9 +715,9 @@
             </header>
             <div class="outro-copy">
               <p class="outro-kicker" data-reveal v-reveal>TO BE CONTINUED, {{ year + 1 }}</p>
-              <h2 class="display" data-reveal v-reveal="0.06">{{ year }} 已经冲洗完成。<br />{{ year + 1 }}，<em>继续按下快门。</em></h2>
+              <h2 class="display" data-reveal v-reveal="0.06">{{ year }} 翻完了<br />{{ year + 1 }}，<em>接着拍</em></h2>
               <p class="outro-text" data-reveal v-reveal="0.12">
-                不必拍得更好，也不用去更远的地方。只要继续在场，继续对一片晚霞心动，继续把普通的一天，留成以后会想念的一天。
+                不用特意拍得更好，也不用跑得更远，遇到想拍的按一下快门就行
               </p>
               <div class="outro-cta" data-reveal v-reveal="0.18">
                 <button class="btn btn-dark" type="button" @click="openPoster">
@@ -737,7 +730,7 @@
                   <span>翻看 2025 历史报告</span><span class="btn-icon" aria-hidden="true">→</span>
                 </router-link>
               </div>
-              <p class="outro-sign" data-reveal v-reveal="0.24">—— TrailSnap，和你的 {{ year }}</p>
+              <p class="outro-sign" data-reveal v-reveal="0.24">—— TrailSnap · {{ year }} 年度报告</p>
             </div>
             <div class="closing-strip" :aria-label="`写给 ${year + 1} 的六个小愿望`">
               <div class="strip-track">
@@ -790,7 +783,7 @@
           <div v-if="currentLightbox" class="lb-caption">
             <div class="lb-meta">{{ currentLightbox.meta }}</div>
             <h3>{{ currentLightbox.title }}</h3>
-            <p>{{ currentLightbox.desc }}</p>
+            <p v-if="currentLightbox.desc && currentLightbox.desc !== currentLightbox.title">{{ currentLightbox.desc }}</p>
           </div>
           <button class="lb-nav lb-next" type="button" aria-label="下一张照片" @click="stepLightbox(1)">→</button>
         </div>
@@ -936,7 +929,7 @@ const loadReport = async (requestedYear?: number) => {
     const target = wanted && years.value.includes(wanted) ? wanted : (info.latestYear ?? years.value[0]);
     const data = await getAnnualStory(target);
     if (!data) {
-      errorMessage.value = '这一年的照片暂时还不够生成年度报告，换一年试试看。';
+      errorMessage.value = '这一年的照片还不太够，暂时生成不了年度报告，换一年试试';
       return;
     }
     story.value = data;
@@ -945,8 +938,8 @@ const loadReport = async (requestedYear?: number) => {
     console.error('[annual-report] load failed', err);
     errorMessage.value =
       err?.response?.status === 404
-        ? '这一年的照片暂时还不够生成年度报告，换一年试试看。'
-        : '网络开了个小差，年度报告没能加载出来，请稍后再试。';
+        ? '这一年的照片还不太够，暂时生成不了年度报告，换一年试试'
+        : '网络好像断了一下，请稍后再试';
   } finally {
     loading.value = false;
   }
@@ -974,6 +967,10 @@ const switchYear = (y: number) => {
   if (y === year.value) return;
   router.replace({ query: { ...route.query, year: String(y) } }).catch(() => undefined);
   loadReport(y);
+};
+
+const onYearChange = (e: Event) => {
+  switchYear(Number((e.target as HTMLSelectElement).value));
 };
 
 const goHome = () => {
@@ -1859,22 +1856,65 @@ onBeforeUnmount(() => {
   margin-bottom: 22px;
   position: relative;
   z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
   max-width: 100%;
-  flex-wrap: wrap;
+  padding: 5px 7px 5px 16px;
+  border-radius: 100px;
+  background: rgba(250, 246, 238, .82);
+  border: 1px solid rgba(22, 20, 17, .12);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .04em;
+  color: var(--ink-2);
 }
-.hero-year-switch button {
-  flex: 0 0 auto;
+.year-switch-label {
+  opacity: .58;
   white-space: nowrap;
+}
+.hero-year-switch select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 30px;
+  padding: 0 30px 0 14px;
+  border: 0;
+  border-radius: 100px;
+  background: var(--ink);
+  color: var(--paper-3);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.hero-year-switch::after {
+  content: "▾";
+  position: absolute;
+  right: 17px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--paper-3);
+  font-size: 10px;
+  pointer-events: none;
+}
+.hero-year-switch select:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
 }
 @media (max-width: 720px) {
   .hero-year-switch {
-    gap: 4px;
-    padding: 4px;
-  }
-  .hero-year-switch button {
-    height: 28px;
-    padding: 0 10px;
+    margin-bottom: 16px;
+    padding: 4px 4px 4px 12px;
+    gap: 7px;
     font-size: 10px;
+  }
+  .hero-year-switch select {
+    height: 28px;
+    padding: 0 27px 0 12px;
+  }
+  .hero-year-switch::after {
+    right: 13px;
   }
 }
 .poster-preview {

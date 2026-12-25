@@ -16,23 +16,23 @@ export interface PosterStyleMeta {
 export const POSTER_STYLES: Record<PosterStyleId, PosterStyleMeta> = {
   classic: {
     name: '经典编辑',
-    title: (year) => `把 ${year}，<br>装进一张海报。`,
-    blurb: '经典编辑风：年度数据、节律、色板、城市与影像人格，一张克制耐看的总览。',
+    title: (year) => `把 ${year}，<br>装进一张海报`,
+    blurb: '年度数据、节律、色板、城市和人格，一张看完',
   },
   midnight: {
     name: '午夜银幕',
-    title: () => '把最亮的那一格，<br>放大看。',
-    blurb: '深夜电影感：年度照片当主视觉，配月度节律、年度色板与城市足迹。',
+    title: () => '把最亮的那一格，<br>放大看看',
+    blurb: '用年度照片做主图，配上月度节律、年度色板和城市足迹',
   },
   gazette: {
     name: '数据小报',
-    title: (year) => `把 ${year}，<br>拆成一份小报。`,
-    blurb: '信息量最满：月份柱状图、城市榜、色板、节奏数据与人格雷达一张收齐。',
+    title: (year) => `把 ${year}，<br>做成一份数据小报`,
+    blurb: '月份柱状图、城市榜、色板、节奏数据和人格雷达都在这里',
   },
   road: {
     name: '公路胶片',
-    title: () => '把旅途，<br>剪成一卷胶片。',
-    blurb: '旅行手账感：拍立得年度照片、胶片拼贴、车票与城市榜，适合发给同行的人。',
+    title: () => '把旅途，<br>剪成一卷胶片',
+    blurb: '拍立得年度照片、胶片拼贴、车票和城市榜，适合发给同行的人',
   },
 };
 
@@ -139,6 +139,20 @@ export async function renderAnnualStoryPoster(
     while (s.length > 1 && ctx.measureText(`${s}…`).width > maxW) s = s.slice(0, -1);
     return `${s}…`;
   };
+  const fitJoin = (items: string[], maxW: number, font: string, sep = ' · ') => {
+    ctx.save();
+    ctx.font = font;
+    let out = '';
+    for (const item of items) {
+      const next = out ? `${out}${sep}${item}` : item;
+      if (ctx.measureText(next).width > maxW) break;
+      out = next;
+    }
+    if (!out && items.length) out = clip(items[0], maxW);
+    ctx.restore();
+    return out;
+  };
+  const withUnit = (it: { val: string; unit: string }) => `${it.val}${it.unit === '张' ? ' ' : ''}${it.unit}`;
   const grain = (seed: number, rgb: string, k = 1) => {
     let sd = (Number(`${year}1231`) + seed) >>> 0;
     const rnd = () => {
@@ -213,7 +227,7 @@ export async function renderAnnualStoryPoster(
         ctx.fillStyle = peak ? (o.peak || ORANGE) : (o.bar || 'rgba(21,19,16,.8)');
         ctx.fillRect(bx, yBase - bh, bw, bh);
         if (peak) {
-          label(String(m.count), bx + bw / 2, yBase - bh - 10, o.valueFont || `500 17px ${MONO}`, ORANGE, 'center');
+          label(fmt(m.count), bx + bw / 2, yBase - bh - 10, o.valueFont || `500 17px ${MONO}`, ORANGE, 'center');
         }
       }
       label(
@@ -326,14 +340,14 @@ export async function renderAnnualStoryPoster(
     label(`TRAILSNAP / ${year} 年度相册报告`, 92, 92, `500 23px ${MONO}`, INK);
     label(`${D.hero.volume} / NO. 001`, 1000, 92, `400 20px ${MONO}`, 'rgba(21,19,16,.62)', 'right');
     heavy(String(year), 72, 390, `900 250px ${PLAY}`, INK, 5);
-    heavy('把日子，', 82, 506, `900 76px ${SERIF}`, INK, 1.6);
+    heavy('这一年，', 82, 506, `900 76px ${SERIF}`, INK, 1.6);
     let tx = 84;
     ctx.save();
     ctx.font = `900 76px ${SERIF}`;
     ctx.textBaseline = 'alphabetic';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 1.6;
-    [['拍成', INK], ['胶片', ORANGE], ['。', INK]].forEach((pair) => {
+    [['都在', INK], ['这里', ORANGE]].forEach((pair) => {
       ctx.fillStyle = pair[1];
       ctx.strokeStyle = pair[1];
       ctx.strokeText(pair[0], tx, 592);
@@ -368,9 +382,9 @@ export async function renderAnnualStoryPoster(
     ctx.fill();
     const rh = D.rhythm.insights || [];
     const facts = [
-      [`${D.rhythm.peakMonthName} · ${D.rhythm.peakCount} 张`, `年度峰值月 · 占全年 ${D.rhythm.peakShare}%`],
-      [rh[0] ? `${rh[0].b} · ${rh[0].val}${rh[0].unit}` : '—', '最爱的快门时刻'],
-      [`周末 · ${rh[2] ? `${rh[2].val}${rh[2].unit}` : '—'}`, '照片拍在周六与周日'],
+      [`${D.rhythm.peakMonthName} · ${fmt(D.rhythm.peakCount)} 张`, `年度峰值月 · 占全年 ${D.rhythm.peakShare}%`],
+      [rh[0] ? `${rh[0].b} · ${withUnit(rh[0])}` : '—', '最爱的快门时刻'],
+      [`周末 · ${rh[2] ? withUnit(rh[2]) : '—'}`, '照片拍在周六与周日'],
     ];
     [104, 404, 704].forEach((fx, i) => {
       heavy(facts[i][0], fx, 828, `900 29px ${SERIF}`, i === 0 ? ORANGE : INK, 0.8);
@@ -417,7 +431,7 @@ export async function renderAnnualStoryPoster(
     ctx.stroke();
     const quoteC = `“${D.persona.quote}”`;
     heavy(quoteC, 540, 1290, fitFont(quoteC, 900, '700', SERIF, 30), INK, 0.8, 'center');
-    heavy(`${nextYear}，继续按下快门。`, 84, 1362, `900 31px ${SERIF}`, INK, 1.2);
+    heavy(`${nextYear}，接着拍`, 84, 1362, `900 31px ${SERIF}`, INK, 1.2);
     label('TRAILSNAP · MEMORY LAB', 996, 1360, `400 16px ${MONO}`, 'rgba(21,19,16,.62)', 'right');
   } else if (style === 'midnight') {
     const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -482,7 +496,7 @@ export async function renderAnnualStoryPoster(
       [fmt(D.totals.photos), '张照片 · PHOTOS'],
       [String(D.totals.cities), '座城市 · CITIES'],
       [fmt(D.totals.distanceKm), '公里 · ON THE ROAD'],
-      [D.rhythm.peakMonthName, `${D.rhythm.peakCount} 张 · 峰值月 PEAK`],
+      [D.rhythm.peakMonthName, `${fmt(D.rhythm.peakCount)} 张 · 峰值月 PEAK`],
     ];
     mstat.forEach((s, i) => {
       const sx = 64 + i * 244;
@@ -500,15 +514,15 @@ export async function renderAnnualStoryPoster(
     label(palNames, 64, 1228, fitFont(palNames, 472, '400', SANS, 15), 'rgba(243,234,217,.66)');
     label('THE TRAIL / 城市足迹', 588, 1158, `500 15px ${MONO}`, ORANGE);
     const clM = D.cities.list || [];
-    const top4 = clM.slice(0, 4).map((c) => `${c.name} ${c.photos}`).join(' · ');
-    const restC = clM.slice(4).map((c) => `${c.name} ${c.photos}`).join(' · ');
-    label(top4 || '—', 588, 1192, fitFont(top4 || '—', 428, '500', SANS, 19), CREAM);
+    const top4 = fitJoin(clM.slice(0, 4).map((c) => `${c.name} ${fmt(c.photos)}`), 428, `500 19px ${SANS}`);
+    const restC = fitJoin(clM.slice(4).map((c) => `${c.name} ${fmt(c.photos)}`), 428, `400 16px ${SANS}`);
+    label(top4 || '—', 588, 1192, `500 19px ${SANS}`, CREAM);
     label(restC || `${D.totals.tickets || 0} 张车票`, 588, 1222, `400 16px ${SANS}`, 'rgba(243,234,217,.60)');
     ctx.fillStyle = 'rgba(243,234,217,.16)';
     ctx.fillRect(64, 1256, 952, 1.5);
     const quoteM = `“${D.persona.quote}”`;
     heavy(quoteM, 64, 1308, fitFont(quoteM, 920, '700', SERIF, 34), CREAM, 1);
-    heavy(`${nextYear}，继续按下快门。`, 64, 1378, `900 29px ${SERIF}`, 'rgba(243,234,217,.92)', 1);
+    heavy(`${nextYear}，接着拍`, 64, 1378, `900 29px ${SERIF}`, 'rgba(243,234,217,.92)', 1);
     const footR = `TRAILSNAP · MEMORY LAB  ·  ${D.totals.tickets} 张车票 / ${fmt(D.totals.distanceKm)} KM`;
     label(footR, 1016, 1376, `400 14px ${MONO}`, 'rgba(243,234,217,.50)', 'right');
   } else if (style === 'gazette') {
@@ -523,7 +537,7 @@ export async function renderAnnualStoryPoster(
     ctx.fillStyle = 'rgba(21,19,16,.4)';
     ctx.fillRect(L, 90, CW, 1.2);
     const h1 = `${fmt(D.totals.photos)} 张照片，`;
-    const h2 = `${D.totals.cities} 座城市，${fmt(D.totals.distanceKm)} 公里。`;
+    const h2 = `${D.totals.cities} 座城市，${fmt(D.totals.distanceKm)} 公里`;
     heavy(h1, L, 166, fitFont(h1, 620, '900', SERIF, 54), INK, 1.6);
     heavy(h2, L, 232, fitFont(h2, 640, '900', SERIF, 54), INK, 1.6);
     heavy(String(year), R, 228, `900 118px ${PLAY}`, ORANGE, 2.5, 'right');
@@ -547,7 +561,7 @@ export async function renderAnnualStoryPoster(
     ctx.fillRect(L, 406, CW, 1.2);
     label('01 / 月度快门 MONTHLY SHUTTERS', L, 446, `500 17px ${MONO}`, INK);
     const peakM = D.months[D.rhythm.peakIdx] || D.months.reduce((a, b) => (b.count > a.count ? b : a));
-    label(`PEAK ${pad2(peakM.m)} · ${peakM.count} 张（${D.rhythm.peakShare}%）`, R, 446, `500 14px ${SANS}`, ORANGE, 'right');
+    label(`PEAK ${pad2(peakM.m)} · ${fmt(peakM.count)} 张（${D.rhythm.peakShare}%）`, R, 446, `500 14px ${SANS}`, ORANGE, 'right');
     ctx.save();
     ctx.setLineDash([4, 8]);
     ctx.strokeStyle = 'rgba(21,19,16,.18)';
@@ -583,9 +597,9 @@ export async function renderAnnualStoryPoster(
     label('04 / 节奏 RHYTHM', L, 952, `500 17px ${MONO}`, INK);
     const rh2 = D.rhythm.insights || [];
     const rhythmRows = [
-      rh2[0] ? [rh2[0].b, `${rh2[0].val}${rh2[0].unit}`, '峰值时刻，照片拍在这一小时'] : null,
-      rh2[1] ? [rh2[1].b, `${rh2[1].val}${rh2[1].unit}`, '最忙的一天，全年最密集记录'] : null,
-      rh2[2] ? ['周末', `${rh2[2].val}${rh2[2].unit}`, '照片拍在周六和周日'] : null,
+      rh2[0] ? [rh2[0].b, withUnit(rh2[0]), '这一小时拍得最多'] : null,
+      rh2[1] ? [rh2[1].b, withUnit(rh2[1]), '拍得最多的一天'] : null,
+      rh2[2] ? ['周末', withUnit(rh2[2]), '照片拍在周末'] : null,
     ].filter(Boolean) as string[][];
     rhythmRows.forEach((r, i) => {
       const ry = 990 + i * 34;
@@ -595,7 +609,11 @@ export async function renderAnnualStoryPoster(
       ctx.fill();
       heavy(r[0], L + 20, ry, `700 21px ${MONO}`, ORANGE, 0.4);
       heavy(r[1], 186, ry, `900 24px ${PLAY}`, INK, 0.8);
-      label(r[2], 288, ry - 1, `400 16px ${SANS}`, INK2);
+      ctx.save();
+      ctx.font = `900 24px ${PLAY}`;
+      const vw = ctx.measureText(r[1]).width;
+      ctx.restore();
+      label(r[2], 186 + vw + 16, ry - 1, `400 16px ${SANS}`, INK2);
     });
     label('03 / 城市足迹 CITIES', 560, 728, `500 17px ${MONO}`, INK);
     label('BY FRAMES', R, 728, `400 13px ${MONO}`, INK2, 'right');
@@ -603,7 +621,7 @@ export async function renderAnnualStoryPoster(
     const maxP = Math.max(1, ...cl2.map((c) => c.photos));
     cl2.forEach((c, i) => {
       const ry = 772 + i * 38, bx = 628, bwMax = 316;
-      heavy(c.name, 560, ry, `700 18px ${SANS}`, INK, 0.5);
+      heavy(c.name, 560, ry, fitFont(c.name, 58, '700', SANS, 18, 11), INK, 0.5);
       ctx.fillStyle = 'rgba(21,19,16,.08)';
       roundedRect(ctx, bx, ry - 14, bwMax, 11, 3);
       ctx.fill();
@@ -611,7 +629,7 @@ export async function renderAnnualStoryPoster(
       ctx.fillStyle = i === 0 ? ORANGE : 'rgba(21,19,16,.78)';
       roundedRect(ctx, bx, ry - 14, bw, 11, 3);
       ctx.fill();
-      label(String(c.photos), R, ry - 2, `500 16px ${MONO}`, INK, 'right');
+      label(fmt(c.photos), R, ry - 2, `500 16px ${MONO}`, INK, 'right');
     });
     label(D.cities.legendText || '', 560, 1044, fitFont(D.cities.legendText || '', 460, '400', SANS, 15), INK2);
     ctx.fillStyle = 'rgba(21,19,16,.28)';
@@ -634,7 +652,7 @@ export async function renderAnnualStoryPoster(
     });
     ctx.fillStyle = 'rgba(21,19,16,.45)';
     ctx.fillRect(L, 1362, CW, 1.2);
-    heavy(`${nextYear}，继续按下快门。`, L, 1394, `900 26px ${SERIF}`, INK, 1);
+    heavy(`${nextYear}，接着拍`, L, 1394, `900 26px ${SERIF}`, INK, 1);
     label('TRAILSNAP · MEMORY LAB · 数据由本地相册自动计算', R, 1392, `400 13px ${MONO}`, INK2, 'right');
   } else {
     const IMG_F = roadImgs?.[0] || null;
@@ -676,7 +694,7 @@ export async function renderAnnualStoryPoster(
     ctx.textBaseline = 'alphabetic';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 1.6;
-    [['一卷', INK], ['胶片', ORANGE], ['。', INK]].forEach((pair) => {
+    [['一卷', INK], ['胶片', ORANGE]].forEach((pair) => {
       ctx.fillStyle = pair[1];
       ctx.strokeStyle = pair[1];
       ctx.strokeText(pair[0], rx2, 378);
@@ -771,11 +789,11 @@ export async function renderAnnualStoryPoster(
     label(rtags, 64, 1128, fitFont(rtags, 470, '400', SANS, 18), INK2);
     label('THE TRAIL / 城市足迹', 588, 982, `500 16px ${MONO}`, ORANGE);
     const rcl = D.cities.list || [];
-    const r1 = rcl.slice(0, 4).map((c) => `${c.name} ${c.photos}`).join(' · ');
-    const r2 = rcl.slice(4).map((c) => `${c.name} ${c.photos}`).join(' · ');
-    label(r1 || '—', 588, 1018, fitFont(r1 || '—', 430, '500', SANS, 18), INK);
+    const r1 = fitJoin(rcl.slice(0, 4).map((c) => `${c.name} ${fmt(c.photos)}`), 430, `500 18px ${SANS}`);
+    const r2 = fitJoin(rcl.slice(4).map((c) => `${c.name} ${fmt(c.photos)}`), 430, `400 16px ${SANS}`);
+    label(r1 || '—', 588, 1018, `500 18px ${SANS}`, INK);
     label(r2 || '—', 588, 1048, `400 16px ${SANS}`, INK2);
-    const r3 = `${D.totals.tickets} 张车票 · ${fmt(D.totals.distanceKm)} 公里 · ${D.totals.unlocated} 张未记录地点`;
+    const r3 = `${fmt(D.totals.tickets)} 张车票 · ${fmt(D.totals.distanceKm)} 公里 · ${fmt(D.totals.unlocated)} 张未记录地点`;
     label(r3, 588, 1082, fitFont(r3, 430, '400', SANS, 16), INK2);
     ctx.fillStyle = 'rgba(21,19,16,.22)';
     ctx.fillRect(64, 1152, 952, 1.2);
@@ -785,7 +803,7 @@ export async function renderAnnualStoryPoster(
     label('COLOR PALETTE', 1016, 1234, `400 13px ${MONO}`, 'rgba(21,19,16,.55)', 'right');
     ctx.fillStyle = 'rgba(21,19,16,.25)';
     ctx.fillRect(64, 1272, 952, 1.5);
-    const roadLine = `${year} 冲洗完成，${nextYear} 继续出发。`;
+    const roadLine = `${year} 年度报告，${nextYear} 接着拍`;
     heavy(roadLine, 64, 1338, fitFont(roadLine, 850, '900', SERIF, 44), INK, 1.4);
     ctx.beginPath();
     ctx.arc(980, 1322, 27, 0, Math.PI * 2);
