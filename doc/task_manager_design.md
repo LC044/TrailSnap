@@ -12,11 +12,11 @@
 
 ```mermaid
 graph TD
-    Client[客户端/API] -->|请求任务| TM[TaskManager (Producer)]
-    TM -->|写入 (PENDING)| DB[(PostgreSQL Task Table)]
+    Client[客户端/API] -->|请求任务| TM["TaskManager (Producer)"]
+    TM -->|"写入 (PENDING)"| DB[(PostgreSQL Task Table)]
     
-    TW[TaskWorker (Consumer)] -->|轮询 (Poll)| DB
-    TW -->|锁定 (PROCESSING)| DB
+    TW["TaskWorker (Consumer)"] -->|"轮询 (Poll)"| DB
+    TW -->|"锁定 (PROCESSING)"| DB
     
     subgraph Execution Pools
         TW -->|IO任务| ThreadPool[ThreadPoolExecutor]

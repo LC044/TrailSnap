@@ -6,10 +6,10 @@ TrailSnap 采用典型的前后端分离架构，由前端展示层、后端服�
 
 ```mermaid
 flowchart TD
-    User[用户浏览器] -->|HTTP/HTTPS| FE[前端应用 (Vue 3 + Vite)]
+    User[用户浏览器] -->|HTTP/HTTPS| FE["前端应用 (Vue 3 + Vite)"]
 
     subgraph Frontend_Layer[前端展示层]
-      FE -->|Axios / REST| API8000[后端服务 (FastAPI, :8000)]
+      FE -->|Axios / REST| API8000["后端服务 (FastAPI, :8000)"]
       FE -->|Pinia| Store[全局状态管理]
       FE -->|ElementPlus| UI[UI组件库]
     end
@@ -20,14 +20,14 @@ flowchart TD
       Services -->|ORM| DBConn[SQLAlchemy]
       Services -->|文件操作| FS[文件系统]
       Services -->|异步任务| TM[TaskManager]
-      TM -->|HTTP 调用| AI8001[AI 微服务 (FastAPI, :8001)]
+      TM -->|HTTP 调用| AI8001["AI 微服务 (FastAPI, :8001)"]
     end
 
     subgraph AI_Service[AI 微服务]
       AI8001 --> OCR[PaddleOCR]
       AI8001 --> Face[InsightFace]
       AI8001 --> OD[对象检测]
-      AI8001 --> Ticket[车票识别(YOLO+OCR)]
+      AI8001 --> Ticket["车票识别(YOLO+OCR)"]
     end
 
     subgraph Data_Layer[数据层]

@@ -1,0 +1,24 @@
+name: Mermaid lint
+
+on:
+  pull_request:
+    paths:
+      - '**/*.md'
+      - '.github/workflows/mermaid-lint.yml'
+  push:
+    branches: [master]
+    paths:
+      - '**/*.md'
+      - '.github/workflows/mermaid-lint.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  mermaid-lint:
+    name: Mermaid diagrams parse
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jasonworden/mermaid-lint-action@2d000e1499185fc65d0f3cda77fd94b391367beb # v1.5.0
