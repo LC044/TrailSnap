@@ -1,0 +1,5 @@
+# 本地导出与生成产物，不随仓库提交
+exports/
+report-data.json
+curation.json
+poster-previews/
