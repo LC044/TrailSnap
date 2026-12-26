@@ -18,6 +18,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from sqlalchemy import Date, and_, desc, func, or_
 from sqlalchemy.orm import Session, joinedload
 
+from app.db.models.face import Face, FaceIdentity
 from app.db.models.image_description import ImageDescription
 from app.db.models.photo import FileType, ImageType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
@@ -1049,6 +1050,90 @@ def build_annual_wall(db: Session, user_id: Any, year: int) -> Optional[Dict[str
     return {"year": year, "wall": wall}
 
 
+_PERSON_PLACEHOLDER_NAMES = {"未命名", "未知", "无名", "人物", "陌生人", "未识别", "unknown"}
+
+
+def _build_person(
+    db: Session, user_id: Any, year: int, photos: List[Dict[str, Any]],
+    renderer: "_PhotoRenderer", n: int,
+) -> Optional[Dict[str, Any]]:
+    """The most-photographed named person of the year, framed as a relationship.
+
+    Returns ``None`` when the library has no named face identities (or too few
+    frames of one person), so the chapter simply does not appear.
+    """
+    start, end = datetime(year, 1, 1), datetime(year + 1, 1, 1)
+    rows = (
+        db.query(Face.photo_id, FaceIdentity.id, FaceIdentity.identity_name)
+        .join(FaceIdentity, FaceIdentity.id == Face.face_identity_id)
+        .join(Photo, Photo.id == Face.photo_id)
+        .filter(
+            Photo.owner_id == user_id,
+            Photo.is_deleted.is_(False),
+            Photo.is_public.is_(True),
+            Photo.photo_time >= start,
+            Photo.photo_time < end,
+            Photo.file_type != FileType.video,
+            Face.is_deleted.is_(False),
+            FaceIdentity.is_deleted.is_(False),
+            FaceIdentity.is_hidden.is_(False),
+            FaceIdentity.identity_name.isnot(None),
+            FaceIdentity.identity_name != "",
+        )
+        .all()
+    )
+    if not rows:
+        return None
+    by_id = {p["id"]: p for p in photos}
+    groups: Dict[str, Dict[str, Any]] = {}
+    for pid, iid, name in rows:
+        pid = str(pid)
+        if pid not in by_id:
+            continue
+        clean = (name or "").strip()
+        if not clean or clean.lower() in _PERSON_PLACEHOLDER_NAMES:
+            continue
+        g = groups.setdefault(str(iid), {"name": clean, "pids": set()})
+        g["pids"].add(pid)
+    if not groups:
+        return None
+    top = max(groups.values(), key=lambda g: len(g["pids"]))
+    sub = [by_id[pid] for pid in top["pids"]]
+    photo_count = len(sub)
+    if photo_count < 3:
+        return None
+    days = len({p["dateKey"] for p in sub})
+    city_counts = _count_by([p for p in sub if p.get("city")], lambda p: _short_city(p["city"]))
+    cities = [c for c, _ in city_counts[:4]]
+    top_city = cities[0] if cities else ""
+    share = _round1(photo_count / n * 100) if n else 0
+    ranked_sub = sorted(sub, key=lambda p: (-_score_photo(p), p["dateDot"], p["id"]))
+    name = top["name"]
+    lines = [
+        f"有 {_fmt(photo_count)} 张照片里，都有 TA 的身影",
+        f"有 {_fmt(days)} 天，TA 出现在你的镜头里",
+    ]
+    if len(cities) > 1:
+        lines.append(f"你们一起出现在 {_fmt(len(cities))} 座城市，最多的是{top_city}")
+    elif top_city:
+        lines.append(f"这些照片大多拍在{top_city}")
+    lines.append(f"TA 占了你这一年照片的 {share}%")
+    return {
+        "name": name,
+        "photoCount": photo_count,
+        "days": days,
+        "cityCount": len(cities),
+        "cities": cities,
+        "topCity": top_city,
+        "share": share,
+        "cover": renderer.asset(ranked_sub[0]),
+        "gallery": [renderer.asset(p) for p in ranked_sub[1:4]],
+        "lede": f"这一年，{name} 是你镜头里最常出现的人",
+        "lines": lines,
+        "quote": "镜头不会说谎，你拍得最多的人，就是你最在意的人",
+    }
+
+
 def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[str, Any]]:
     """Assemble the complete annual story payload for one user and year."""
     photos, videos = _load_photos(db, user_id, year)
@@ -1144,6 +1229,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         days = len({p["dateKey"] for p in sub})
         first_date = min(p["dateKey"] for p in sub)
         short = _short_city(name)
+        cover_p = max(sub, key=lambda p: (_score_photo(p), p["dateDot"]))
         city_list.append({
             "id": short, "name": short, "rawName": name, "province": sub[0].get("province") or "",
             "en": CITY_EN_MAP.get(short) or CITY_EN_MAP.get(name) or "CITY",
@@ -1151,6 +1237,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "firstDate": first_date[5:].replace("-", "."),
             "passing": len(sub) < CITY_STORY_MIN_PHOTOS,
             "share": _round1(len(sub) / n * 100),
+            "cover": renderer.asset(cover_p),
         })
     located_count = sum(c["photos"] for c in city_list)
     unlocated = n - located_count
@@ -1659,7 +1746,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "mapCoord": f"{north['lat']:.1f}°N / {east['lng']:.1f}°E",
             "legendText": legend_text,
             "list": [
-                {k: c[k] for k in ("id", "name", "en", "x", "y", "pos", "lx", "ly", "major", "photos", "days", "share", "coord", "note", "firstDate", "passing")} | {"tags": c["tags"] or ["日常"]}
+                {k: c[k] for k in ("id", "name", "en", "x", "y", "pos", "lx", "ly", "major", "photos", "days", "share", "coord", "note", "firstDate", "passing")} | {"tags": c["tags"] or ["日常"], "cover": c.get("cover")}
                 for c in city_list
             ],
             "defaultId": default_city["id"], "route": route,
@@ -1686,6 +1773,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "facts": persona_facts, "keywords": top_tags[:6], "quote": ptype["quote"],
             "disclaimer": "只是根据这一年的照片算出来的，图个乐就好",
         },
+        "person": _build_person(db, user_id, year, photos, renderer, n),
         "outro": {
             "footNote": f"© {year} TrailSnap · 基于你的本地相册数据生成 · 共 {_fmt(n)} 张照片",
             "strip": [
@@ -1835,4 +1923,55 @@ def build_year_compare(db: Session, user_id: Any, year: int) -> Dict[str, Any]:
         "year": year, "previousYear": previous,
         "current": current, "previous": prev_brief,
         "newCities": new_cities, "goneCities": gone_cities,
+    }
+
+
+def build_timeline(db: Session, user_id: Any) -> Dict[str, Any]:
+    """Cross-year retrospective: per-year briefs plus a Top-5 photo row each.
+
+    Powers the multi-year photo wall and the glowing timeline. Reuses the cached
+    entrance wall so a handful of years stay cheap to assemble.
+    """
+    years = sorted(available_years(db, user_id))  # ascending
+    # Keep the retrospective focused: the most recent 10 years that have photos,
+    # so a library spanning decades of stray frames still reads as a clean wall.
+    years = years[-10:]
+    items: List[Dict[str, Any]] = []
+    total_photos = 0
+    total_active = 0
+    for y in years:
+        brief = _year_brief(db, user_id, y)
+        wall_data = build_annual_wall_cached(db, user_id, y)
+        top: List[Dict[str, Any]] = []
+        if wall_data and wall_data.get("wall"):
+            for it in wall_data["wall"]["items"][:5]:
+                top.append({
+                    "src": it["src"],
+                    "width": it.get("width") or 1200,
+                    "height": it.get("height") or 900,
+                    "alt": it.get("alt") or f"{y} 年精选照片",
+                    "date": it.get("dateShort") or it.get("date") or "",
+                    "dateShort": it.get("dateShort") or "",
+                    "dateDot": it.get("dateDot") or "",
+                    "dateFull": "",
+                })
+        items.append({
+            "year": y,
+            "photos": brief["photos"],
+            "activeDays": brief["activeDays"],
+            "cities": brief["cities"],
+            "distanceKm": brief["distanceKm"],
+            "keywords": brief["keywords"],
+            "topPhotos": top,
+        })
+        total_photos += brief["photos"]
+        total_active += brief["activeDays"]
+    span_days = (datetime(years[-1] + 1, 1, 1) - datetime(years[0], 1, 1)).days if years else 0
+    return {
+        "years": items,
+        "yearCount": len(years),
+        "totalPhotos": total_photos,
+        "totalActiveDays": total_active,
+        "spanDays": span_days,
+        "latestYear": years[-1] if years else None,
     }

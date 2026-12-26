@@ -155,6 +155,7 @@ export interface AnnualStoryCity {
   note: string;
   firstDate: string;
   passing: boolean;
+  cover?: AnnualStoryAsset | null;
 }
 
 export interface AnnualStoryTicket {
@@ -243,6 +244,21 @@ export interface AnnualStoryOutro {
   shareText: string;
 }
 
+export interface AnnualStoryPerson {
+  name: string;
+  photoCount: number;
+  days: number;
+  cityCount: number;
+  cities: string[];
+  topCity: string;
+  share: number;
+  cover: AnnualStoryAsset;
+  gallery: AnnualStoryAsset[];
+  lede: string;
+  lines: string[];
+  quote: string;
+}
+
 export interface AnnualStoryData {
   meta: AnnualStoryMeta;
   totals: AnnualStoryTotals;
@@ -256,6 +272,7 @@ export interface AnnualStoryData {
   cities: AnnualStoryCities;
   photos: AnnualStoryPhotosChapter;
   persona: AnnualStoryPersona;
+  person?: AnnualStoryPerson | null;
   outro: AnnualStoryOutro;
 }
 
@@ -289,4 +306,23 @@ export interface AnnualStoryCompare {
   previous: AnnualStoryYearBrief | null;
   newCities: string[];
   goneCities: string[];
+}
+
+export interface AnnualStoryTimelineYear {
+  year: number;
+  photos: number;
+  activeDays: number;
+  cities: number;
+  distanceKm: number;
+  keywords: string[];
+  topPhotos: AnnualStoryAsset[];
+}
+
+export interface AnnualStoryTimeline {
+  years: AnnualStoryTimelineYear[];
+  yearCount: number;
+  totalPhotos: number;
+  totalActiveDays: number;
+  spanDays: number;
+  latestYear: number | null;
 }

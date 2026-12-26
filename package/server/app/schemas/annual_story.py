@@ -173,6 +173,7 @@ class AnnualStoryCity(BaseModel):
     note: str
     firstDate: str = ""
     passing: bool = False
+    cover: Optional[AnnualStoryAsset] = None
 
 
 class AnnualStoryTicket(BaseModel):
@@ -290,6 +291,23 @@ class AnnualStoryOutro(BaseModel):
     shareText: str
 
 
+class AnnualStoryPerson(BaseModel):
+    """The most-photographed named person of the year ("你和TA的2026")."""
+
+    name: str
+    photoCount: int
+    days: int
+    cityCount: int = 0
+    cities: List[str] = []
+    topCity: str = ""
+    share: float = 0
+    cover: AnnualStoryAsset
+    gallery: List[AnnualStoryAsset] = []
+    lede: str
+    lines: List[str] = []
+    quote: str = ""
+
+
 class AnnualStoryData(BaseModel):
     meta: AnnualStoryMeta
     totals: AnnualStoryTotals
@@ -303,6 +321,7 @@ class AnnualStoryData(BaseModel):
     cities: AnnualStoryCities
     photos: AnnualStoryPhotosChapter
     persona: AnnualStoryPersona
+    person: Optional[AnnualStoryPerson] = None
     outro: AnnualStoryOutro
 
 
@@ -338,3 +357,26 @@ class AnnualStoryCompare(BaseModel):
     previous: Optional[AnnualStoryYearBrief] = None
     newCities: List[str] = []
     goneCities: List[str] = []
+
+
+class AnnualStoryTimelineYear(BaseModel):
+    """One year on the multi-year wall / timeline."""
+
+    year: int
+    photos: int = 0
+    activeDays: int = 0
+    cities: int = 0
+    distanceKm: int = 0
+    keywords: List[str] = []
+    topPhotos: List[AnnualStoryAsset] = []
+
+
+class AnnualStoryTimeline(BaseModel):
+    """Cross-year retrospective: a photo wall row per year plus a glowing timeline."""
+
+    years: List[AnnualStoryTimelineYear] = []  # ascending
+    yearCount: int = 0
+    totalPhotos: int = 0
+    totalActiveDays: int = 0
+    spanDays: int = 0
+    latestYear: Optional[int] = None

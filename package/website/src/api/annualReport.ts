@@ -1,4 +1,4 @@
-import type { AnnualStoryCompare, AnnualStoryData, AnnualStoryWallPayload, AnnualStoryYears } from '@/types/annualStory';
+import type { AnnualStoryCompare, AnnualStoryData, AnnualStoryWallPayload, AnnualStoryYears, AnnualStoryTimeline } from '@/types/annualStory';
 import type {
   UserInfo,
   TimeMetrics,
@@ -55,6 +55,14 @@ export async function getAnnualStoryCompare(year?: number): Promise<AnnualStoryC
     params: year ? { year } : undefined,
     silentError: true,
   })) as unknown as ApiEnvelope<AnnualStoryCompare>;
+  return res.data ?? null;
+}
+
+/** Cross-year photo wall + timeline (per-year briefs and a Top-5 row each). */
+export async function getAnnualStoryTimeline(): Promise<AnnualStoryTimeline | null> {
+  const res = (await request.get<ApiEnvelope<AnnualStoryTimeline>>('/api/annual-report/story/timeline', {
+    silentError: true,
+  })) as unknown as ApiEnvelope<AnnualStoryTimeline>;
   return res.data ?? null;
 }
 

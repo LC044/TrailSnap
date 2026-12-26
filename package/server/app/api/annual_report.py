@@ -24,7 +24,7 @@ from app.schemas.annual_report import (
     MonthlyFrequency, RouteStats, DestinationStats, TripTypeDistribution,
     TransportAnalysisMetrics
 )
-from app.schemas.annual_story import AnnualStoryData, AnnualStoryYears, AnnualStoryCompare, AnnualStoryWallPayload
+from app.schemas.annual_story import AnnualStoryData, AnnualStoryYears, AnnualStoryCompare, AnnualStoryWallPayload, AnnualStoryTimeline
 from app.service import annual_story
 
 from app.crud import annual_report as crud_annual_report
@@ -580,3 +580,12 @@ def get_annual_story_compare(
         years = annual_story.available_years(db, current_user.id)
         year = years[0] if years else datetime.now().year
     return BaseResponse.success(annual_story.build_year_compare(db, current_user.id, year))
+
+
+@router.get("/story/timeline", response_model=BaseResponse[AnnualStoryTimeline])
+def get_annual_story_timeline(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Cross-year photo wall + timeline: per-year briefs and a Top-5 row each."""
+    return BaseResponse.success(annual_story.build_timeline(db, current_user.id))
