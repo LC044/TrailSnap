@@ -116,11 +116,11 @@ def test_absolute_folder_merges_indexed_and_legacy_rows(storage_db, tmp_path):
         Photo.is_deleted == False,
         clause,
     ).all()
-    assert sorted(_key(photo) for photo in rows) == [
+    assert sorted(_key(photo) for photo in rows) == sorted([
         "2026/a.jpg",
         "2026/june/b.jpg",
         f"{root_dir.as_posix()}/2026/legacy.jpg",
-    ]
+    ])
 
 
 def test_direct_folder_only_keeps_files_of_that_folder(storage_db, tmp_path):
@@ -145,10 +145,10 @@ def test_direct_folder_only_keeps_files_of_that_folder(storage_db, tmp_path):
         Photo.is_deleted == False,
         clause,
     ).all()
-    assert sorted(_key(photo) for photo in rows) == [
+    assert sorted(_key(photo) for photo in rows) == sorted([
         "2026/a.jpg",
         f"{root_dir.as_posix()}/2026/legacy.jpg",
-    ]
+    ])
 
 
 def test_relative_folder_resolves_the_root_by_its_name(storage_db, tmp_path, monkeypatch):
@@ -173,11 +173,11 @@ def test_relative_folder_resolves_the_root_by_its_name(storage_db, tmp_path, mon
         Photo.is_deleted == False,
         clause,
     ).all()
-    assert sorted(_key(photo) for photo in rows) == [
+    assert sorted(_key(photo) for photo in rows) == sorted([
         "2026/a.jpg",
         "2026/june/b.jpg",
         f"{root_dir.as_posix()}/2026/legacy.jpg",
-    ]
+    ])
 
 
 def test_legacy_branch_is_dropped_when_only_deleted_legacy_rows_remain(storage_db, tmp_path):
