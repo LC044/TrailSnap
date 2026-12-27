@@ -240,7 +240,7 @@ def test_load_photos_chunks_tag_lookup_for_sqlite_variable_limit(session, monkey
         assert f"标签{index}" in photo["tags"]
 
 
-def test_city_map_layout_spreads_dense_cluster_without_stacking(session):
+def test_city_map_keeps_geographic_positions_and_first_photo_order(session):
     user = _user(session)
     nearby = [
         ("上海市", 31.23, 121.47),
@@ -262,12 +262,10 @@ def test_city_map_layout_spreads_dense_cluster_without_stacking(session):
     assert len(coords) == 9
     assert len({x for x, _ in coords}) >= 6
     assert all(90 <= x <= 930 and 90 <= y <= 530 for x, y in coords)
-    min_gap = min(
-        ((coords[i][0] - coords[j][0]) ** 2 + (coords[i][1] - coords[j][1]) ** 2) ** 0.5
-        for i in range(len(coords))
-        for j in range(i + 1, len(coords))
-    )
-    assert min_gap >= 60
+    points = {c["name"]: c for c in cities}
+    assert points["嘉兴"]["x"] < points["上海"]["x"] < points["宁波"]["x"]
+    assert points["上海"]["y"] < points["嘉兴"]["y"] < points["杭州"]["y"]
+    assert story["cities"]["route"] == [city[:-1] for city, _, _ in nearby] + ["阿拉善盟"]
     assert {c["pos"] for c in cities} <= {"top", "bottom", "left", "right"}
     assert sorted(story["cities"]["route"]) == sorted(c["id"] for c in cities)
 
@@ -486,3 +484,79 @@ def test_highlights_skip_visual_twins_across_dates(session, monkeypatch):
     candidate_ids = {c["id"] for c in story["photos"]["candidates"]}
     assert len(candidate_ids & {str(twin_a.id), str(twin_b.id)}) == 1
     assert str(other.id) in candidate_ids
+
+
+def test_memory_pairs_bookends_and_swatch_samples_are_visible_photos(session):
+    user = _user(session)
+    other = _user(session, "other")
+    first = _photo(session, user, when=datetime(2026, 1, 2), colors=[{"hex": "#8FA9BA", "ratio": 1}])
+    last = _photo(session, user, when=datetime(2026, 3, 3))
+    old = _photo(session, user, when=datetime(2024, 1, 2))
+    _photo(session, user, when=datetime(2024, 1, 2), description="身份证正面", quality=99)
+    _photo(session, user, when=datetime(2024, 1, 3), tags=["聊天记录"], quality=99)
+    for owner, options in [(other, {}), (user, {"in_vault": True}), (user, {"is_hidden": True}),
+                           (user, {"image_type": ImageType.SCREENSHOT}), (user, {"file_type": FileType.video})]:
+        _photo(session, owner, when=datetime(2024, 3, 3), quality=99, **options)
+    story = _story(session, user)
+    assert str(first.id) in story["months"][0]["cover"]["src"]
+    assert story["months"][1]["cover"] is None
+    examples = [p for c in story["palette"]["colors"] for p in c["examples"]]
+    assert len(examples) == 1 and str(first.id) in examples[0]["src"]
+    start, finish = story["outro"]["bookends"]
+    assert str(first.id) in start["src"] and str(last.id) in finish["src"]
+    pairs = annual_story.build_year_compare(session, user.id, 2026)["pairs"]
+    assert len(pairs) == 1
+    assert [asset["dateDot"] for asset in pairs[0]] == ["2024.01.02", "2026.01.02"]
+    assert str(old.id) in pairs[0][0]["src"]
+    timeline = annual_story.build_timeline(session, user.id)
+    assert [len(y["topPhotos"]) for y in timeline["years"]] == [1, 2]
+
+
+def test_pair_without_matching_day_keeps_actual_dates(session):
+    user = _user(session)
+    _photo(session, user, when=datetime(2024, 2, 29))
+    _photo(session, user, when=datetime(2025, 3, 1))
+    session.commit()
+    story = annual_story.build_annual_story(session, user.id, 2024)
+    assert story["palette"]["colors"] == []
+    assert "年度色" not in story["outro"]["shareText"]
+    assert not annual_story.build_year_compare(session, user.id, 2024)["pairs"]
+    pair, = annual_story.build_year_compare(session, user.id, 2025)["pairs"]
+    assert [p["dateShort"] for p in pair] == ["02.29", "03.01"]
+
+
+def test_timeline_spreads_photos_across_months_and_subjects(session):
+    user = _user(session)
+    for i in range(1, 8):
+        _photo(session, user, when=datetime(2026, 1, i), description="一只猫", quality=95)
+    view = _photo(session, user, when=datetime(2026, 5, 2), description="山间日落")
+    dinner = _photo(session, user, when=datetime(2026, 6, 3), description="火锅")
+    session.commit()
+    first_three = annual_story.build_timeline(session, user.id)["years"][0]["topPhotos"][:3]
+    assert str(view.id) in first_three[1]["src"]
+    assert str(dinner.id) in first_three[2]["src"]
+
+
+def test_city_print_prefers_scenery_and_route_uses_same_day_time(session):
+    user = _user(session)
+    _photo(session, user, when=datetime(2026, 3, 1, 14), city="上海市", lat=31.2, lng=121.5,
+           description="一只猫", quality=99)
+    river = _photo(session, user, when=datetime(2026, 3, 1, 15), city="上海市", lat=31.2, lng=121.5,
+                   description="河边的建筑", quality=70)
+    _photo(session, user, when=datetime(2026, 3, 1, 8), city="杭州市", lat=30.3, lng=120.2)
+    cities = _story(session, user)["cities"]
+    assert cities["route"] == ["杭州", "上海"]
+    assert str(river.id) in cities["list"][0]["cover"]["src"]
+
+
+def test_opening_reel_keeps_quiet_months_and_plays_in_capture_order(session, monkeypatch):
+    user = _user(session)
+    monkeypatch.setattr(annual_story, "WALL_POOL", 3)
+    for day in range(1, 9):
+        _photo(session, user, when=datetime(2026, 5, day), quality=99, description="蓝天下的小鸟")
+    _photo(session, user, when=datetime(2026, 1, 5), description="山顶的雪")
+    _photo(session, user, when=datetime(2026, 12, 25), description="桌上的生日蛋糕", quality=0, memory=0)
+    session.commit()
+    for build in (annual_story.build_annual_wall, annual_story.build_annual_story):
+        items = build(session, user.id, 2026)["wall"]["items"]
+        assert [p["dateDot"] for p in items] == ["2026.01.05", "2026.05.01", "2026.12.25"]

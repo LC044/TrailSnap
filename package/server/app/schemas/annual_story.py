@@ -97,6 +97,7 @@ class AnnualStoryOverview(BaseModel):
 
 
 class AnnualStoryMonth(BaseModel):
+    cover: Optional[AnnualStoryAsset] = None
     m: int
     count: int
     note: str
@@ -131,6 +132,7 @@ class AnnualStoryCalendar(BaseModel):
 
 
 class AnnualStoryColor(BaseModel):
+    examples: List[AnnualStoryAsset] = []
     key: str
     name: str
     en: str
@@ -156,6 +158,8 @@ class AnnualStoryPalette(BaseModel):
 
 
 class AnnualStoryCity(BaseModel):
+    lat: Optional[float] = None
+    lng: Optional[float] = None
     id: str
     name: str
     en: str
@@ -286,6 +290,7 @@ class AnnualStoryStripItem(BaseModel):
 
 
 class AnnualStoryOutro(BaseModel):
+    bookends: List[AnnualStoryAsset] = []
     footNote: str
     strip: List[AnnualStoryStripItem]
     shareText: str
@@ -351,6 +356,7 @@ class AnnualStoryYearBrief(BaseModel):
 
 
 class AnnualStoryCompare(BaseModel):
+    pairs: List[List[AnnualStoryAsset]] = []
     year: int
     previousYear: Optional[int] = None
     current: AnnualStoryYearBrief

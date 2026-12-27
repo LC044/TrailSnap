@@ -271,6 +271,7 @@ async function mockAnnualStoryApis(page: Page, opts: MockOpts = {}) {
       // 轻量照片墙载荷：首屏先出图，完整故事随后到达。
       return route.fulfill(ok({ year: reqYear, wall: storyFor(reqYear).wall }))
     }
+    if (path.endsWith("/story/timeline")) return route.fulfill(ok(null))
     if (path.endsWith("/story/compare")) {
       return route.fulfill(ok({ year: reqYear, previousYear: null, current: yearBrief(reqYear), previous: null, newCities: [], goneCities: [] }))
     }
@@ -278,7 +279,7 @@ async function mockAnnualStoryApis(page: Page, opts: MockOpts = {}) {
   })
 }
 
-/** 照片墙播完出现「走进 YYYY」，点击后幕布落下、报告播放器接管。 */
+/** 年度剪影开始后出现「走进 YYYY」，点击后幕布落下、报告播放器接管。 */
 async function enterReportFromWall(page: Page) {
   const wall = page.locator(".wall-intro")
   await expect(wall).toBeVisible({ timeout: 15_000 })
@@ -300,11 +301,14 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     await mockAnnualStoryApis(page)
     await page.goto("/annual-report")
 
-    // 入场照片墙：整墙连续滚动回放，播完停在末帧等待手动进入。
+    // 入场照片墙：走马灯连续回放，播完停在完整照片墙，支持重播。
     const wall = page.locator(".wall-intro")
     await expect(wall).toBeVisible({ timeout: 15_000 })
     await expect(page.locator(".wall-title")).toContainText("这一年，")
     await expect(page.locator(".wall-card")).toHaveCount(2)
+    await expect(page.locator(".reel.mosaic")).toBeVisible({ timeout: 10_000 })
+    await page.getByRole("button", { name: "重播年度剪影" }).click()
+    await expect(page.locator(".reel:not(.mosaic) .wall-card")).toHaveCount(2)
     await expect(page.getByText("113 FRAMES", { exact: false })).toHaveCount(0)
     await enterReportFromWall(page)
 
@@ -326,13 +330,13 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     // 01 总览
     await next.click()
     await expect(page.locator("#overview")).toHaveClass(/is-active/)
-    await expect(page.locator("#overview")).toContainText("你按下了")
+    await expect(page.locator("#overview")).toContainText("你留下了")
     await expect(page.locator("#overview")).toContainText("100")
 
     // 02 时间节律：柱状图 12 个月，点击 7 月更新读数
     await next.click()
     await expect(page.locator("#rhythm")).toHaveClass(/is-active/)
-    await expect(page.locator("#rhythm")).toContainText("你拍得最多")
+    await expect(page.locator("#rhythm")).toContainText("相册最厚的一章")
     await page.locator("#rhythm .bar-col").nth(6).click({ force: true })
     await expect(page.locator("#rhythm .chart-readout")).toContainText("12 张")
 
@@ -386,6 +390,11 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     await expect(page.locator(".poster-modal.is-open")).toBeVisible()
     const styleCount = await page.locator(".poster-style").count()
     expect(styleCount).toBeGreaterThanOrEqual(4)
+    await page.locator(".poster-styles").hover()
+    await page.mouse.wheel(0, 120)
+    await expect(page.locator(".poster-style.is-active")).toContainText("人格票根")
+    await page.keyboard.press("ArrowLeft")
+    await expect(page.locator(".poster-style.is-active")).toContainText("经典编辑")
     await page.locator('.poster-style .poster-thumb[data-thumb="midnight"]').click({ force: true })
     await expect(page.locator('.poster-style:has(.poster-thumb[data-thumb="midnight"])')).toHaveClass(/is-active/)
     await page.locator(".poster-close").click()

@@ -92,6 +92,7 @@ export interface AnnualStoryOverview {
 }
 
 export interface AnnualStoryMonth {
+  cover?: AnnualStoryAsset | null;
   m: number;
   count: number;
   note: string;
@@ -119,6 +120,7 @@ export interface AnnualStoryRhythm {
 }
 
 export interface AnnualStoryColor {
+  examples?: AnnualStoryAsset[];
   key: string;
   name: string;
   en: string;
@@ -138,6 +140,8 @@ export interface AnnualStoryPalette {
 }
 
 export interface AnnualStoryCity {
+  lat?: number;
+  lng?: number;
   id: string;
   name: string;
   en: string;
@@ -239,6 +243,7 @@ export interface AnnualStoryPersona {
 }
 
 export interface AnnualStoryOutro {
+  bookends?: AnnualStoryAsset[];
   footNote: string;
   strip: { zh: string; en: string }[];
   shareText: string;
@@ -300,6 +305,7 @@ export interface AnnualStoryYearBrief {
 }
 
 export interface AnnualStoryCompare {
+  pairs?: AnnualStoryAsset[][];
   year: number;
   previousYear: number | null;
   current: AnnualStoryYearBrief;

@@ -34,6 +34,7 @@ export async function getAnnualStoryYears(): Promise<AnnualStoryYears> {
 /** Complete annual story payload for the signed-in user. `year` defaults to latest. */
 export async function getAnnualStory(year?: number): Promise<AnnualStoryData | null> {
   const res = (await request.get<ApiEnvelope<AnnualStoryData>>('/api/annual-report/story', {
+    timeout: 120000, retry: false,
     params: year ? { year } : undefined,
     silentError: true,
   })) as unknown as ApiEnvelope<AnnualStoryData>;
@@ -43,6 +44,7 @@ export async function getAnnualStory(year?: number): Promise<AnnualStoryData | n
 /** Fast entrance photo wall only; the rest of the report is fetched separately. */
 export async function getAnnualStoryWall(year?: number): Promise<AnnualStoryWallPayload | null> {
   const res = (await request.get<ApiEnvelope<AnnualStoryWallPayload>>('/api/annual-report/story/wall', {
+    retry: false,
     params: year ? { year } : undefined,
     silentError: true,
   })) as unknown as ApiEnvelope<AnnualStoryWallPayload>;
@@ -52,6 +54,7 @@ export async function getAnnualStoryWall(year?: number): Promise<AnnualStoryWall
 /** This-year vs last-year aggregates for the Time Machine chapter. */
 export async function getAnnualStoryCompare(year?: number): Promise<AnnualStoryCompare | null> {
   const res = (await request.get<ApiEnvelope<AnnualStoryCompare>>('/api/annual-report/story/compare', {
+    timeout: 20000, retry: false,
     params: year ? { year } : undefined,
     silentError: true,
   })) as unknown as ApiEnvelope<AnnualStoryCompare>;
@@ -61,6 +64,7 @@ export async function getAnnualStoryCompare(year?: number): Promise<AnnualStoryC
 /** Cross-year photo wall + timeline (per-year briefs and a Top-5 row each). */
 export async function getAnnualStoryTimeline(): Promise<AnnualStoryTimeline | null> {
   const res = (await request.get<ApiEnvelope<AnnualStoryTimeline>>('/api/annual-report/story/timeline', {
+    timeout: 20000, retry: false,
     silentError: true,
   })) as unknown as ApiEnvelope<AnnualStoryTimeline>;
   return res.data ?? null;
