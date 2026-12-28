@@ -78,13 +78,13 @@
           <span class="lm-annual-dot" aria-hidden="true"></span>
           ANNUAL ALBUM REPORT · {{ annualReportYear }}
         </p>
-        <h2 id="lm-annual-title" class="lm-annual-title">你的 <em>{{ annualReportYear }}</em> 年度相册报告来了</h2>
-        <p class="lm-annual-desc">照片墙、时间节律、城市星图和 4 款可保存的年度海报，都在里面</p>
+        <h2 id="lm-annual-title" class="lm-annual-title">翻开你的年度相册</h2>
+        <p class="lm-annual-desc">看看哪天拍得最多，再挑一张喜欢的照片做成海报。</p>
       </div>
       <div class="lm-annual-actions">
         <RouterLink to="/annual-report" class="lm-annual-cta lm-sheen">
           <CalendarDays class="h-4 w-4" aria-hidden="true" />
-          <span>打开年度相册报告</span>
+          <span>查看年度相册</span>
           <ArrowRight class="h-4 w-4" aria-hidden="true" />
         </RouterLink>
         <RouterLink :to="{ path: '/annual-report', query: { year: '2025' } }" class="lm-annual-history">

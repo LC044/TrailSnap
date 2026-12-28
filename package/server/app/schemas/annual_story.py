@@ -158,6 +158,7 @@ class AnnualStoryPalette(BaseModel):
 
 
 class AnnualStoryCity(BaseModel):
+    alternates: List[AnnualStoryAsset] = []
     lat: Optional[float] = None
     lng: Optional[float] = None
     id: str
@@ -297,7 +298,7 @@ class AnnualStoryOutro(BaseModel):
 
 
 class AnnualStoryPerson(BaseModel):
-    """The most-photographed named person of the year ("你和TA的2026")."""
+    """A selection of portraits or shared photos."""
 
     name: str
     photoCount: int
@@ -327,6 +328,7 @@ class AnnualStoryData(BaseModel):
     photos: AnnualStoryPhotosChapter
     persona: AnnualStoryPersona
     person: Optional[AnnualStoryPerson] = None
+    companions: List[AnnualStoryPerson] = []
     outro: AnnualStoryOutro
 
 

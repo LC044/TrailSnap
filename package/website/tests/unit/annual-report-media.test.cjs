@@ -125,3 +125,79 @@ test('map keeps nearby cities at their projected locations and gives the selecte
   assert.ok(nodes[1].label)
   assert.notEqual(nodes[1].label, nodes[0].label)
 })
+
+
+test('annual photo swaps keep unique frames in the same order in the viewer', () => {
+  const { selectAnnualPhotos } = load('utils/annualMemories.ts', {})
+  const make = src => ({ src, title: src, dateDot: '2026.02.01', dateLine: '02.01' })
+  const original = { feature: make('a'), gallery: [make('b'), make('c')] }
+  const swapped = selectAnnualPhotos(original, make('b'), new Set())
+  assert.deepEqual(Array.from(swapped.lightbox, p => p.src), ['b', 'a', 'c'])
+  const reduced = selectAnnualPhotos(original, make('b'), new Set(['a']))
+  assert.equal(reduced.selectedCount, 2)
+  assert.equal(reduced.gallery[0].src, 'c')
+  assert.equal(original.gallery[0].src, 'b')
+})
+
+test('annual photo posters fail closed on missing photos and omit private captions by default', async () => {
+  const { renderAnnualStoryPoster } = load('utils/annualStoryPoster.ts', {})
+  const labels = []
+  const ctx = new Proxy({
+    measureText: () => ({ width: 80 }), fillText: text => labels.push(text),
+  }, { get: (target, key) => target[key] || (() => {}) })
+  const data = { meta: { year: 2026 }, overview: {}, totals: { photos: 1, cities: 1 },
+    photos: { feature: { src: 'a', title: '杭州的春天', desc: '在杭州', dateLine: '05.01 / 杭州' } },
+    persona: { flatName: '记录者' }, palette: { colors: [] } }
+  const paint = (loader, showDetails = false) => renderAnnualStoryPoster({ getContext: () => ctx }, 'frame', data, loader, 1, { showDetails })
+  await assert.rejects(paint(async () => null), /未加载/)
+  const loader = async () => ({ naturalWidth: 640, naturalHeight: 480 })
+  await paint(loader)
+  assert.ok(!labels.join('').includes('杭州'))
+  await paint(loader, true)
+  assert.ok(labels.join('').includes('杭州'))
+})
+
+
+test('travel and group keepsakes only print identifying labels on request', async () => {
+  const { renderAnnualStoryPoster } = load('utils/annualStoryPoster.ts', {})
+  const labels = []
+  const ctx = new Proxy({
+    measureText: () => ({ width: 80 }), fillText: text => labels.push(text),
+  }, { get: (target, key) => target[key] || (() => {}) })
+  ctx.createLinearGradient = () => ({ addColorStop() {} })
+  const data = { meta: { year: 2026 }, overview: {}, photos: {}, totals: { tickets: 2, distanceKm: 321 } }
+  const asset = { src: 'a', dateShort: '04.15' }
+  const options = {
+    portraits: [asset], shared: asset, companion: { name: '小林', photoCount: 7 },
+    ticket: { from: '杭州', to: '上海', date: '04.15', code: 'G123', km: 200 },
+    prints: [{ cover: asset, name: '杭州' }],
+  }
+  for (const [style, text] of [['rail', 'G123'], ['prints', '杭州'], ['person', '04.15'], ['together', '小林']]) {
+    for (const show of [false, true]) {
+      labels.length = 0
+      await renderAnnualStoryPoster({ getContext: () => ctx }, style, data,
+        async () => ({ naturalWidth: 640, naturalHeight: 480 }), 1, { ...options, showDetails: show, showName: show })
+      assert.equal(labels.join('').includes(text), show, style)
+      if (style === 'prints') assert.equal(labels.includes('04.15'), show)
+    }
+  }
+})
+
+test('postcards keep route order and fit the phone, desktop and exported wall', () => {
+  const { postcardLayout } = load('utils/annualStoryPoster.ts', {})
+  const cards = Array.from({ length: 30 }, (_, i) => i)
+  for (const [w, h] of [[390, 612], [375, 440], [1366, 468], [1080, 1760]]) {
+    for (let n = 1; n <= cards.length; n++) {
+      const wall = postcardLayout(cards.slice(0, n), w, h)
+      assert.equal(wall.length, n)
+      wall.forEach(({ city, width, x, y }, i) => {
+        assert.equal(city, i)
+        assert.ok(x >= width / 2 && x <= w - width / 2)
+        assert.ok(y >= width * .75 && y <= h - width * .75)
+      })
+    }
+  }
+  const wall = postcardLayout(cards, 390, 612)
+  assert.ok(wall[0].y > wall[2].y && wall[2].y < wall[4].y)
+  assert.equal(wall[0].x, wall[5].x)
+})

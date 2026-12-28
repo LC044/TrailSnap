@@ -1,12 +1,16 @@
 import type { AnnualStoryAsset, AnnualStoryData, AnnualStoryTimeline } from '@/types/annualStory';
-import { photoCaption } from './annualMemories';
+
 
 export type PosterStyleId = 'classic' | 'midnight' | 'gazette' | 'road' | 'frame' | 'wallpaper'
-  | 'persona' | 'palette' | 'person' | 'cities' | 'years' | 'duet';
+  | 'rail' | 'prints' | 'together' | 'persona' | 'palette' | 'person' | 'cities' | 'years' | 'duet';
 
 export interface PosterOptions {
   timeline?: AnnualStoryTimeline | null;
-  personSrc?: string;
+  ticket?: AnnualStoryData['cities']['tickets'][number];
+  prints?: { name: string; cover: AnnualStoryAsset }[];
+  portraits?: AnnualStoryAsset[];
+  companion?: AnnualStoryData['person'];
+  shared?: AnnualStoryAsset;
   pair?: AnnualStoryAsset[];
   showName?: boolean;
   showDetails?: boolean;
@@ -24,63 +28,75 @@ export interface PosterStyleMeta {
 
 export const POSTER_STYLES: Record<PosterStyleId, PosterStyleMeta> = {
   classic: {
-    name: '经典编辑',
+    name: '经典海报',
     title: (year) => `把 ${year}，<br>装进一张海报`,
-    blurb: '年度数据、节律、色板、城市和人格，一张看完',
+    blurb: '把这一年的拍照习惯，收进一张海报。',
     w: 1080, h: 1440, ratio: '3 / 4',
   },
   persona: {
-    name: '人格票根', title: () => '给你的影像人格，<br>盖个章',
-    blurb: '一张带编号的年度纪念票，留住你的拍照习惯。', w: 1080, h: 1350, ratio: '4 / 5',
+    name: '风格票根', title: () => '给你的拍照风格，<br>盖个章',
+    blurb: '给你的年度拍照习惯，留一张有编号的纪念票。', w: 1080, h: 1350, ratio: '4 / 5',
   },
   palette: {
     name: '年度色卡', title: () => '把这一年，<br>调成五种颜色',
-    blurb: '只保留年度色彩和色号，适合公开分享。', w: 1080, h: 1350, ratio: '4 / 5',
+    blurb: '把这一年最常出现的颜色，留成一张色卡。', w: 1080, h: 1350, ratio: '4 / 5',
+  },
+  rail: {
+    name: '纪念车票', title: () => '留住这一趟旅程',
+    blurb: '车次、日期和站名默认隐藏。', w: 1080, h: 1350, ratio: '4 / 5',
+  },
+  prints: {
+    name: '城市明信片', title: () => '照片里的城市',
+    blurb: '把走过的城市，收进一张明信片。', w: 1080, h: 2160, ratio: '1 / 2',
+  },
+  together: {
+    name: '合照卡片', title: () => '镜头里的我们',
+    blurb: '给这张合照写一句话。', w: 1080, h: 1350, ratio: '4 / 5',
   },
   person: {
-    name: '你和 TA', title: () => '写给镜头里的 TA',
-    blurb: '采用人物页选中的照片，不附带地点和具体日期。', w: 1080, h: 1350, ratio: '4 / 5',
+    name: '个人写真', title: () => '这一年的我',
+    blurb: '把不同日子的自己放在一起。', w: 1080, h: 1350, ratio: '4 / 5',
   },
   cities: {
     name: '城市足迹', title: () => '把城市，<br>连成一片星空',
-    blurb: '按城市相对位置连线，展示照片最多的城市。', w: 1080, h: 1350, ratio: '4 / 5',
+    blurb: '把今年留下照片的城市，连成属于你的星空。', w: 1080, h: 1350, ratio: '4 / 5',
   },
   years: {
     name: '时光轴', title: () => '留住这些年的日子',
-    blurb: '每年一条色带，只展示有照片的天数。', w: 1080, h: 1350, ratio: '4 / 5',
+    blurb: '每一年一条色带，看这些年的拍照轨迹。', w: 1080, h: 1350, ratio: '4 / 5',
   },
   duet: {
-    name: '时光双联照', title: () => '让两张照片，<br>隔着年月见一面',
-    blurb: '用时光机里选中的两张照片，默认只标年份。', w: 1080, h: 1350, ratio: '4 / 5',
+    name: '跨年拼图', title: () => '让两张照片，<br>隔着年月见一面',
+    blurb: '把两年的照片放在一起，看看有什么变化。', w: 1080, h: 1350, ratio: '4 / 5',
   },
   midnight: {
     name: '午夜银幕',
     title: () => '把最亮的那一格，<br>放大看看',
-    blurb: '用年度照片做主图，配上月度节律、年度色板和城市足迹',
+    blurb: '用年度照片做主角，留住今年最亮的那一刻。',
     w: 1080, h: 1440, ratio: '3 / 4',
   },
   gazette: {
     name: '数据小报',
     title: (year) => `把 ${year}，<br>做成一份数据小报`,
-    blurb: '月份柱状图、城市榜、色板、节奏数据和人格雷达都在这里',
+    blurb: '像一份小报纸，把这一年的照片和故事排在一起。',
     w: 1080, h: 1440, ratio: '3 / 4',
   },
   road: {
     name: '公路胶片',
     title: () => '把旅途，<br>剪成一卷胶片',
-    blurb: '拍立得年度照片、胶片拼贴、车票和城市榜，适合发给同行的人',
+    blurb: '把旅途和照片剪成一卷胶片，发给同行的人。',
     w: 1080, h: 1440, ratio: '3 / 4',
   },
   frame: {
     name: '单帧卡片',
-    title: () => '只留一帧，<br>和它的那句话',
-    blurb: '年度照片 + 旁白 + 拍摄参数，像一张画廊标签，适合单独发',
+    title: () => '一张照片，<br>一句话',
+    blurb: '只留一张照片和一句话，像一张画廊卡片。',
     w: 1080, h: 1350, ratio: '4 / 5',
   },
   wallpaper: {
     name: '年度色壁纸',
     title: () => '把今年的颜色，<br>铺满手机屏幕',
-    blurb: '年度色板渐变 + 人格与年份，1080 × 1920 手机壁纸',
+    blurb: '把今年的代表色，铺满手机屏幕。',
     w: 1080, h: 1920, ratio: '9 / 16',
   },
 };
@@ -101,6 +117,33 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
   ctx.closePath();
 }
 
+// Fit the same curved rows to the player and the exported print.
+export function postcardLayout<T>(cards: T[], w: number, h: number) {
+  if (!w || !h || !cards.length) return [];
+  let columns = 1, width = 0;
+  for (let n = 1; n <= cards.length; n++) {
+    const rows = Math.ceil(cards.length / n);
+    const size = Math.min(w / (1.2 * n), h / (1.5 * rows + .44));
+    if (size > width) {
+      columns = n;
+      width = size;
+    }
+  }
+  const rows = Math.ceil(cards.length / columns);
+  const pitch = Math.min(w / columns, width * 1.28);
+  return cards.map((city, i) => {
+    const row = Math.floor(i / columns);
+    const count = Math.min(columns, cards.length - row * columns);
+    const col = i % columns - (count - 1) / 2;
+    const edge = 2 * col / Math.max(1, columns - 1);
+    return {
+      city, width, angle: edge * 6 + Math.sin(i * 7) * 1.2,
+      x: w / 2 + col * pitch,
+      y: h / 2 + width * (1.5 * (row - (rows - 1) / 2) + .32 * edge ** 2 - (columns > 1 ? .16 : 0)),
+    };
+  });
+}
+
 export async function renderAnnualStoryPoster(
   canvas: HTMLCanvasElement,
   styleId: PosterStyleId,
@@ -110,7 +153,7 @@ export async function renderAnnualStoryPoster(
   options: PosterOptions = {},
 ): Promise<void> {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) throw new Error('无法创建画布');
   const style = POSTER_STYLES[styleId] ? styleId : 'classic';
   const meta = POSTER_STYLES[style];
   const W = meta.w;
@@ -120,6 +163,16 @@ export async function renderAnnualStoryPoster(
   const year = D.meta.year;
   const nextYear = year + 1;
   const feat = D.photos.feature;
+  const title = options.showDetails && feat?.title ? feat.title : '我的年度照片';
+  const visibleCities = (D.cities?.list || []).filter(c => c.id !== 'unknown').map((c, i) =>
+    options.showDetails ? c : { ...c, name: '城市 ' + (i + 1) });
+  const distanceLabel = D.totals?.distanceSource === 'tickets' ? '车票里程' : '城市连线约';
+  const routeSummary = D.totals?.distanceKm ? `${distanceLabel} ${fmt(D.totals.distanceKm)} 公里` : '';
+  const cityValue = D.totals?.cities || D.calendar?.activeDays;
+  const cityLabel = D.totals?.cities ? '座城市 · CITIES' : '天有照片 · DAYS';
+  const kmValue = D.totals?.distanceKm ? fmt(D.totals.distanceKm) : (D.rhythm?.peakMonthName || '');
+  const kmLabel = D.totals?.distanceKm ? distanceLabel + ' · 公里' : '照片最多的月份';
+
   const gallery = D.photos.gallery || [];
   const collage = D.overview.collage || [];
 
@@ -131,10 +184,11 @@ export async function renderAnnualStoryPoster(
       loadImg(feat.src),
       loadImg(D.hero.cover.src),
       loadImg((collage[1] || collage[0] || gallery[0] || {}).src || ''),
-      loadImg((gallery[2] || gallery[0] || {}).src || ''),
+      loadImg((gallery[2] || gallery[0] || D.hero.coverSub).src),
     ]);
   }
 
+  if (roadImgs?.some(img => !img?.naturalWidth)) throw new Error('海报照片未加载');
   const S = canvas.width / W;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -362,13 +416,53 @@ export async function renderAnnualStoryPoster(
         const cv = Math.cos(ang(i));
         const al: CanvasTextAlign = Math.abs(cv) < 0.25 ? 'center' : cv > 0 ? 'left' : 'right';
         label(d.label, lx, ly - 5, o.labelFont || `500 14px ${SANS}`, o.labelColor || INK, al);
-        label(String(d.value), lx, ly + 13, o.valFont || `400 13px ${MONO}`, o.valColor || INK2, al);
+        label(d.value + "%", lx, ly + 13, o.valFont || `400 13px ${MONO}`, o.valColor || INK2, al);
       });
     }
     ctx.restore();
   };
 
-  if (['persona', 'palette', 'person', 'cities', 'years', 'duet'].includes(style)) {
+  if (style === 'prints') {
+    const cards = options.prints || [];
+    if (!cards.length) throw new Error('缺少照片');
+    const images = await Promise.all(cards.map(c => loadImg(c.cover.src)));
+    cover(images[0], 0, 0, W, H, 0);
+    const shade = ctx.createLinearGradient(0, 0, 0, H);
+    shade.addColorStop(0, '#24344ba6');
+    shade.addColorStop(.67, '#f6b67550');
+    shade.addColorStop(1, '#100904fa');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, W, H);
+    postcardLayout(cards, W, 1760).forEach(({ city, width, x, y, angle }, i) => {
+      const image = images[i];
+      if (!image) throw new Error('照片加载失败');
+      ctx.save();
+      ctx.translate(x, y + 54);
+      ctx.rotate(angle * Math.PI / 180);
+      ctx.scale(width / 200, width / 200);
+      ctx.translate(-100, -150);
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.rect(0, 0, 200, 300);
+      for (let j = 0; j <= 20; j++) {
+        const radius = j === 0 || j === 20 ? 7 : 2.4;
+        ctx.moveTo(j * 10 + radius, 204);
+        ctx.arc(j * 10, 204, radius, 0, Math.PI * 2);
+      }
+      ctx.clip('evenodd');
+      ctx.fillRect(0, 0, 200, 300);
+      cover(image, 12, 12, 176, 176, 2, .5);
+      const name = options.showDetails ? city.name : 'No. ' + String(i + 1).padStart(2, '0');
+      label(name, 12, 249, fitFont(name, 175, '600', SERIF, 24), INK);
+      label(options.showDetails ? city.cover.dateShort : String(year), 12, 282, '20px Georgia', INK2);
+      ctx.restore();
+    });
+    label(year + ' 年　把走过的城市，收进相册', 86, 1960, '52px KaiTi,' + SERIF, '#fff');
+    label(nextYear + ' 年　再去看看更远的地方', 86, 2054, '52px KaiTi,' + SERIF, '#fff');
+    return;
+  }
+
+  if (['rail', 'together', 'persona', 'palette', 'person', 'cities', 'years', 'duet'].includes(style)) {
     const dark = style === 'years' || style === 'cities';
     const foreground = dark ? CREAM : INK;
     const accent = dark ? '#FF8654' : ORANGE;
@@ -452,18 +546,47 @@ export async function renderAnnualStoryPoster(
       });
       circle(863, 556, 60, ORANGE);
       label('✦', 863, 579, '68px serif', PAPER, 'center');
-    } else if (style === 'person' && D.person) {
-      const p = D.person;
-      const img = await loadImg(options.personSrc || p.cover.src);
-      if (!img) throw new Error('人物照片加载失败');
+    } else if (style === 'rail') {
+      const trip = options.ticket;
+      if (!trip) throw new Error('缺少车票');
+      heading('这一年，在路上', 300);
+      const paper = await loadImg('/bluebg.png');
+      if (paper) cover(paper, 72, 396, 936, 590, 16);
+      else rect(72, 396, 936, 590, '#C4DDDA');
+      label('行影集 · 年度纪念车票', 116, 498, '600 32px ' + SERIF, INK);
+      const stops = options.showDetails ? trip.from + '   →   ' + trip.to : year + ' 年度列车';
+      heavy(stops, 100, 685, fitFont(stops, 860, '900', SERIF, 74), INK, 1);
+      const details = options.showDetails ? [trip.date, trip.code].filter(Boolean) : [];
+      label([...details, fmt(trip.km) + ' 公里'].join('   /   '), 116, 792, '500 35px ' + SANS, INK);
+      for (let j = 0; j < 70; j++) rect(100 + j * 6, 845, 1 + j * 17 % 5, 62, INK);
+      body('这一年，' + D.totals.tickets + ' 趟火车，共 ' + fmt(D.totals.distanceKm) + ' 公里', 1100);
+    } else if (style === 'person') {
+      const cards = (options.portraits || []).map(f => ({ cover: f, name: f.dateShort }));
+      if (!cards.length) throw new Error('缺少照片');
+      const images = await Promise.all(cards.map(c => loadImg(c.cover.src)));
+      heading('这一年的我', 282);
+      const columns = cards.length <= 3 ? cards.length : 2;
+      const rows = Math.ceil(cards.length / columns);
+      const w = 936 / columns, h = 880 / rows;
+      cards.forEach((card, i) => {
+        const img = images[i];
+        if (!img) throw new Error('照片加载失败');
+        const x = 72 + i % columns * w, y = 320 + Math.floor(i / columns) * h;
+        rect(x + 6, y + 6, w - 12, h - 12, '#FFFAF1');
+        cover(img, x + 16, y + 16, w - 32, h - 84, 0, 0.4);
+        label(options.showDetails ? card.name : 'FRAME   /   0' + (i + 1), x + 24, y + h - 32, '500 24px ' + SANS, INK);
+      });
+    } else if (style === 'together') {
+      const img = options.shared && await loadImg(options.shared.src);
+      if (!img || !options.companion) throw new Error('合照加载失败');
       rect(70, 174, 940, 680, '#FFFAF1');
       cover(img, 84, 188, 912, 652, 0, 0.4);
-      heading(options.showName ? p.name : '镜头里的你', 994);
-      body(`这一年，有 ${p.days} 天，${fmt(p.photoCount)} 张照片里有你。`, 1080);
-      body(options.message || '等下次见面，一起翻翻这些照片吧。', 1150);
+      heading(options.showName && options.companion.name ? '和' + options.companion.name + '的合照' : '镜头里的我们', 994);
+      body(fmt(options.companion.photoCount) + ' 张合照 · ' + options.companion.days + ' 天', 1080);
+      body(options.message || '', 1150);
     } else if (style === 'years' && options.timeline) {
       const history = options.timeline;
-      heading(`${fmt(history.totalActiveDays)} 天，有照片为证`, 270);
+      heading(`${fmt(history.totalActiveDays)} 天，都留在了照片里`, 270);
       const step = Math.min(119, 785 / history.years.length);
       history.years.forEach((y, i) => {
         const top = 734 + (i - (history.yearCount - 1) / 2) * step;
@@ -475,7 +598,7 @@ export async function renderAnnualStoryPoster(
       });
       body(`${history.years[0].year} — ${history.latestYear}　·　${fmt(history.totalPhotos)} 张照片`, 1170);
     } else if (style === 'cities') {
-      heading(`有照片的 ${D.totals.cities} 座城`, 277);
+      heading(`留下照片的 ${D.totals.cities} 座城`, 277);
       const cities = D.cities.list.filter(c => c.id !== 'unknown');
       for (let x = 90; x < 1000; x += 36) for (let y = 360; y < 991; y += 36) circle(x, y, 1.6, '#50626C');
       ctx.strokeStyle = accent;
@@ -490,8 +613,8 @@ export async function renderAnnualStoryPoster(
         circle(c.x, c.y + 350, i ? 9 : 18, '#66392E');
         circle(c.x, c.y + 350, i ? 5 : 10, i ? CREAM : accent);
       });
-      body(cities.slice(0, 4).map(c => c.name + ' ' + fmt(c.photos) + ' 张').join('   '), 1080);
-      label('城市连线示意   /   ' + fmt(D.totals.located) + ' 张有地点的照片', 80, 1166, `500 23px ${MONO}`, CREAM);
+      if (options.showDetails) body(cities.slice(0, 4).map(c => c.name + ' ' + fmt(c.photos) + ' 张').join('   '), 1080);
+      label('城市连线   /   ' + D.totals.cities + ' 座城市', 80, 1166, `500 23px ${MONO}`, CREAM);
     }
     return;
   }
@@ -553,8 +676,8 @@ export async function renderAnnualStoryPoster(
     });
     [
       { v: fmt(D.totals.photos), l: '张照片 · PHOTOS', x: 84 },
-      { v: String(D.totals.cities), l: '座城市 · CITIES', x: 390 },
-      { v: fmt(D.totals.distanceKm), l: '公里 · ON THE ROAD', x: 692 },
+      { v: String(cityValue), l: cityLabel, x: 390 },
+      { v: kmValue, l: kmLabel, x: 692 },
     ].forEach((s) => {
       heavy(s.v, s.x, 724, fitFont(s.v, 270, '900', PLAY, 58), INK, 2.2);
       label(s.l, s.x, 758, `500 18px ${SANS}`, INK2);
@@ -564,7 +687,7 @@ export async function renderAnnualStoryPoster(
     ctx.fill();
     const rh = D.rhythm.insights || [];
     const facts = [
-      [`${D.rhythm.peakMonthName} · ${fmt(D.rhythm.peakCount)} 张`, `年度峰值月 · 占全年 ${D.rhythm.peakShare}%`],
+      [`${D.rhythm.peakMonthName} · ${fmt(D.rhythm.peakCount)} 张`, `拍得最多的月份 · 占全年 ${D.rhythm.peakShare}%`],
       [rh[0] ? `${rh[0].b} · ${withUnit(rh[0])}` : '—', '照片最多的时段'],
       [`周末 · ${rh[2] ? withUnit(rh[2]) : '—'}`, '照片拍在周六与周日'],
     ];
@@ -589,7 +712,7 @@ export async function renderAnnualStoryPoster(
     ctx.moveTo(84, 1002);
     ctx.lineTo(996, 1002);
     ctx.stroke();
-    label(`MY ${year} PHOTO PERSONA / 我的年度影像人格`, 84, 1038, `500 18px ${MONO}`, INK2);
+    label(`MY ${year} PHOTO PERSONA / 我的年度拍照风格`, 84, 1038, `500 18px ${MONO}`, INK2);
     const nameFontC = fitFont(D.persona.flatName, 520, '900', SERIF, 60);
     heavy(D.persona.flatName, 82, 1100, nameFontC, INK, 2);
     ctx.save();
@@ -664,10 +787,10 @@ export async function renderAnnualStoryPoster(
     }
     const featCity = options.showDetails ? feat.captionRight : '';
     label(`FRAME 01  ·  ${options.showDetails ? feat.dateFull : year}${featCity ? `  ·  ${featCity}` : ''}`, 96, 650, `500 16px ${MONO}`, ORANGE);
-    heavy(feat.title, 94, 710, fitFont(feat.title, 820, '900', SERIF, 52), CREAM, 1.4);
+    heavy(title, 94, 710, fitFont(title, 820, '900', SERIF, 52), CREAM, 1.4);
     heavy(String(year), 62, 946, `900 176px ${PLAY}`, CREAM, 3);
     label(`12 MONTHS  ·  ${fmt(D.totals.photos)} FRAMES`, 66, 986, `500 16px ${MONO}`, 'rgba(243,234,217,.55)');
-    label(`MY ${year} PHOTO PERSONA / 年度影像人格`, 600, 846, `500 15px ${MONO}`, ORANGE);
+    label(`MY ${year} PHOTO PERSONA / 年度拍照风格`, 600, 846, `500 15px ${MONO}`, ORANGE);
     heavy(D.persona.flatName, 598, 902, fitFont(D.persona.flatName, 420, '900', SERIF, 52), CREAM, 1.4);
     label(D.persona.en, 600, 942, `italic 400 27px ${PLAY}`, ORANGE);
     const tagsM = (D.persona.tags || []).slice(0, 2).join('  ');
@@ -676,9 +799,9 @@ export async function renderAnnualStoryPoster(
     ctx.fillRect(64, 1006, 952, 1.5);
     const mstat = [
       [fmt(D.totals.photos), '张照片 · PHOTOS'],
-      [String(D.totals.cities), '座城市 · CITIES'],
-      [fmt(D.totals.distanceKm), '公里 · ON THE ROAD'],
-      [D.rhythm.peakMonthName, `${fmt(D.rhythm.peakCount)} 张 · 峰值月 PEAK`],
+      [String(cityValue), cityLabel],
+      [kmValue, kmLabel],
+      [D.rhythm.peakMonthName, `${fmt(D.rhythm.peakCount)} 张 · 拍得最多`],
     ];
     mstat.forEach((s, i) => {
       const sx = 64 + i * 244;
@@ -695,7 +818,7 @@ export async function renderAnnualStoryPoster(
     const palNames = D.palette.colors.map((c) => `${c.name} ${c.pct}%`).join(' · ');
     label(palNames, 64, 1228, fitFont(palNames, 472, '400', SANS, 15), 'rgba(243,234,217,.66)');
     label('THE TRAIL / 城市足迹', 588, 1158, `500 15px ${MONO}`, ORANGE);
-    const clM = D.cities.list || [];
+    const clM = visibleCities;
     const top4 = fitJoin(clM.slice(0, 4).map((c) => `${c.name} ${fmt(c.photos)}`), 428, `500 19px ${SANS}`);
     const restC = fitJoin(clM.slice(4).map((c) => `${c.name} ${fmt(c.photos)}`), 428, `400 16px ${SANS}`);
     label(top4 || '—', 588, 1192, `500 19px ${SANS}`, CREAM);
@@ -705,7 +828,7 @@ export async function renderAnnualStoryPoster(
     const quoteM = `“${D.persona.quote}”`;
     heavy(quoteM, 64, 1308, fitFont(quoteM, 920, '700', SERIF, 34), CREAM, 1);
     heavy(`${nextYear}，接着拍`, 64, 1378, `900 29px ${SERIF}`, 'rgba(243,234,217,.92)', 1);
-    const footR = `TRAILSNAP · MEMORY LAB  ·  ${D.totals.tickets} 张车票 / ${fmt(D.totals.distanceKm)} KM`;
+    const footR = `TRAILSNAP · MEMORY LAB  ·  ${routeSummary}`;
     label(footR, 1016, 1376, `400 14px ${MONO}`, 'rgba(243,234,217,.50)', 'right');
   } else if (style === 'gazette') {
     ctx.fillStyle = '#F3ECDD';
@@ -719,7 +842,7 @@ export async function renderAnnualStoryPoster(
     ctx.fillStyle = 'rgba(21,19,16,.4)';
     ctx.fillRect(L, 90, CW, 1.2);
     const h1 = `${fmt(D.totals.photos)} 张照片，`;
-    const h2 = `${D.totals.cities} 座城市，${fmt(D.totals.distanceKm)} 公里`;
+    const h2 = `${D.calendar.activeDays} 天留下了照片`;
     heavy(h1, L, 166, fitFont(h1, 620, '900', SERIF, 54), INK, 1.6);
     heavy(h2, L, 232, fitFont(h2, 640, '900', SERIF, 54), INK, 1.6);
     heavy(String(year), R, 228, `900 118px ${PLAY}`, ORANGE, 2.5, 'right');
@@ -728,8 +851,8 @@ export async function renderAnnualStoryPoster(
     ctx.fillRect(L, 282, CW, 2.5);
     const gstats = [
       [fmt(D.totals.photos), '张照片 PHOTOS'],
-      [String(D.totals.cities), '座城市 CITIES'],
-      [fmt(D.totals.distanceKm), '公里 ON THE ROAD'],
+      [String(cityValue), cityLabel],
+      [kmValue, kmLabel],
       [String(D.totals.tickets), '张车票 TICKETS'],
     ];
     gstats.forEach((s, i) => {
@@ -743,7 +866,7 @@ export async function renderAnnualStoryPoster(
     ctx.fillRect(L, 406, CW, 1.2);
     label('01 / 月度照片 MONTHLY FRAMES', L, 446, `500 17px ${MONO}`, INK);
     const peakM = D.months[D.rhythm.peakIdx] || D.months.reduce((a, b) => (b.count > a.count ? b : a));
-    label(`PEAK ${pad2(peakM.m)} · ${fmt(peakM.count)} 张（${D.rhythm.peakShare}%）`, R, 446, `500 14px ${SANS}`, ORANGE, 'right');
+    label(`拍得最多 ${pad2(peakM.m)} 月 · ${fmt(peakM.count)} 张（${D.rhythm.peakShare}%）`, R, 446, `500 14px ${SANS}`, ORANGE, 'right');
     ctx.save();
     ctx.setLineDash([4, 8]);
     ctx.strokeStyle = 'rgba(21,19,16,.18)';
@@ -780,7 +903,7 @@ export async function renderAnnualStoryPoster(
     const rh2 = D.rhythm.insights || [];
     const rhythmRows = [
       rh2[0] ? [rh2[0].b, withUnit(rh2[0]), '照片最多的时段'] : null,
-      rh2[1] ? [rh2[1].b, withUnit(rh2[1]), '照片最多的一天'] : null,
+      rh2[1] ? [options.showDetails ? rh2[1].b : '单日最多', withUnit(rh2[1]), '照片最多的一天'] : null,
       rh2[2] ? ['周末', withUnit(rh2[2]), '照片拍在周末'] : null,
     ].filter(Boolean) as string[][];
     rhythmRows.forEach((r, i) => {
@@ -799,7 +922,7 @@ export async function renderAnnualStoryPoster(
     });
     label('03 / 城市足迹 CITIES', 560, 728, `500 17px ${MONO}`, INK);
     label('BY FRAMES', R, 728, `400 13px ${MONO}`, INK2, 'right');
-    const cl2 = (D.cities.list || []).slice(0, 7);
+    const cl2 = visibleCities.slice(0, 7);
     const maxP = Math.max(1, ...cl2.map((c) => c.photos));
     cl2.forEach((c, i) => {
       const ry = 772 + i * 38, bx = 628, bwMax = 316;
@@ -816,7 +939,7 @@ export async function renderAnnualStoryPoster(
     label(D.cities.legendText || '', 560, 1044, fitFont(D.cities.legendText || '', 460, '400', SANS, 15), INK2);
     ctx.fillStyle = 'rgba(21,19,16,.28)';
     ctx.fillRect(L, 1088, CW, 1);
-    label('05 / 影像人格 PERSONA', L, 1124, `500 17px ${MONO}`, ORANGE);
+    label('05 / 拍照风格 PERSONA', L, 1124, `500 17px ${MONO}`, ORANGE);
     heavy(D.persona.flatName, 60, 1188, fitFont(D.persona.flatName, 520, '900', SERIF, 56), INK, 1.8);
     ctx.fillStyle = ORANGE;
     ctx.fillRect(64, 1200, 340, 6);
@@ -835,7 +958,7 @@ export async function renderAnnualStoryPoster(
     ctx.fillStyle = 'rgba(21,19,16,.45)';
     ctx.fillRect(L, 1362, CW, 1.2);
     heavy(`${nextYear}，接着拍`, L, 1394, `900 26px ${SERIF}`, INK, 1);
-    label('TRAILSNAP · MEMORY LAB · 数据由本地相册自动计算', R, 1392, `400 13px ${MONO}`, INK2, 'right');
+    label('TRAILSNAP · 把日子，留在照片里', R, 1392, `400 13px ${MONO}`, INK2, 'right');
   } else if (style === 'road') {
     const IMG_F = roadImgs?.[0] || null;
     const IMG_COVER = roadImgs?.[1] || null;
@@ -887,8 +1010,8 @@ export async function renderAnnualStoryPoster(
     label(`PHOTO DIARY / ${year} 年度相册报告`, 66, 422, `500 16px ${MONO}`, INK2);
     const rsData = [
       [fmt(D.totals.photos), '张照片 · PHOTOS'],
-      [String(D.totals.cities), '座城市 · CITIES'],
-      [fmt(D.totals.distanceKm), '公里 · ON THE ROAD'],
+      [String(cityValue), cityLabel],
+      [kmValue, kmLabel],
       [String(D.totals.tickets), '张车票 · TICKETS'],
     ];
     ctx.fillStyle = 'rgba(21,19,16,.18)';
@@ -926,7 +1049,7 @@ export async function renderAnnualStoryPoster(
     ctx.fillRect(-44, -13, 88, 26);
     ctx.restore();
     ctx.font = `700 26px ${SERIF}`;
-    heavy(clip(feat.title, 320), -160, 160, `700 26px ${SERIF}`, INK, 0.8);
+    heavy(clip(title, 320), -160, 160, `700 26px ${SERIF}`, INK, 0.8);
     const polMeta = options.showDetails ? feat.dateLine : String(year);
     ctx.font = `500 14px ${MONO}`;
     label(clip(polMeta, 322), -160, 187, `500 14px ${MONO}`, INK2);
@@ -945,12 +1068,12 @@ export async function renderAnnualStoryPoster(
       roundedRect(ctx, hx, 119, 20, 13, 3);
       ctx.fill();
     }
-    const g2 = gallery[2] || {};
+    const g2 = gallery[2] || gallery[0];
     const col1 = collage[1] || collage[0] || {};
     const frames = [
       { img: IMG_COVER, cap: `01 ${D.hero.cover.date || ''} · ${D.hero.cover.caption || ''}` },
       { img: IMG_COLLAGE, cap: `02 ${(col1.caption || '').replace(/\s*\/\s*/g, ' · ')}` },
-      { img: IMG_GALLERY, cap: `03 ${String(g2.date || '').slice(5)} · ${g2.tag || ''}` },
+      { img: IMG_GALLERY, cap: `03 ${g2?.date || D.hero.coverSub.date}` },
     ];
     [-402, -126, 150].forEach((fx, i) => {
       const f = frames[i];
@@ -959,10 +1082,10 @@ export async function renderAnnualStoryPoster(
       ctx.lineWidth = 1.5;
       ctx.strokeRect(fx, -102, 252, 174);
       ctx.font = `500 15px ${MONO}`;
-      label(clip(f.cap, 252), fx, 104, `500 15px ${MONO}`, '#F2EADB');
+      label(clip(options.showDetails ? f.cap : f.cap.slice(0, 2), 252), fx, 104, `500 15px ${MONO}`, '#F2EADB');
     });
     ctx.restore();
-    label(`MY ${year} PHOTO PERSONA / 年度影像人格`, 64, 982, `500 16px ${MONO}`, ORANGE);
+    label(`MY ${year} PHOTO PERSONA / 年度拍照风格`, 64, 982, `500 16px ${MONO}`, ORANGE);
     heavy(D.persona.flatName, 62, 1044, fitFont(D.persona.flatName, 480, '900', SERIF, 54), INK, 1.8);
     ctx.fillStyle = ORANGE;
     ctx.fillRect(66, 1056, 320, 6);
@@ -970,12 +1093,12 @@ export async function renderAnnualStoryPoster(
     const rtags = (D.persona.tags || []).slice(0, 3).join('  ');
     label(rtags, 64, 1128, fitFont(rtags, 470, '400', SANS, 18), INK2);
     label('THE TRAIL / 城市足迹', 588, 982, `500 16px ${MONO}`, ORANGE);
-    const rcl = D.cities.list || [];
+    const rcl = visibleCities;
     const r1 = fitJoin(rcl.slice(0, 4).map((c) => `${c.name} ${fmt(c.photos)}`), 430, `500 18px ${SANS}`);
     const r2 = fitJoin(rcl.slice(4).map((c) => `${c.name} ${fmt(c.photos)}`), 430, `400 16px ${SANS}`);
     label(r1 || '—', 588, 1018, `500 18px ${SANS}`, INK);
     label(r2 || '—', 588, 1048, `400 16px ${SANS}`, INK2);
-    const r3 = `${fmt(D.totals.tickets)} 张车票 · ${fmt(D.totals.distanceKm)} 公里 · ${fmt(D.totals.unlocated)} 张未记录地点`;
+    const r3 = routeSummary;
     label(r3, 588, 1082, fitFont(r3, 430, '400', SANS, 16), INK2);
     ctx.fillStyle = 'rgba(21,19,16,.22)';
     ctx.fillRect(64, 1152, 952, 1.2);
@@ -1005,7 +1128,7 @@ export async function renderAnnualStoryPoster(
     ctx.stroke();
     ctx.restore();
     label('TRAILSNAP · MEMORY LAB', 64, 1388, `500 14px ${MONO}`, INK2);
-    label(`${year} · ${fmt(D.totals.photos)} FRAMES / ${D.totals.cities} CITIES / ${fmt(D.totals.distanceKm)} KM`, 1016, 1388, `400 13px ${MONO}`, INK2, 'right');
+    label(`${year} · ${fmt(D.totals.photos)} FRAMES / ${routeSummary}`, 1016, 1388, `400 13px ${MONO}`, INK2, 'right');
   } else if (style === 'frame') {
     // A single frame presented like a gallery label: matte, caption, provenance.
     const IMG_F = roadImgs?.[0] || null;
@@ -1027,9 +1150,9 @@ export async function renderAnnualStoryPoster(
     ctx.font = `400 15px ${MONO}`;
     label(clip(options.showDetails ? feat.dateLine : String(year), 620), 72, 872, `400 15px ${MONO}`, INK2);
     label(feat.code || '', W - 72, 872, `400 15px ${MONO}`, INK2, 'right');
-    heavy(feat.title, 72, 950, fitFont(feat.title, W - 144, '900', SERIF, 54), INK, 1.6);
+    heavy(title, 72, 950, fitFont(title, W - 144, '900', SERIF, 54), INK, 1.6);
     ctx.font = `400 22px ${SANS}`;
-    const descLine = clip(options.message || photoCaption(feat.title, feat.desc) || feat.note, W - 144);
+    const descLine = clip(options.message || '', W - 144);
     label(descLine, 72, 998, `400 22px ${SANS}`, INK2);
     // EXIF provenance chips
     let cx = 72;
@@ -1047,7 +1170,7 @@ export async function renderAnnualStoryPoster(
     });
     ctx.fillStyle = 'rgba(21,19,16,.25)';
     ctx.fillRect(72, 1112, W - 144, 1.2);
-    label('YOUR PHOTO PERSONA / 影像人格', 72, 1156, `500 15px ${MONO}`, ORANGE);
+    label('YOUR PHOTO PERSONA / 拍照风格', 72, 1156, `500 15px ${MONO}`, ORANGE);
     heavy(D.persona.flatName, 72, 1210, fitFont(D.persona.flatName, 620, '900', SERIF, 40), INK, 1.2);
     paletteStrip(W - 72 - 300, 1176, 300, 34, 4);
     ctx.fillStyle = 'rgba(21,19,16,.25)';
@@ -1086,7 +1209,7 @@ export async function renderAnnualStoryPoster(
     label(names, 64, 1730, fitFont(names, W - 128, '400', SANS, 20), 'rgba(246,238,223,.8)');
     ctx.fillStyle = 'rgba(246,238,223,.35)';
     ctx.fillRect(64, 1800, W - 128, 1.2);
-    label('SET AS WALLPAPER / 设为壁纸', 64, 1856, `500 15px ${MONO}`, 'rgba(246,238,223,.75)');
+    label('TRAILSNAP', 64, 1856, `500 15px ${MONO}`, 'rgba(246,238,223,.75)');
     label(`${year} → ${nextYear}`, W - 64, 1856, `400 15px ${MONO}`, 'rgba(246,238,223,.75)', 'right');
   }
 }

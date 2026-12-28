@@ -1,6 +1,6 @@
 """Unit tests for the in-app annual album report story builder."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -164,7 +164,7 @@ def test_story_uses_only_visible_owned_photos_and_reports_years(session):
     assert city_names == {"西安", "成都"}
     assert all(item["width"] >= 600 for item in story["wall"]["items"])
     assert story["persona"]["flatName"]
-    assert story["outro"]["shareText"].startswith("我的 TrailSnap 2026 年度报告")
+    assert story["outro"]["shareText"] == "我的 2026，有 3 天留在了照片里。"
 
 
 def test_photo_copy_prefers_narrative_over_description(session):
@@ -365,15 +365,15 @@ def test_tickets_dedup_companions_and_distance_source(session):
     assert story["cities"]["tickets"][0]["from"] == "郑州东"
 
 
-def test_burst_day_is_labelled_as_import(session, monkeypatch):
+def test_burst_day_copy_stays_user_facing(session, monkeypatch):
     monkeypatch.setattr(annual_story, "BURST_DAY_THRESHOLD", 5)
     user = _user(session)
     for i in range(6):
         _photo(session, user, when=datetime(2026, 5, 10, 12, 0, i), description=f"批量导入 {i}", tags=["日常"])
     story = _story(session, user)
     busiest = story["rhythm"]["insights"][1]
-    assert busiest["title"] == "最热闹的一天"
-    assert "批量导入" in busiest["desc"]
+    assert busiest["title"] == "这一天，拍了很多照片"
+    assert "批量导入" not in busiest["desc"]
 
 
 def test_palette_neutral_does_not_force_warm_claim(session):
@@ -385,7 +385,7 @@ def test_palette_neutral_does_not_force_warm_claim(session):
                        {"hex": "#EADCC5", "ratio": 0.25}, {"hex": "#1D2328", "ratio": 0.17}], tags=["日常"])
     story = _story(session, user)
     assert "冷暖均衡" in story["palette"]["headlineHtml"]
-    assert story["palette"]["tempChip"]["label"] == "BALANCED"
+    assert story["palette"]["tempChip"]["label"] == "冷暖均衡"
 
 
 def test_passing_city_does_not_anchor_narrative(session):
@@ -396,7 +396,8 @@ def test_passing_city_does_not_anchor_narrative(session):
     story = _story(session, user)
     cities = {c["name"]: c for c in story["cities"]["list"]}
     assert cities["阿拉善盟"]["passing"] is True
-    assert "路过" in cities["阿拉善盟"]["note"]
+    assert "路过" not in cities["阿拉善盟"]["note"]
+    assert "留下了" in cities["阿拉善盟"]["note"]
     assert cities["西安"]["firstDate"] == "06.01"
     extremes = {e["label"]: e["city"] for e in story["cities"]["extremes"]}
     assert extremes["最西 / WEST"] == "西安"
@@ -560,3 +561,105 @@ def test_opening_reel_keeps_quiet_months_and_plays_in_capture_order(session, mon
     for build in (annual_story.build_annual_wall, annual_story.build_annual_story):
         items = build(session, user.id, 2026)["wall"]["items"]
         assert [p["dateDot"] for p in items] == ["2026.01.05", "2026.05.01", "2026.12.25"]
+
+
+def test_annual_selection_and_visibility_changes(session):
+    user = _user(session)
+    _photo(session, user, when=datetime(2026, 1, 1), image_type=ImageType.SCREENSHOT)
+    _photo(session, user, when=datetime(2026, 1, 2), description="身份证")
+    assert _story(session, user) is None
+    photo = _photo(session, user, when=datetime(2026, 1, 5))
+    session.flush()
+    report = annual_story.build_annual_story_cached(session, user.id, 2026)
+    assert report["photos"]["feature"]["id"] == str(photo.id)
+    assert report["photos"]["gallery"] == []
+    photo.is_hidden = True
+    session.flush()
+    assert annual_story.build_annual_story_cached(session, user.id, 2026) is None
+
+
+def test_annual_history_stops_at_selected_year(session):
+    user = _user(session)
+    for year in (2024, 2025, 2026):
+        _photo(session, user, when=datetime(year, 1, 5))
+    session.flush()
+    history = annual_story.build_timeline(session, user.id, 2025)
+    assert history["latestYear"] == 2025
+    assert history["totalPhotos"] == 2
+    assert history["totalActiveDays"] == 2
+
+
+def test_self_tag_drives_portraits_and_shared_days(session):
+    from app.db.models.face import Face, FaceIdentity
+    user = _user(session)
+    me, a, b = [FaceIdentity(owner_id=user.id, identity_name=name, tags=[]) for name in ("小明", "甲", "乙")]
+    session.add_all([me, a, b])
+    session.flush()
+    for month, people in [(1, [me, a]), (2, [me]), (3, [me, a]), (4, [me, b]), (4, [me, b]), (4, [me, b]), (6, [a])]:
+        photo = _photo(session, user, when=datetime(2026, month, 1))
+        session.add_all([Face(photo_id=photo.id, face_identity_id=i.id) for i in people])
+    session.commit()
+    def report():
+        return annual_story.build_annual_story_cached(session, user.id, 2026)
+    assert report()["person"] is None
+    assert report()["companions"][0]["name"] == ""
+    me.tags = ["自己"]
+    session.commit()
+    data = report()
+    assert data["person"]["photoCount"] == 6
+    assert [p["name"] for p in data["companions"]] == ["甲", "乙"]
+    assert data["companions"][0]["photoCount"] == 2
+    assert data["companions"][0]["days"] == 2
+    assert data["person"]["gallery"][-1]["dateShort"] == "04.01"
+    a.is_hidden = True
+    session.commit()
+    assert [p["name"] for p in report()["companions"]] == ["乙"]
+    assert report()["person"]["photoCount"] == 4
+
+
+def test_wall_never_fills_from_same_day_and_covers_each_month(session):
+    user = _user(session)
+    for month in range(1, 13):
+        _photo(session, user, when=datetime(2026, month, 4), description=f"{month}月的山")
+    for hour in range(15):
+        _photo(session, user, when=datetime(2026, 1, 4, hour), quality=99, description=f"猫咪在窗边{hour}")
+    session.commit()
+    for build in (annual_story.build_annual_wall, annual_story.build_annual_story):
+        items = build(session, user.id, 2026)["wall"]["items"]
+        assert [item["dateShort"] for item in items] == [f"{month:02d}.04" for month in range(1, 13)]
+
+
+def test_wall_sparse_album_does_not_pad_with_duplicates(session):
+    user = _user(session)
+    for day in (1, 2):
+        _photo(session, user, when=datetime(2026, 5, day), quality=99,
+               description="湖边柳树下停泊着一艘红色的小船")
+    _photo(session, user, when=datetime(2026, 5, 1, 22), quality=78, description="聚餐合影")
+    session.commit()
+    for build in (annual_story.build_annual_wall, annual_story.build_annual_story):
+        assert build(session, user.id, 2026)["wall"]["count"] == 1
+
+
+def test_wall_rejects_visual_twins_across_months(session, monkeypatch):
+    user = _user(session)
+    for month in (1, 3, 6):
+        _photo(session, user, when=datetime(2026, month, 4), description=f"{month}月的风景")
+    monkeypatch.setattr(annual_story._WallFingerprint, "get", lambda self, photo: {
+        "bits": {1: 0, 3: 7, 6: (1 << 60) - 1}[photo["month"]], "rgb": [50] * 27,
+    })
+    session.commit()
+    for build in (annual_story.build_annual_wall, annual_story.build_annual_story):
+        items = build(session, user.id, 2026)["wall"]["items"]
+        assert [p["dateShort"] for p in items] == ["01.04", "06.04"]
+
+
+def test_wall_caps_at_one_hundred_distinct_days(session):
+    user = _user(session)
+    start = datetime(2026, 1, 1)
+    for offset in range(110):
+        _photo(session, user, when=start + timedelta(days=offset), description=f"旅行{offset}")
+    session.commit()
+    for build in (annual_story.build_annual_wall, annual_story.build_annual_story):
+        items = build(session, user.id, 2026)["wall"]["items"]
+        assert len(items) == len({item["dateDot"] for item in items}) == 100
+        assert {item["dateDot"][5:7] for item in items} == {"01", "02", "03", "04"}
