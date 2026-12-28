@@ -64,7 +64,7 @@ export async function getAnnualStoryCompare(year?: number): Promise<AnnualStoryC
 /** Cross-year photo wall + timeline (per-year briefs and a Top-5 row each). */
 export async function getAnnualStoryTimeline(year?: number): Promise<AnnualStoryTimeline | null> {
   const res = (await request.get<ApiEnvelope<AnnualStoryTimeline>>('/api/annual-report/story/timeline', {
-    params: { year },
+    params: year ? { year } : undefined,
     timeout: 20000, retry: false,
     silentError: true,
   })) as unknown as ApiEnvelope<AnnualStoryTimeline>;

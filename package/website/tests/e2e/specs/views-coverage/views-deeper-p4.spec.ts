@@ -290,11 +290,11 @@ async function enterReportFromWall(page: Page) {
 }
 
 test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
-  test("没有可用年份 -> 渲染空态与去上传照片按钮", async ({ authedPage: page }) => {
+  test("没有可用年份 -> 渲染空态与返回首页按钮", async ({ authedPage: page }) => {
     await mockAnnualStoryApis(page, { emptyYears: true })
     await page.goto("/annual-report")
-    await expect(page.getByText("相册里还没有照片")).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole("button", { name: "去上传照片" })).toBeVisible()
+    await expect(page.getByText("还没有可用的照片")).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole("button", { name: "返回首页" })).toBeVisible()
   })
 
   test("完整年度故事 -> 照片墙入场后逐页翻动播放至结尾与各章交互", async ({ authedPage: page }) => {
