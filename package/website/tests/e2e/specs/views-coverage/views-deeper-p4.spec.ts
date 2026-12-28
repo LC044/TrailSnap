@@ -290,29 +290,28 @@ async function enterReportFromWall(page: Page) {
 }
 
 test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
-  test("没有可用年份 -> 渲染空态与去上传照片按钮", async ({ authedPage: page }) => {
+  test("没有可用年份 -> 渲染空态与返回首页按钮", async ({ authedPage: page }) => {
     await mockAnnualStoryApis(page, { emptyYears: true })
     await page.goto("/annual-report")
-    await expect(page.getByText("相册里还没有照片")).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole("button", { name: "去上传照片" })).toBeVisible()
+    await expect(page.getByText("还没有可用的照片")).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole("button", { name: "返回首页" })).toBeVisible()
   })
 
   test("完整年度故事 -> 照片墙入场后逐页翻动播放至结尾与各章交互", async ({ authedPage: page }) => {
     await mockAnnualStoryApis(page)
     await page.goto("/annual-report")
 
-    // 入场照片墙：无标题栏与进度条，4:3 精选墙连续回放，播完停在完整照片墙，支持重播。
+    // 入场照片墙：无标题栏与进度条，铺满屏幕连续回放，播完停在完整照片墙。
     const wall = page.locator(".wall-intro")
     await expect(wall).toBeVisible({ timeout: 15_000 })
     await expect(page.locator(".wall-head")).toHaveCount(0)
     await expect(page.locator(".reel-progress")).toHaveCount(0)
     await expect(page.locator(".wall-card")).toHaveCount(2)
-    await expect(page.locator(".reel.mosaic")).toBeVisible({ timeout: 10_000 })
-    const mosaicCard = await page.locator(".reel.mosaic .wall-card").first().boundingBox()
+    await expect(page.locator(".reel-stage.overview")).toBeVisible({ timeout: 10_000 })
+    const mosaicCard = await page.locator(".reel-stage.overview .wall-card").first().boundingBox()
     expect(mosaicCard).not.toBeNull()
-    expect(mosaicCard!.width / mosaicCard!.height).toBeCloseTo(4 / 3, 1)
-    await page.getByRole("button", { name: "重播年度剪影" }).click()
-    await expect(page.locator(".reel:not(.mosaic) .wall-card")).toHaveCount(2)
+    expect(mosaicCard!.width).toBeGreaterThan(0)
+    expect(mosaicCard!.height).toBeGreaterThan(0)
     await expect(page.getByText("113 FRAMES", { exact: false })).toHaveCount(0)
     await enterReportFromWall(page)
 
@@ -347,7 +346,7 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     // 03 时光日历：点亮 3 天，最亮的一天 05.20
     await next.click()
     await expect(page.locator("#calendar")).toHaveClass(/is-active/)
-    await expect(page.locator("#calendar")).toContainText("你点亮了时光日历上的")
+    await expect(page.locator("#calendar")).toContainText("天留下了照片")
     await expect(page.locator("#calendar .cal-cells .is-lit")).toHaveCount(3)
     await expect(page.locator("#calendar .cal-cells .is-best")).toHaveCount(1)
     await expect(page.locator("#calendar .cal-foot")).toContainText("05.20")
@@ -360,18 +359,18 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     await page.locator("#palette .swatch").nth(1).click({ force: true })
     await expect(page.locator("#palette .color-story h3")).toHaveText("雾霭蓝")
 
-    // 05 城市漫游：点击城市切换详情
+    // 05 城市漫游：点击城市节点切换详情
     await next.click()
     await expect(page.locator("#cities")).toHaveClass(/is-active/)
-    await expect(page.locator("#cities")).toContainText("1,234 公里")
-    await page.locator("#cities .city-chip", { hasText: "北京" }).click({ force: true })
-    await expect(page.locator("#cities .city-detail h3")).toHaveText("北京")
+    await expect(page.locator("#cities")).toContainText("留下了照片")
+    await page.locator('#cities .map-node[aria-label^="北京"]').click({ force: true })
+    await expect(page.locator("#cities .place-caption strong")).toHaveText("北京")
 
     // 06 年度照片：点击打开 Lightbox，ESC 关闭
     await next.click()
     await expect(page.locator("#photo")).toHaveClass(/is-active/)
     await expect(page.locator("#photo")).toContainText("外滩的日落")
-    await page.locator("#photo .feature-open").click({ force: true })
+    await page.locator("#photo .annual-focus").click({ force: true })
     await expect(page.locator(".lightbox.is-open")).toBeVisible()
     await expect(page.locator(".lightbox .lb-caption h3")).toHaveText("外滩的日落")
     await page.keyboard.press("Escape")
@@ -396,9 +395,9 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     expect(styleCount).toBeGreaterThanOrEqual(4)
     await page.locator(".poster-styles").hover()
     await page.mouse.wheel(0, 120)
-    await expect(page.locator(".poster-style.is-active")).toContainText("人格票根")
+    await expect(page.locator(".poster-style.is-active")).toContainText("风格票根")
     await page.keyboard.press("ArrowLeft")
-    await expect(page.locator(".poster-style.is-active")).toContainText("经典编辑")
+    await expect(page.locator(".poster-style.is-active")).toContainText("经典海报")
     await page.locator('.poster-style .poster-thumb[data-thumb="midnight"]').click({ force: true })
     await expect(page.locator('.poster-style:has(.poster-thumb[data-thumb="midnight"])')).toHaveClass(/is-active/)
     await page.locator(".poster-close").click()
@@ -428,7 +427,7 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     await page.goto("/annual-report?year=2025")
     await expect(page.locator(".wall-intro")).toBeVisible({ timeout: 15_000 })
     await expect(page.locator("#wallEnter")).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator("#wallEnter")).toContainText("走进 2025")
+    await expect(page.locator("#wallEnter")).toContainText("进入 2025")
     await enterReportFromWall(page)
     await expect(page.locator(".hero-lede")).toContainText("这是 2025 年的备用故事", { timeout: 10_000 })
     await expect(page.locator(".hero-year-switch")).toHaveCount(0)

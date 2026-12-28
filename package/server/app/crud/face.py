@@ -644,18 +644,8 @@ def get_identity_photos(db: Session, identity_id: UUID, skip: int = 0, limit: in
         query = query.filter(Photo.owner_id == owner_id, Photo.is_deleted == False, visible_photo())
     return query.order_by(Photo.photo_time.desc().nullslast(), desc(Photo.id)).offset(skip).limit(limit).all()
 
-def get_group_albums(
-    db: Session,
-    min_photos: int = 0,
-    owner_id: Optional[UUID] = None
-) -> List[schemas.GroupAlbumItem]:
-    """合影组合相册列表。
-
-    语义：与“个人”栏同口径——只有照片数达到展示阈值（min_photos）的“可展示人物”
-    才参与组合；每张照片里出现的可展示人物集合构成一个组合；组合的照片数 =
-    同时包含该组全部成员的照片数。返回组合列表（成员 + 照片数 + 封面），
-    按组合照片数倒序、成员 id 排序保证稳定输出。
-    """
+def group_album_identities(db: Session, min_photos: int, owner_id: Optional[UUID]) -> Dict[UUID, str]:
+    """Shared membership for the people album and the annual report."""
     # 1. 可展示人物（与 get_identities_with_details 的统计口径一致：
     #    distinct photo 数 >= min_photos，未隐藏、未软删）
     photo_counts_subq = _identity_photo_counts(db, owner_id, active_only=True)
@@ -672,7 +662,22 @@ def get_group_albums(
     )
     if owner_id:
         displayable_query = displayable_query.filter(FaceIdentity.owner_id == owner_id)
-    identity_names = {row.id: row.identity_name for row in displayable_query.all()}
+    return {row.id: row.identity_name for row in displayable_query.all()}
+
+
+def get_group_albums(
+    db: Session,
+    min_photos: int = 0,
+    owner_id: Optional[UUID] = None
+) -> List[schemas.GroupAlbumItem]:
+    """合影组合相册列表。
+
+    语义：与“个人”栏同口径——只有照片数达到展示阈值（min_photos）的“可展示人物”
+    才参与组合；每张照片里出现的可展示人物集合构成一个组合；组合的照片数 =
+    同时包含该组全部成员的照片数。返回组合列表（成员 + 照片数 + 封面），
+    按组合照片数倒序、成员 id 排序保证稳定输出。
+    """
+    identity_names = group_album_identities(db, min_photos, owner_id)
     displayable_ids = set(identity_names.keys())
     if len(displayable_ids) < 2:
         return []

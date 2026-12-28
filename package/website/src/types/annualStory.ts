@@ -140,6 +140,7 @@ export interface AnnualStoryPalette {
 }
 
 export interface AnnualStoryCity {
+  alternates?: AnnualStoryAsset[];
   lat?: number;
   lng?: number;
   id: string;
@@ -278,6 +279,7 @@ export interface AnnualStoryData {
   photos: AnnualStoryPhotosChapter;
   persona: AnnualStoryPersona;
   person?: AnnualStoryPerson | null;
+  companions?: AnnualStoryPerson[];
   outro: AnnualStoryOutro;
 }
 

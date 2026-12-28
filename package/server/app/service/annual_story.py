@@ -8,6 +8,7 @@ only reads database rows through the ORM and never touches another user's data.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from itertools import islice, zip_longest
 import os
 import re
@@ -19,6 +20,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from sqlalchemy import Date, and_, case, desc, func, or_
 from sqlalchemy.orm import Session, joinedload, load_only
 
+from app.core.config_manager import config_manager
+from app.crud.face import group_album_identities
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.image_description import ImageDescription
 from app.db.models.photo import FileType, ImageType, Photo
@@ -91,7 +94,7 @@ PERSONA_TYPES = {
     "wide": {
         "nameHtml": '生活的<br><span class="hl">广角镜</span>', "flatName": "生活的广角镜",
         "en": "The Wide-Angle Wanderer",
-        "desc": "你既会拍远方的山和海，也会认真拍身边的猫、狗和一顿饭，风景和日常都没落下",
+        "desc": "你既会拍远方的山和海，也会认真拍身边的日常，风景和生活都没落下",
         "tags": ["#爱拍风景", "#爱拍日常", "#周末出门", "#什么都拍"],
         "quote": "远方和日常，你都拍得挺多",
     },
@@ -105,14 +108,14 @@ PERSONA_TYPES = {
     "daily": {
         "nameHtml": '日常的<br><span class="hl">拾光者</span>', "flatName": "日常的拾光者",
         "en": "The Everyday Archivist",
-        "desc": "你拍得最多的是一顿饭、一只猫、一个普通的下午，平常的日子被你记得很清楚",
+        "desc": "你拍得最多的是一顿饭、窗边的光和普通的日子，平常的生活被你记得很清楚",
         "tags": ["#爱拍日常", "#记录吃饭", "#家里最好拍", "#慢一点"],
         "quote": "普通的一天，你也能拍得挺好看",
     },
     "archivist": {
         "nameHtml": '生活的<br><span class="hl">记录者</span>', "flatName": "生活的记录者",
         "en": "The Life Archivist",
-        "desc": "风景、朋友、吃饭、出门，你都会顺手拍下来，一年下来攒成了这本相册",
+        "desc": "风景、日常、吃饭、出门，你都会顺手拍下来，一年下来攒成了这本相册",
         "tags": ["#随手拍", "#记录生活", "#爱出门", "#保持好奇"],
         "quote": "你只是习惯把生活随手记下来",
     },
@@ -596,7 +599,7 @@ def _feature_payload(photo: Dict[str, Any], renderer: "_PhotoRenderer", n: int) 
         "code": f"FRAME {photo['id'][:4].upper()}",
         "title": title,
         "titleHtml": title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"),
-        "desc": _story_line(photo) or "没有文字描述",
+        "desc": _story_line(photo) or "",
         "captionLeft": " · ".join(filter(None, [photo.get("model"), f"{width} × {height}" if width and height else ""])),
         "captionRight": city,
         "dateLine": f"{photo['dateDot']} / {_pad2(photo['hour'])}:{_pad2(photo['minute'])}" + (f" / {city}" if city else ""),
@@ -622,15 +625,6 @@ def _text_sim(a: str, b: str) -> float:
     if not ga or not gb:
         return 0.0
     return len(ga & gb) / min(len(ga), len(gb))
-
-
-def _tag_overlap(a: Dict[str, Any], b: Dict[str, Any]) -> Tuple[float, int]:
-    ta = {str(t).strip() for t in (a.get("tags") or []) if str(t).strip()}
-    tb = {str(t).strip() for t in (b.get("tags") or []) if str(t).strip()}
-    union = ta | tb
-    if not union:
-        return 0.0, 0
-    return len(ta & tb) / len(union), len(union)
 
 
 class _WallFingerprint:
@@ -659,6 +653,7 @@ class _WallFingerprint:
                 os.path.join(base, f"{compact}-thumb.webp"),
                 os.path.join(base, f"{compact}-thumb.jpg"),
                 os.path.join(base, f"{compact}.webp"),
+                os.path.join(base, f"{compact}.jpg"),
             ]
             path = next((p for p in candidates if os.path.isfile(p)), None)
             if path:
@@ -682,34 +677,27 @@ class _WallFingerprint:
 
 def _sim_reason(a: Dict[str, Any], b: Dict[str, Any], fp_a: Optional[Dict[str, Any]], fp_b: Optional[Dict[str, Any]]) -> str:
     if fp_a and fp_b:
-        hamming = bin(fp_a["bits"] ^ fp_b["bits"]).count("1")
-        rgb_diff = sum(abs(x - y) for x, y in zip(fp_a["rgb"], fp_b["rgb"])) / max(1, len(fp_a["rgb"]))
-    else:
-        hamming, rgb_diff = 64, 255.0
-    tag_j, tag_union = _tag_overlap(a, b)
-    same_fam = _wall_family(a) == _wall_family(b)
-    same_day = bool(a.get("dateKey")) and a.get("dateKey") == b.get("dateKey")
-    same_city = (a.get("city") or "") == (b.get("city") or "")
-    sec_a = a["hour"] * 3600 + a["minute"] * 60 + a["second"]
-    sec_b = b["hour"] * 3600 + b["minute"] * 60 + b["second"]
-    within_5m = abs(sec_a - sec_b) <= 300
-    text_sim = _text_sim(a.get("description") or "", b.get("description") or "")
-    if fp_a and fp_b:
+        hamming = (fp_a["bits"] ^ fp_b["bits"]).bit_count()
         if hamming <= 12:
             return "画面几乎重复"
+        if hamming > 26:
+            return ""
+        rgb_diff = sum(abs(x - y) for x, y in zip(fp_a["rgb"], fp_b["rgb"])) / max(1, len(fp_a["rgb"]))
         if hamming <= 20 and rgb_diff <= 12:
             return "构图与色调近似"
         if hamming <= 22 and rgb_diff <= 8:
             return "色调近似"
-        if same_fam and hamming <= 26 and rgb_diff <= 24 and text_sim >= 0.55:
+        if rgb_diff > 24:
+            return ""
+    if _wall_family(a) != _wall_family(b):
+        return ""
+    desc_a, desc_b = a.get("description") or "", b.get("description") or ""
+    if fp_a and fp_b:
+        if _text_sim(desc_a, desc_b) >= .55:
             return "同一主体连拍"
-    if same_day and same_city and same_fam and tag_j >= 0.5:
-        if fp_a and fp_b and hamming <= 24 and rgb_diff <= 26:
-            return "同一天同主题"
-        if within_5m and tag_union >= 3:
-            return "同一组连拍"
-    if same_day and same_city and same_fam and within_5m and text_sim >= 0.6:
-        return "同一组连拍"
+    elif (a.get("city") == b.get("city") and min(len(desc_a), len(desc_b)) >= 12
+          and _text_sim(desc_a, desc_b) >= .9):
+        return "同一场景描述高度相似"
     return ""
 
 
@@ -728,71 +716,46 @@ def _pick_wall(photos: List[Dict[str, Any]], fp: _WallFingerprint) -> List[Dict[
             pool.append(p)
         else:
             backups.setdefault(p["month"], []).append(p)
-    # A month without scores can still contribute a few camera photos.
+    # Preserve the content filters even when a month has no scored images.
     scored = {p["month"] for p in pool}
     for month, group in backups.items():
         if month not in scored:
-            candidates = [p for p in group if p.get("camera") or _highlight_subject(p) != "other"]
-            pool.extend(sorted(candidates, key=_score_photo, reverse=True)[:6])
-    if not pool:
-        pool = [p for p in photos if _is_memory_frame(p)][:WALL_POOL * 2]
-    # Give quieter months a turn before a high-scoring burst fills the reel.
+            pool.extend(group)
+
+    # Rank days before bursts so that a busy day cannot exhaust the candidate budget.
     monthly = {}
+    day_rank = Counter()
     for photo in sorted(pool, key=lambda p: (-p["quality"] * 0.45 - p["memory"] * 0.55, p["dateFull"], p["id"])):
-        monthly.setdefault(photo["month"], []).append(photo)
+        day = photo["dateKey"]
+        monthly.setdefault(photo["month"], []).append((day_rank[day], photo))
+        day_rank[day] += 1
+    for month, entries in monthly.items():
+        monthly[month] = [p for _, p in sorted(entries, key=lambda entry: entry[0])]
     rounds = zip_longest(*(monthly[m] for m in sorted(monthly)))
     ranked = list(islice((p for group in rounds for p in group if p), WALL_POOL))
 
     chosen: List[Dict[str, Any]] = []
-    fam: Dict[str, int] = {}
-    city: Dict[str, int] = {}
-    day: Dict[str, int] = {}
-    day_fam: Dict[str, int] = {}
-    chosen_ids = set()
-
-    def similar_reason(p: Dict[str, Any]) -> str:
-        fp_p = fp.get(p)
-        for c in chosen:
-            reason = _sim_reason(c, p, fp.get(c), fp_p)
-            if reason:
-                return reason
-        return ""
-
-    def try_add(p: Dict[str, Any], limits: Dict[str, int]) -> bool:
-        f = _wall_family(p)
-        c = p.get("city") or ""
-        d = f"{p['month']}-{p['day']}"
-        df = f"{d}|{f}"
-        if day_fam.get(df, 0) >= limits["dayFam"]:
-            return False
-        if day.get(d, 0) >= limits["day"] or fam.get(f, 0) >= limits["fam"]:
-            return False
-        if c and city.get(c, 0) >= limits["city"]:
-            return False
-        if similar_reason(p):
-            return False
-        chosen.append(p)
-        chosen_ids.add(p["id"])
-        day_fam[df] = day_fam.get(df, 0) + 1
-        day[d] = day.get(d, 0) + 1
-        fam[f] = fam.get(f, 0) + 1
-        if c:
-            city[c] = city.get(c, 0) + 1
-        return True
-
-    for limits in ({"dayFam": 1, "day": 6, "fam": 10, "city": 6}, {"dayFam": 2, "day": 10, "fam": 14, "city": 9}):
-        for p in ranked:
+    days = set()
+    months = set()
+    subjects = Counter()
+    # Cover each available month first. Later passes may relax the subject
+    # preference, never the day limit or the visual duplicate check.
+    for pass_no in range(3):
+        for photo in ranked:
             if len(chosen) >= WALL_MAX:
-                break
-            if p["id"] not in chosen_ids:
-                try_add(p, limits)
-    for p in ranked:
-        if len(chosen) >= WALL_MAX:
-            break
-        if p["id"] not in chosen_ids and not similar_reason(p):
-            chosen.append(p)
-            chosen_ids.add(p["id"])
-    # Do not fingerprint the rest of a large library after the selection is full.
+                return chosen
+            if photo["dateKey"] in days or (pass_no == 0 and photo["month"] in months):
+                continue
+            subject = _highlight_subject(photo)
+            if pass_no == 1 and subjects[subject] >= WALL_MAX // 5:
+                continue
+            fingerprint = fp.get(photo)
+            if any(_sim_reason(c, photo, fp.get(c), fingerprint) for c in chosen):
+                continue
+            chosen.append(photo)
+            days.add(photo["dateKey"])
+            months.add(photo["month"])
+            subjects[subject] += 1
     return chosen
 
 
@@ -1045,80 +1008,74 @@ def build_annual_wall(db: Session, user_id: Any, year: int) -> Optional[Dict[str
 _PERSON_PLACEHOLDER_NAMES = {"未命名", "未知", "无名", "人物", "陌生人", "未识别", "unknown"}
 
 
-def _build_person(
-    db: Session, user_id: Any, year: int, photos: List[Dict[str, Any]],
-    renderer: "_PhotoRenderer", n: int,
-) -> Optional[Dict[str, Any]]:
-    """The most-photographed named person of the year, framed as a relationship.
-
-    Returns ``None`` when the library has no named face identities (or too few
-    frames of one person), so the chapter simply does not appear.
-    """
-    start, end = datetime(year, 1, 1), datetime(year + 1, 1, 1)
-    rows = (
-        db.query(Face.photo_id, FaceIdentity.id, FaceIdentity.identity_name)
-        .join(FaceIdentity, FaceIdentity.id == Face.face_identity_id)
-        .join(Photo, Photo.id == Face.photo_id)
-        .filter(
-            Photo.owner_id == user_id,
-            Photo.is_deleted.is_(False),
-            Photo.is_public.is_(True),
-            Photo.photo_time >= start,
-            Photo.photo_time < end,
-            Photo.file_type != FileType.video,
-            Face.is_deleted.is_(False),
-            FaceIdentity.is_deleted.is_(False),
-            FaceIdentity.is_hidden.is_(False),
-            FaceIdentity.identity_name.isnot(None),
-            FaceIdentity.identity_name != "",
-        )
-        .all()
+def _people_chapters(db: Session, user_id: Any, year: int, photos, renderer):
+    """Only an explicit self tag establishes who the viewer is."""
+    identities = db.query(
+        FaceIdentity.id, FaceIdentity.identity_name, FaceIdentity.tags
+    ).filter(
+        FaceIdentity.owner_id == user_id, FaceIdentity.is_deleted.is_(False),
+        FaceIdentity.is_hidden.is_(False),
+    ).all()
+    names = {iid: (name or "").strip() for iid, name, _ in identities}
+    own = {iid for iid, _, tags in identities if "自己" in (tags or [])}
+    rows = db.query(Face.photo_id, Face.face_identity_id).join(Photo, Face.photo_id == Photo.id).filter(
+        Photo.owner_id == user_id, Photo.is_public.is_(True), Photo.is_deleted.is_(False),
+        Photo.photo_time >= datetime(year, 1, 1), Photo.photo_time < datetime(year + 1, 1, 1),
+        Face.is_deleted.is_(False),
     )
-    if not rows:
-        return None
-    by_id = {p["id"]: p for p in photos}
-    groups: Dict[str, Dict[str, Any]] = {}
-    for pid, iid, name in rows:
-        pid = str(pid)
-        if pid not in by_id:
+    faces = {}
+    for pid, iid in rows:
+        faces.setdefault(str(pid), []).append(iid)
+    threshold = config_manager.get_user_config(user_id, db).ai.face_recognition_min_photos
+    eligible = group_album_identities(db, threshold, user_id) if len(names) >= 2 else {}
+    mine, groups = [], {}
+    for photo in photos:
+        ids = faces.get(photo["id"], [])
+        if not ids or any(i is not None and i not in names for i in ids):
             continue
-        clean = (name or "").strip()
-        if not clean or clean.lower() in _PERSON_PLACEHOLDER_NAMES:
+        if own.intersection(ids):
+            mine.append(photo)
+        members = frozenset(eligible.keys() & set(ids))
+        if len(members) < 2 or (own and not own.intersection(members)):
             continue
-        g = groups.setdefault(str(iid), {"name": clean, "pids": set()})
-        g["pids"].add(pid)
-    if not groups:
-        return None
-    top = max(groups.values(), key=lambda g: len(g["pids"]))
-    sub = [by_id[pid] for pid in top["pids"]]
-    photo_count = len(sub)
-    if photo_count < 3:
-        return None
-    days = len({p["dateKey"] for p in sub})
-    city_counts = _count_by([p for p in sub if p.get("city")], lambda p: _short_city(p["city"]))
-    cities = [c for c, _ in city_counts[:4]]
-    top_city = cities[0] if cities else ""
-    share = _round1(photo_count / n * 100) if n else 0
-    ranked_sub = sorted(sub, key=lambda p: (-_score_photo(p), p["dateDot"], p["id"]))
-    name = top["name"]
-    lines = [f"有 {_fmt(days)} 天，镜头里有 TA 的身影"]
-    if len(cities) > 1:
-        lines.append(f"你们一起出现在 {_fmt(len(cities))} 座城市，最多的是{top_city}")
-    elif top_city:
-        lines.append(f"这些照片大多拍在{top_city}")
+        groups.setdefault(members, []).append(photo)
+
+    def chapter(name, items, portrait=False):
+        # Prefer solo portraits / two-person pictures and avoid repeated bursts.
+        def rank(p):
+            return (len(faces[p["id"]]) != (1 if portrait else 2), -_score_photo(p), p["id"])
+        ranked = sorted(items, key=rank)
+        daily = {}
+        for photo in ranked:
+            daily.setdefault(photo["dateKey"], photo)
+        picks = list(daily.values())
+        if portrait:
+            ordered = sorted(daily)
+            indices = sorted({0, len(ordered) // 2, len(ordered) - 1})
+            picks = [daily[ordered[i]] for i in indices]
+        elif len(picks) < 4:
+            picks.extend(p for p in ranked if daily[p["dateKey"]] is not p)
+        cities = sorted({_short_city(p["city"]) for p in items if p.get("city")})
+        return {
+            "name": name, "photoCount": len(items), "days": len(daily), "cityCount": len(cities),
+            "cities": cities[:4], "cover": renderer.asset(picks[0]),
+            "gallery": [renderer.asset(p) for p in picks[1:4]], "lede": "", "lines": [],
+        }
+
+    def group_name(members):
+        labels = sorted(names[i] for i in members - own)
+        if any(not label or label.lower() in _PERSON_PLACEHOLDER_NAMES for label in labels):
+            return ""
+        return "、".join(labels)
+
+    ordered_groups = sorted(groups, key=lambda members: (
+        -len({p["dateKey"] for p in groups[members]}), -len(groups[members]),
+        group_name(members), sorted(map(str, members))
+    ))
+    companions = [chapter(group_name(members), groups[members]) for members in ordered_groups]
     return {
-        "name": name,
-        "photoCount": photo_count,
-        "days": days,
-        "cityCount": len(cities),
-        "cities": cities,
-        "topCity": top_city,
-        "share": share,
-        "cover": renderer.asset(ranked_sub[0]),
-        "gallery": [renderer.asset(p) for p in ranked_sub[1:4]],
-        "lede": f"这一年，{name} 是你镜头里最常出现的人",
-        "lines": lines,
-        "quote": "等下次见面，一起翻翻这些照片吧。",
+        "person": chapter("我", mine, portrait=True) if mine else None,
+        "companions": companions,
     }
 
 
@@ -1131,7 +1088,10 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     total_photos_all = _count_visible_photos(db, user_id)
     renderer = _PhotoRenderer(user_id)
 
-    top_tags_all = _count_by(photos, lambda p: p["tags"])
+    memory_frames = [p for p in photos if _is_memory_frame(p)]
+    if not memory_frames:
+        return None
+    top_tags_all = _count_by(memory_frames, lambda p: p["tags"])
     top_tags = [t for t, _ in top_tags_all]
 
     # ---------- months & rhythm ----------
@@ -1218,6 +1178,9 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "passing": len(sub) < CITY_STORY_MIN_PHOTOS,
             "share": _round1(len(sub) / n * 100),
             "cover": renderer.asset(cover_p) if cover_p else None,
+            "alternates": [renderer.asset(p) for p in sorted(
+                (p for p in candidates if p is not cover_p), key=_score_photo, reverse=True
+            )[:4]],
         })
     located_count = sum(c["photos"] for c in city_list)
     unlocated = n - located_count
@@ -1259,11 +1222,11 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         c["coord"] = f"{abs(c['lat']):.2f}°{'N' if c['lat'] >= 0 else 'S'} / {abs(c['lng']):.2f}°{'E' if c['lng'] >= 0 else 'W'}" if real_city_count else ""
         tag_txt = "、".join(c["tags"]) if c["tags"] else "日常"
         if c["id"] == "unknown" and not real_city_count:
-            c["note"] = f"这一年拍了 {_fmt(n)} 张照片，还没有位置信息"
+            c["note"] = f"这一年拍了 {_fmt(n)} 张照片，还没有记下拍摄地点"
         elif c.get("passing"):
-            c["note"] = f"路过{c['name']}，留下了 {_fmt(c['photos'])} 张照片"
+            c["note"] = f"在{c['name']}留下了 {_fmt(c['photos'])} 张照片"
         else:
-            c["note"] = f"在{c['name']}拍了 {_fmt(c['photos'])} 张照片，有 {c['days']} 天都在拍；拍得最多的是{tag_txt}"
+            c["note"] = f"在{c['name']}，镜头里常出现{tag_txt}"
 
     by_id = {c["id"]: c for c in city_list}
     default_city = city_list[0]
@@ -1352,8 +1315,8 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "examples": examples,
             "key": fam["key"], "name": fam["name"], "en": fam["en"], "hex": fam["hex"], "fg": fam["fg"],
             "pct": pct_ints[i],
-            "text": fam["base"] + (f"，在 {_fmt(count)} 张照片的主要色彩中出现过" if count else ""),
-            "where": " · ".join(scenes) if scenes else f"全年 · 你的 {year}",
+            "text": f"在 {_fmt(count)} 张照片里，找到了这种颜色" if count else "这一年，照片里还没找到这种颜色",
+            "where": " · ".join(scenes) if scenes else "",
         })
     palette.sort(key=lambda c: (-c["pct"], c["name"]))
     pct_of = {c["key"]: c["pct"] for c in palette}
@@ -1371,10 +1334,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     top_palette_names = [c["name"] for c in palette[:3] if c["pct"]]
 
     # ---------- photo selection ----------
-    bad_tags_filtered = [
-        p for p in photos
-        if _is_memory_frame(p)
-    ]
+    bad_tags_filtered = memory_frames
     auto_ranked = sorted(
         [p for p in bad_tags_filtered if p["width"] >= 800],
         key=lambda p: (-_score_photo(p), p["dateDot"], p["id"]),
@@ -1385,7 +1345,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             month_covers[image["month"]] = renderer.asset(image)
     if not auto_ranked:
         auto_ranked = sorted(
-            bad_tags_filtered or photos,
+            bad_tags_filtered,
             key=lambda p: (-_score_photo(p), p["dateDot"], p["id"]),
         )
         candidate_ranked = auto_ranked
@@ -1411,7 +1371,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         cover_sub_p = pick(1)
         collage_ps = [pick(i + 2) for i in range(3)]
         feature_p = pick(5)
-        gallery_ps = [pick(i + 6) for i in range(min(4, max(0, n - 6)))]
+        gallery_ps = [p for p in candidate_ranked if p["id"] not in used_ids][:4]
     else:
         cover_p = auto_ranked[0]
         cover_sub_p = auto_ranked[min(1, len(auto_ranked) - 1)]
@@ -1432,7 +1392,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     for p in gallery_ps:
         a = renderer.asset(p)
         a["title"] = _auto_title(p)
-        a["desc"] = _short_desc(_story_line(p)) or "没有文字描述"
+        a["desc"] = _short_desc(_story_line(p)) or ""
         a["tag"] = p["tags"][0] if p["tags"] else "日常"
         a["date"] = p["dateShort"]
         a["dateDot"] = p["dateDot"]
@@ -1443,71 +1403,32 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     # ---------- feature details ----------
     feature = _feature_payload(feature_p, renderer, n)
     feature_title = feature["title"]
-    feat_city = _short_city(feature_p.get("city")) or "未标注地点"
+    feat_city = _short_city(feature_p.get("city"))
     # A contact sheet of alternates so the user can overrule the auto pick.
-    candidates = [_feature_payload(p, renderer, n) for p in candidate_ranked[:14]]
+    candidates = [_feature_payload(p, renderer, n) for p in ([feature_p] + [p for p in candidate_ranked if p["id"] != feature_p["id"]])[:14]]
     lightbox = [{
         "src": feature["src"], "alt": feature["alt"], "title": feature_title,
-        "desc": feature["desc"], "meta": f"{feature_p['dateDot']} · {feat_city} · #{feature_p['tags'][0] if feature_p['tags'] else '精选'}",
+        "desc": feature["desc"], "meta": " · ".join(filter(None, [feature_p["dateDot"], feat_city])),
     }]
     for g, p in zip(gallery, gallery_ps):
         lightbox.append({
             "src": g["src"], "alt": g["alt"], "title": g["title"], "desc": g["desc"],
-            "meta": f"{p['dateDot']} · {_short_city(p.get('city')) or '未标注地点'} · #{g['tag']}",
+            "meta": " · ".join(filter(None, [p["dateDot"], _short_city(p.get("city")), "#" + g["tag"]])),
         })
     lightbox = lightbox[:5]
 
     # ---------- persona ----------
-    def mean(values: Sequence[float]) -> float:
-        return sum(values) / len(values) if values else 0.0
-
-    scored_q = [p["quality"] for p in photos if p["quality"] > 0]
-    scored_m = [p["memory"] for p in photos if p["memory"] > 0]
-    q_avg, m_avg = mean(scored_q), mean(scored_m)
     travel_tags = {"旅行", "风景", "自然", "建筑", "交通", "滑雪", "运动", "桥梁", "城市", "月亮", "夜景"}
     daily_tags = {"日常", "人物", "孩子", "宠物", "宠物狗", "宠物猫", "猫咪", "食物", "美食", "聚餐", "家庭", "动物"}
     travel_count = sum(1 for p in photos if any(t in travel_tags for t in p["tags"]))
     daily_count = sum(1 for p in photos if any(t in daily_tags for t in p["tags"]))
     travel_share, daily_share = travel_count / n * 100, daily_count / n * 100
-    sat_list = []
-    hue_buckets = set()
-    for p in photos:
-        cs = p["colors"][:5]
-        if cs:
-            s_total, w_total = 0.0, 0.0
-            for c in cs:
-                r, g, b = _rgb(c["hex"])
-                mx, mn = max(r, g, b), min(r, g, b)
-                sat = (mx - mn) / mx if mx else 0
-                weight = float(c.get("ratio") or 1)
-                s_total += sat * weight
-                w_total += weight
-            sat_list.append(s_total / w_total if w_total else 0)
-        for c in p["colors"][:4]:
-            r, g, b = [v / 255 for v in _rgb(c["hex"])]
-            mx, mn = max(r, g, b), min(r, g, b)
-            d = mx - mn
-            if d < 0.12:
-                continue
-            if mx == r:
-                h = ((g - b) / d) % 6
-            elif mx == g:
-                h = (b - r) / d + 2
-            else:
-                h = (r - g) / d + 4
-            hue_buckets.add(int((((h * 60) + 360) % 360) // 30))
-    avg_sat = mean(sat_list)
-    light_score = int(_clamp(round(q_avg or 72), 40, 98))
-    color_score = int(_clamp(round(55 + len(hue_buckets) * 2.5 + avg_sat * 20), 40, 98))
-    adventure_score = int(_clamp(round(40 + travel_share * 0.5 + min(real_city_count, 10) * 1.2), 40, 98))
-    daily_score = int(_clamp(round(50 + daily_share * 0.5), 40, 98))
-    emotion_score = int(_clamp(round(45 + max(m_avg, q_avg * 0.8) * 0.45), 40, 98))
+    # Share of annual photos by time of day, in percent.
     radar = [
-        {"label": "光影感知", "value": light_score},
-        {"label": "色彩敏锐", "value": color_score},
-        {"label": "冒险指数", "value": adventure_score},
-        {"label": "日常偏爱", "value": daily_score},
-        {"label": "情绪浓度", "value": emotion_score},
+        {"label": label, "value": round(sum(hour_counts[h] for h in range(start, end)) * 100 / n)}
+        for label, start, end in (
+            ("凌晨", 0, 6), ("上午", 6, 12), ("中午", 12, 14), ("下午", 14, 18), ("晚上", 18, 24)
+        )
     ]
     if travel_share > 50 and daily_share > 35:
         ptype = PERSONA_TYPES["wide"]
@@ -1530,93 +1451,64 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         make = (sample or {}).get("make") or ""
         persona_facts.append({
             "value": model_short,
-            "label": (f"最常用设备 · {make}" if make else "最常用设备") + f"（{_fmt(top_model[1])} 张）",
+            "label": (f"最常用的相机 · {make}" if make else "最常用的相机") + f"（{_fmt(top_model[1])} 张）",
         })
     else:
-        persona_facts.append({"value": str(light_score), "label": "平均画面评分"})
-    persona_facts.append({"value": f"{_pad2(peak_hour)}:00", "label": "最爱快门时刻"})
+        persona_facts.append({"value": str(len(day_counts)), "label": "有照片的日子"})
+    persona_facts.append({"value": f"{_pad2(peak_hour)}:00", "label": "常拍时段"})
     persona_facts.append({"value": f"{round(weekend_pct)}%", "label": "照片拍在周末"})
 
     # ---------- overview / hero ----------
     ratio_all = n / total_photos_all if total_photos_all else 1
     if total_photos_all > n:
-        photo_stat_desc = f"占相册全部 {_fmt(total_photos_all)} 张照片的 {_round1(ratio_all * 100)}%"
+        photo_stat_desc = f"占历年照片的 {_round1(ratio_all * 100)}%"
     else:
-        photo_stat_desc = f"这一年的照片都在这里了"
-    stats = [{"idx": "A", "label": "PHOTOS / 照片", "value": n, "display": _fmt(n), "unit": "张", "desc": photo_stat_desc}]
+        photo_stat_desc = "这一年的照片都在这里了"
+    stats = [{"idx": "A", "label": "照片", "value": n, "display": _fmt(n), "unit": "张", "desc": photo_stat_desc}]
     if videos > 0:
-        stats.append({"idx": "B", "label": "VIDEOS / 视频", "value": videos, "display": _fmt(videos), "unit": "段", "desc": f"另外还有 {_fmt(videos)} 段视频"})
+        stats.append({"idx": "B", "label": "视频", "value": videos, "display": _fmt(videos), "unit": "段", "desc": ""})
     elif tickets:
         route_text = "、".join(f"{_short_city(t['from'])}→{_short_city(t['to'])}" for t in tickets[:2])
-        stats.append({"idx": "B", "label": "TICKETS / 车票", "value": len(tickets), "display": _fmt(len(tickets)), "unit": "张", "desc": f"常走的线路：{route_text}"})
+        stats.append({"idx": "B", "label": "车票", "value": len(tickets), "display": _fmt(len(tickets)), "unit": "张", "desc": f"车票上的行程 · {route_text}"})
     else:
         day_n = len(day_counts)
-        stats.append({"idx": "B", "label": "DAYS / 拍摄日", "value": day_n, "display": _fmt(day_n), "unit": "天", "desc": f"有 {day_n} 天拍了照片"})
-    if real_city_count > 1:
-        city_desc = f"从{west['name']}到{east['name']}，一共去了 {real_city_count} 座城市"
-    elif real_city_count == 1:
-        city_desc = f"这一年的照片都拍在{city_list[0]['name']}"
-    else:
-        city_desc = "这一年的照片还没有位置信息"
-    stats.append({"idx": "C", "label": "CITIES / 城市", "value": real_city_count, "display": _fmt(real_city_count), "unit": "座", "desc": city_desc})
+        stats.append({"idx": "B", "label": "有照片的日子", "value": day_n, "display": _fmt(day_n), "unit": "天", "desc": ""})
+    if real_city_count:
+        stats.append({"idx": "C", "label": "照片里的城市", "value": real_city_count, "display": _fmt(real_city_count),
+                      "unit": "座", "desc": f"有 {_fmt(default_city['photos'])} 张拍在{default_city['name']}"})
     if distance_is_ticket:
-        distance_desc = f"{len(tickets)} 张火车票的累计里程（已合并同行人 / 分段票），共 {_fmt(distance_km)} 公里"
+        distance_desc = f"{len(tickets)} 张火车票，累计里程 {_fmt(distance_km)} 公里"
     elif distance_km:
-        distance_desc = f"按城市位置估算，大约 {_fmt(distance_km)} 公里"
+        distance_desc = f"按拍照城市估算，大约 {_fmt(distance_km)} 公里"
     else:
-        distance_desc = "还没有能连成路线的位置信息"
-    stats.append({"idx": "D", "label": "DISTANCE / 车票里程" if distance_is_ticket else "DISTANCE / 里程", "value": distance_km, "display": _fmt(distance_km), "unit": "公里", "desc": distance_desc})
+        distance_desc = "照片里还没留下足够的地点信息"
+    if distance_km:
+        stats.append({"idx": "D", "label": "车票里程" if distance_is_ticket else "城市连线约", "value": distance_km, "display": _fmt(distance_km), "unit": "公里", "desc": distance_desc})
     shutter_count = max(0, n - screenshots)
     shutter_unit = "次快门" if shutter_count else "张照片"
     ticker_items = [{"value": _fmt(c), "label": f"{t}照片"} for t, c in top_tags_all[:8]]
-    ticker_items.extend([
-        {"value": _fmt(len(calendar_days)), "label": "个有照片的日子"},
-        {"value": str(real_city_count), "label": "座城市"},
-        {"value": _fmt(distance_km), "label": "公里车票里程" if distance_is_ticket else "公里"},
-    ])
+    ticker_items.append({"value": _fmt(len(calendar_days)), "label": "天有照片"})
+    if real_city_count:
+        ticker_items.append({"value": str(real_city_count), "label": "座城市"})
+    if distance_km:
+        ticker_items.append({"value": _fmt(distance_km), "label": "公里车票里程" if distance_is_ticket else "公里城市连线"})
     if palette:
         ticker_items.append({"value": f"{palette[0]['pct']}%", "label": f"是{palette[0]['name']}"})
 
     name_html = ptype["nameHtml"]
-    tone_word = {"warm": "偏暖", "cool": "偏冷", "night": "夜色偏多", "balanced": "冷暖均衡"}[tone]
-    headline_palette = f"今年拍的照片<br><em>{tone_word}</em>"
-    if real_city_count > 1:
-        headline_cities = (
-            f'<span class="orange-text">{real_city_count}</span> 座城市，<br>'
-            f'<span class="num-serif">{_fmt(located_count)}</span> 张有迹可循'
-        )
-    elif real_city_count == 1:
-        headline_cities = (
-            f'照片都拍在<br><span class="orange-text">{city_list[0]["name"]}</span>'
-        )
-    else:
-        headline_cities = '这一年，<br>还没留下坐标'
-    if real_city_count > 1:
-        passing_count = sum(1 for c in city_list if c.get("passing"))
-        if len(anchored) == 1:
-            cities_intro = (
-                f"带位置的照片大多拍在{anchored[0]['name']}，另外 {passing_count} 座城市只是路过"
-            )
-        else:
-            cities_intro = (
-                f"从{west['name']}到{east['name']}，你在 {real_city_count} 座城市拍照片"
-            )
-    elif real_city_count == 1:
-        cities_intro = (
-            f"这一年你的带位置照片都拍在{city_list[0]['name']}"
-        )
-    else:
-        cities_intro = f"这一年拍了 {_fmt(n)} 张照片，还没有位置信息"
+    tone_word = {"warm": "偏暖", "cool": "偏冷", "night": "深色偏多", "balanced": "冷暖均衡"}[tone]
+    headline_palette = f"这一年的照片<br><em>{tone_word}</em>"
+    headline_cities = f'<span class="orange-text">{_fmt(located_count)}</span> 张照片，<br>来自 {real_city_count} 座城市'
+    cities_intro = f"照片最多的是{default_city['name']}，共 {_fmt(default_city['photos'])} 张" if real_city_count else ""
     legend_text = " · ".join(filter(None, [
-        f"{_fmt(len(tickets))} 张车票 · 里程 {_fmt(distance_km)} 公里" if distance_is_ticket and tickets else (f"首次记录连线约 {_fmt(distance_km)} 公里" if distance_km else ""),
-        f"{_fmt(unlocated)} 张没有位置" if unlocated else "",
+        f"{_fmt(len(tickets))} 张车票，累计 {_fmt(distance_km)} 公里" if distance_is_ticket and tickets else (f"按拍照城市估算，约 {_fmt(distance_km)} 公里" if distance_km else ""),
+        f"{_fmt(unlocated)} 张照片没记下地点" if unlocated else "",
     ]))
     active_days = len(day_counts)
     avg_per_day = max(1, round(n / max(active_days, 1)))
     subline = (
         f"有照片的 {active_days} 天里，平均每天 {_fmt(avg_per_day)} 张"
-        + (f"。全年有 {_fmt(screenshots)} 张截图" if screenshots else "")
-        + (f"，最常见的主题是{'、'.join(top_tags[:3])}" if top_tags else "")
+        + (f"，最常拍的是{'、'.join(top_tags[:3])}" if top_tags else "")
     )
     stamp = f"ROLL {str(n).zfill(3)} / {(model_short if top_model else 'MEMORY ARCHIVE').upper()} / {year}"
 
@@ -1642,9 +1534,9 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         },
         "wall": wall,
         "hero": {
-            "volume": "VOL. 04",
-            "sideNote": f"TRAILSNAP LOCAL ARCHIVE · {_fmt(total_photos_all)} FRAMES · {year}",
-            "lede": f"从 {calendar_days[0][5:].replace('-', '.')} 到 {calendar_days[-1][5:].replace('-', '.')}，有 {active_days} 天留下了照片",
+            "volume": f"VOL. {year}",
+            "sideNote": f"TRAILSNAP PHOTO ALBUM · {_fmt(n)} FRAMES · {year}",
+            "lede": f"从 {calendar_days[0][5:].replace('-', '.')} 到 {calendar_days[-1][5:].replace('-', '.')}，有 {active_days} 天留下了照片" if active_days > 1 else f"这一天，留下了 {_fmt(n)} 张照片",
             "stageNote": f"LOCAL ARCHIVE · {_fmt(n)} FRAMES · {year}",
             "cover": cover_a, "coverSub": cover_sub_a,
         },
@@ -1667,23 +1559,23 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "peakNote": months[peak_idx]["note"], "max": chart_max,
             "insights": [
                 {
-                    "top": "01 / SHARP HOUR", "b": f"{_pad2(peak_hour)}:00",
+                    "top": "01 / PEAK HOUR", "b": f"{_pad2(peak_hour)}:00",
                     "val": str(round(peak_hour_share)), "unit": "%",
-                    "title": f"的照片集中在 {_pad2(peak_hour)} 点这一小时",
-                    "desc": f"照片时间落在这一小时的有 {_fmt(peak_hour_count)} 张",
+                    "title": "照片最多的时段",
+                    "desc": f"这一小时拍了 {_fmt(peak_hour_count)} 张照片",
                 },
                 {
                     "top": "02 / BUSIEST DAY", "b": busiest_display, "val": _fmt(busiest_count), "unit": "张",
-                    "title": "最热闹的一天" if busiest_count > BURST_DAY_THRESHOLD else "拍得最多的一天",
+                    "title": "这一天，拍了很多照片" if busiest_count > BURST_DAY_THRESHOLD else "拍得最多的一天",
                     "desc": (
-                        f"同一天的照片很多，可能包含批量导入"
+                        "这一天的照片比平时都多"
                         if busiest_count > BURST_DAY_THRESHOLD
-                        else f"这一天的照片最多"
+                        else "这一天的照片最多"
                     ),
                 },
                 {
-                    "top": "03 / WEEKEND ESCAPE", "b": "SAT / SUN", "val": str(round(weekend_pct)), "unit": "%",
-                    "title": "的照片来自周末",
+                    "top": "03 / WEEKEND", "b": "SAT / SUN", "val": str(round(weekend_pct)), "unit": "%",
+                    "title": "周末的照片",
                     "desc": f"周六、周日一共 {_fmt(weekend_count)} 张",
                 },
             ],
@@ -1691,11 +1583,15 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         "palette": {
             "metaRight": f"READ FROM {_fmt(analysed)} PHOTOS",
             "headlineHtml": headline_palette if analysed else "还没有照片色彩数据",
-            "aside": f"从 {_fmt(analysed)} 张照片中，读出了" + "、".join(top_palette_names) if analysed else "",
+            "aside": f"相册里的主要色彩有{'、'.join(top_palette_names)}" if analysed else "",
             "tempChip": {
-                "label": {"warm": "WARM TONE", "cool": "COOL TONE", "night": "NIGHT TONE", "balanced": "BALANCED"}[tone],
+                "label": {"warm": "整体偏暖", "cool": "整体偏冷", "night": "深色偏多", "balanced": "冷暖均衡"}[tone],
                 "value": f"{max(warm_share, cool_share) if tone in ('warm', 'cool') else (night_share if tone == 'night' else warm_share + cool_share)}%",
-                "note": f"暖色 {warm_share}% · 冷色 {cool_share}%" + (" · 中性色不参与判定" if tone == "balanced" else ""),
+                "note": (
+                    f"深色 {night_share}% · 暖色 {warm_share}% · 冷色 {cool_share}%"
+                    if tone == "night"
+                    else f"暖色 {warm_share}% · 冷色 {cool_share}%"
+                ),
             },
             "colors": palette,
         },
@@ -1703,19 +1599,19 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "metaRight": f"{real_city_count} CITIES / {_fmt(located_count)} FRAMES",
             "headlineHtml": headline_cities, "intro": cities_intro,
             "mapLabel": f"{year} · {real_city_count} CITIES · {_fmt(located_count)} FRAMES",
-            "mapCoord": f"{north['lat']:.1f}°N / {east['lng']:.1f}°E",
+            "mapCoord": f"{abs(north['lat']):.1f}°{'N' if north['lat'] >= 0 else 'S'} / {abs(east['lng']):.1f}°{'E' if east['lng'] >= 0 else 'W'}",
             "legendText": legend_text,
             "list": [
-                {k: c[k] for k in ("id", "name", "en", "x", "y", "pos", "lx", "ly", "major", "photos", "days", "share", "coord", "note", "firstDate", "passing")} | {"lat": round(c["lat"], 2), "lng": round(c["lng"], 2), "tags": c["tags"] or ["日常"], "cover": c.get("cover")}
+                {k: c[k] for k in ("id", "name", "en", "x", "y", "pos", "lx", "ly", "major", "photos", "days", "share", "coord", "note", "firstDate", "passing")} | {"lat": round(c["lat"], 2), "lng": round(c["lng"], 2), "tags": c["tags"] or ["日常"], "cover": c.get("cover"), "alternates": c.get("alternates", [])}
                 for c in city_list
             ],
             "defaultId": default_city["id"], "route": route,
-            "tickets": tickets[:60],
+            "tickets": tickets,
             "extremes": [
-                {"label": "最北 / NORTH", "city": north["name"], "val": f"{north['lat']:.1f}°N"},
-                {"label": "最南 / SOUTH", "city": south["name"], "val": f"{south['lat']:.1f}°N"},
-                {"label": "最西 / WEST", "city": west["name"], "val": f"{west['lng']:.1f}°E"},
-                {"label": "最东 / EAST", "city": east["name"], "val": f"{east['lng']:.1f}°E"},
+                {"label": "最北 / NORTH", "city": north["name"], "val": f"{abs(north['lat']):.1f}°{'N' if north['lat'] >= 0 else 'S'}"},
+                {"label": "最南 / SOUTH", "city": south["name"], "val": f"{abs(south['lat']):.1f}°{'N' if south['lat'] >= 0 else 'S'}"},
+                {"label": "最西 / WEST", "city": west["name"], "val": f"{abs(west['lng']):.1f}°{'E' if west['lng'] >= 0 else 'W'}"},
+                {"label": "最东 / EAST", "city": east["name"], "val": f"{abs(east['lng']):.1f}°{'E' if east['lng'] >= 0 else 'W'}"},
             ],
             "far": {
                 "label": "拍得最多的一座城", "value": f"{_fmt(default_city['photos'])} 张",
@@ -1728,29 +1624,21 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "candidates": candidates,
         },
         "persona": {
-            "nameHtml": name_html, "flatName": ptype["flatName"], "en": ptype["en"], "desc": ptype["desc"],
-            "tags": ptype["tags"], "serial": f"NO. TS-{year}-{str(n).zfill(4)}", "radar": radar,
-            "facts": persona_facts, "keywords": top_tags[:6], "quote": ptype["quote"],
-            "disclaimer": "只是根据这一年的照片算出来的，图个乐就好",
+            "nameHtml": name_html, "flatName": ptype["flatName"], "en": ptype["en"], "desc": f"这一年，有 {active_days} 天留下了照片",
+            "tags": [f"#{tag}" for tag in top_tags[:4]], "serial": f"NO. TS-{year}-{str(n).zfill(4)}", "radar": radar,
+            "facts": persona_facts, "keywords": top_tags[:6], "quote": f"这一年，有 {active_days} 天留下了照片",
+            "disclaimer": "按各时段照片占全年照片的比例统计",
         },
-        "person": _build_person(db, user_id, year, photos, renderer, n),
+        **_people_chapters(db, user_id, year, memory_frames, renderer),
         "outro": {
             "bookends": bookends,
-            "footNote": f"© {year} TrailSnap · 基于你的本地相册数据生成 · 共 {_fmt(n)} 张照片",
+            "footNote": f"© {year} TrailSnap · 记录每一段旅程",
             "strip": [
                 {"zh": "继续出发", "en": "GO SOMEWHERE"}, {"zh": "多抬头", "en": "LOOK UP MORE"},
                 {"zh": "常见面", "en": "SEE YOU SOON"}, {"zh": "慢一点", "en": "TAKE IT SLOW"},
                 {"zh": "保持好奇", "en": "STAY CURIOUS"}, {"zh": f"{year + 1} 见", "en": "NEXT ROLL"},
             ],
-            "shareText": (
-                f"我的 TrailSnap {year} 年度报告\n"
-                f"留下 {_fmt(n)} 张照片，{real_city_count} 座城市留下坐标"
-                + (f"，{len(tickets)} 张车票累计 {_fmt(distance_km)} 公里" if distance_is_ticket else "")
-                + "\n"
-                + (f"年度色：{'、'.join(top_palette_names[:2])}｜" if palette else "")
-                + f"影像人格：{ptype['flatName']}\n"
-                "#TrailSnap #年度相册报告"
-            ),
+            "shareText": f"我的 {year}，有 {active_days} 天留在了照片里。",
         },
     }
 
@@ -1776,7 +1664,19 @@ def _library_version(db: Session, user_id: Any) -> str:
         .filter(Photo.owner_id == user_id)
         .one()
     )
-    return "|".join(str(x) for x in row)
+    # Visibility changes can leave counts and max timestamps unchanged.
+    private = db.query(Photo.id).filter(
+        Photo.owner_id == user_id, Photo.is_public.isnot(True), Photo.is_deleted.is_(False)
+    ).order_by(Photo.id).all()
+    names = db.query(FaceIdentity.id, FaceIdentity.identity_name, FaceIdentity.tags).filter(
+        FaceIdentity.owner_id == user_id, FaceIdentity.is_deleted.is_(False),
+        FaceIdentity.is_hidden.is_(False),
+    ).order_by(FaceIdentity.id).all()
+    face_version = db.query(func.count(Face.id), func.max(Face.update_time)).join(
+        Photo, Photo.id == Face.photo_id
+    ).filter(Photo.owner_id == user_id, Face.is_deleted.is_(False)).one()
+    threshold = config_manager.get_user_config(user_id, db).ai.face_recognition_min_photos
+    return repr((threshold, tuple(row), [str(pid) for pid, in private], [tuple(r) for r in names], tuple(face_version)))
 
 
 def build_annual_story_cached(db: Session, user_id: Any, year: int) -> Optional[Dict[str, Any]]:
@@ -1974,9 +1874,9 @@ def build_year_compare(db: Session, user_id: Any, year: int) -> Dict[str, Any]:
     }
 
 
-def build_timeline(db: Session, user_id: Any) -> Dict[str, Any]:
+def build_timeline(db: Session, user_id: Any, year: Optional[int] = None) -> Dict[str, Any]:
     """Cross-year retrospective with three spare frames per year for unavailable thumbnails."""
-    years = sorted(available_years(db, user_id))  # ascending
+    years = sorted(y for y in available_years(db, user_id) if year is None or y <= year)
     # Keep the retrospective focused: the most recent 10 years that have photos,
     # so a library spanning decades of stray frames still reads as a clean wall.
     years = years[-10:]

@@ -584,8 +584,9 @@ def get_annual_story_compare(
 
 @router.get("/story/timeline", response_model=BaseResponse[AnnualStoryTimeline])
 def get_annual_story_timeline(
+    year: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Cross-year photo wall + timeline: per-year briefs and a Top-5 row each."""
-    return BaseResponse.success(annual_story.build_timeline(db, current_user.id))
+    return BaseResponse.success(annual_story.build_timeline(db, current_user.id, year))

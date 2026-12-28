@@ -24,8 +24,9 @@
         role="img"
         aria-label="火车票">
 
+        <slot name="heading" v-if="$slots.heading" />
         <!-- 顶部：票号/检票口，当style等于red时隐藏 -->
-        <div class="topbar flex items-center justify-between tracking-[0.3px]" v-if="showHeader()">
+        <div class="topbar flex items-center justify-between tracking-[0.3px]" v-else-if="showHeader()">
           <div class="serial text-[#e35757] font-semibold">{{ displayData.serial }}</div>
           <div class="gate">检票：{{ displayData.gate }}</div>
         </div>
@@ -39,6 +40,7 @@
                   <div
                     class="station-name"
                     :class="{'two-char': displayData.fromStation.length === 2}"
+                    :style="$slots.journey ? { fontSize: Math.min(50, 224 / displayData.fromStation.length) + 'px' } : undefined"
                   >
                     {{ displayData.fromStation }}
                   </div>
@@ -63,6 +65,7 @@
                   <div
                     class="station-name"
                     :class="{'two-char': displayData.toStation.length === 2}"
+                    :style="$slots.journey ? { fontSize: Math.min(50, 224 / displayData.toStation.length) + 'px' } : undefined"
                   >
                     {{ displayData.toStation }}
                   </div>
@@ -72,6 +75,10 @@
               </div>
             </div>
 
+          </div>
+          <slot name="journey" v-if="$slots.journey" />
+          <template v-else>
+          <div>
             <!-- 第二行：时间 / 车厢座位 / 价格 / 座位类型 -->
             <div class="flex justify-between pr-[100px] mt-[-10px]">
               <div class="datetime">
@@ -123,10 +130,11 @@
               <img src="@/assets/qrcode.png" alt="二维码" class="w-full h-full object-cover" />
             </div>
           </div>
+          </template>
         </div>
 
         <!-- 底部出票信息 -->
-        <div class="footer" v-if="showHeader()">
+        <div class="footer" v-if="!$slots.journey && showHeader()">
           <div class="px-[50px] text-[30px]">{{ displayData.footerInfo }}</div>
         </div>
       </div>
@@ -159,7 +167,6 @@ function updateScale() {
     const width = wrapper.value.clientWidth
     if (width > 0) {
       scale.value = width / BASE_WIDTH
-      console.log('Updated scale:', scale.value)
     } else {
       // 如果宽度为0（如弹窗未显示），设置一个默认比例
       scale.value = 1
@@ -331,7 +338,6 @@ const backgroundImage = computed(() => {
 })
 
 const showHeader = () => {
-  console.log(displayData.value.ticket_style)
   return displayData.value.ticket_style !== 'red'
 }
 
