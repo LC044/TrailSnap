@@ -589,7 +589,7 @@ def test_annual_history_stops_at_selected_year(session):
     assert history["totalActiveDays"] == 2
 
 
-def test_self_tag_drives_portraits_and_shared_days(session):
+def test_self_tag_drives_portraits_and_shared_days(session, monkeypatch):
     from app.db.models.face import Face, FaceIdentity
     user = _user(session)
     me, a, b = [FaceIdentity(owner_id=user.id, identity_name=name, tags=[]) for name in ("小明", "甲", "乙")]
@@ -602,7 +602,12 @@ def test_self_tag_drives_portraits_and_shared_days(session):
     def report():
         return annual_story.build_annual_story_cached(session, user.id, 2026)
     assert report()["person"] is None
-    assert report()["companions"][0]["name"] == ""
+    settings = annual_story.config_manager.get_user_config(user.id, session)
+    monkeypatch.setattr(settings.ai, "face_recognition_min_photos", 5)
+    monkeypatch.setattr(annual_story.config_manager, "get_user_config", lambda *_: settings)
+    assert report()["companions"] == []
+    settings.ai.face_recognition_min_photos = 2
+    assert [p["name"] for p in report()["companions"]] == ["小明、甲", "乙、小明"]
     me.tags = ["自己"]
     session.commit()
     data = report()
@@ -663,3 +668,25 @@ def test_wall_caps_at_one_hundred_distinct_days(session):
         items = build(session, user.id, 2026)["wall"]["items"]
         assert len(items) == len({item["dateDot"] for item in items}) == 100
         assert {item["dateDot"][5:7] for item in items} == {"01", "02", "03", "04"}
+
+
+def test_annual_groups_match_people_albums_and_ignore_unassigned_faces(session, monkeypatch):
+    from app.crud.face import get_group_albums
+    from app.db.models.face import Face, FaceIdentity
+    user = _user(session)
+    settings = annual_story.config_manager.get_user_config(user.id, session)
+    monkeypatch.setattr(settings.ai, "face_recognition_min_photos", 2)
+    monkeypatch.setattr(annual_story.config_manager, "get_user_config", lambda *_: settings)
+    a, b, c, passer = [FaceIdentity(owner_id=user.id, identity_name=name, tags=[]) for name in "甲乙丙丁"]
+    session.add_all([a, b, c, passer])
+    session.flush()
+    for day, people in enumerate([[a, b], [a, b, c], [a, passer], [c, None], [None, None]], 1):
+        photo = _photo(session, user, when=datetime(2026, 1, day))
+        photo.size = 1024
+        session.add_all([Face(photo_id=photo.id, face_identity_id=i.id if i else None) for i in people])
+    session.commit()
+    albums = get_group_albums(session, min_photos=2, owner_id=user.id)
+    groups = annual_story.build_annual_story(session, user.id, 2026)["companions"]
+    assert len(groups) == len(albums) == 2
+    assert {g["cover"]["dateShort"] for g in groups} == {"01.01", "01.02"}
+    assert all(g["photoCount"] == 1 for g in groups)

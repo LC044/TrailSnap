@@ -20,6 +20,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from sqlalchemy import Date, and_, case, desc, func, or_
 from sqlalchemy.orm import Session, joinedload, load_only
 
+from app.core.config_manager import config_manager
+from app.crud.face import group_album_identities
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.image_description import ImageDescription
 from app.db.models.photo import FileType, ImageType, Photo
@@ -1024,22 +1026,19 @@ def _people_chapters(db: Session, user_id: Any, year: int, photos, renderer):
     faces = {}
     for pid, iid in rows:
         faces.setdefault(str(pid), []).append(iid)
-    mine, groups, group_frames = [], {}, []
+    threshold = config_manager.get_user_config(user_id, db).ai.face_recognition_min_photos
+    eligible = group_album_identities(db, threshold, user_id) if len(names) >= 2 else {}
+    mine, groups = [], {}
     for photo in photos:
         ids = faces.get(photo["id"], [])
         if not ids or any(i is not None and i not in names for i in ids):
             continue
-        others = set(ids) - own - {None}
-        if not own:
-            if len(others) + ids.count(None) >= 2:
-                group_frames.append(photo)
+        if own.intersection(ids):
+            mine.append(photo)
+        members = frozenset(eligible.keys() & set(ids))
+        if len(members) < 2 or (own and not own.intersection(members)):
             continue
-        if not own.intersection(ids):
-            continue
-        mine.append(photo)
-        for iid in others:
-            if names[iid] and names[iid].lower() not in _PERSON_PLACEHOLDER_NAMES:
-                groups.setdefault(iid, []).append(photo)
+        groups.setdefault(members, []).append(photo)
 
     def chapter(name, items, portrait=False):
         # Prefer solo portraits / two-person pictures and avoid repeated bursts.
@@ -1063,12 +1062,17 @@ def _people_chapters(db: Session, user_id: Any, year: int, photos, renderer):
             "gallery": [renderer.asset(p) for p in picks[1:4]], "lede": "", "lines": [],
         }
 
-    ordered_groups = sorted(groups, key=lambda i: (
-        -len({p["dateKey"] for p in groups[i]}), -len(groups[i]), names[i], str(i)
+    def group_name(members):
+        labels = sorted(names[i] for i in members - own)
+        if any(not label or label.lower() in _PERSON_PLACEHOLDER_NAMES for label in labels):
+            return ""
+        return "、".join(labels)
+
+    ordered_groups = sorted(groups, key=lambda members: (
+        -len({p["dateKey"] for p in groups[members]}), -len(groups[members]),
+        group_name(members), sorted(map(str, members))
     ))
-    companions = [chapter(names[i], groups[i]) for i in ordered_groups]
-    if group_frames:
-        companions.append(chapter("", group_frames))
+    companions = [chapter(group_name(members), groups[members]) for members in ordered_groups]
     return {
         "person": chapter("我", mine, portrait=True) if mine else None,
         "companions": companions,
@@ -1671,7 +1675,8 @@ def _library_version(db: Session, user_id: Any) -> str:
     face_version = db.query(func.count(Face.id), func.max(Face.update_time)).join(
         Photo, Photo.id == Face.photo_id
     ).filter(Photo.owner_id == user_id, Face.is_deleted.is_(False)).one()
-    return repr((tuple(row), [str(pid) for pid, in private], [tuple(r) for r in names], tuple(face_version)))
+    threshold = config_manager.get_user_config(user_id, db).ai.face_recognition_min_photos
+    return repr((threshold, tuple(row), [str(pid) for pid, in private], [tuple(r) for r in names], tuple(face_version)))
 
 
 def build_annual_story_cached(db: Session, user_id: Any, year: int) -> Optional[Dict[str, Any]]:

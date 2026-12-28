@@ -641,12 +641,12 @@
         <section v-if="companion && !hidePerson" id="together" class="player-page album-sheet together" :class="{ 'is-active': currentPageId === 'together', 'is-leaving': leavingPageId === 'together' }" data-header="light">
           <div class="sheet-body">
             <header class="sheet-head"><b>{{ chapterNo('together') }}</b><i></i>我们<span>TOGETHER　/　{{ year }}</span></header>
-            <h2>{{ companion.name ? '和' + companion.name + '的合照' : '镜头里的我们' }}</h2>
-            <p>{{ companion.days }} 天 · {{ companion.photoCount }} 张合照<span v-if="companion.cityCount"> · {{ companion.cityCount }} 座城市</span></p>
+            <h2>{{ sharedTitle }}</h2>
+            <p>{{ companion.days }} 天 · {{ companion.photoCount }} 张合影<span v-if="companion.cityCount"> · {{ companion.cityCount }} 座城市</span></p>
             <div class="shared-print" v-if="sharedCover"><img :key="sharedCover.src" :src="media(sharedCover.src)" :alt="sharedCover.alt" @error="markMissing(sharedCover)" /></div>
             <div class="film" v-if="sharedFrames.length > 1"><button v-for="(f,i) in sharedFrames" :key="f.src" :aria-pressed="sharedCover?.src === f.src" :aria-label="'选用第' + (i+1) + '张合照'" @click="sharedIndex = i"><img :src="media(f.src)" alt="" /></button></div>
-            <footer class="sheet-actions"><label v-if="companions.length > 1">换个人 <select v-model="companionIndex" @change="sharedIndex = 0; messages.together = ''"><option v-for="(other,i) in companions" :key="i" :value="i">{{ other.name }}</option></select></label>
-              <button v-if="sharedCover" @click="openCard('together')">制作合照卡片 ↗</button></footer>
+            <footer class="sheet-actions"><label v-if="companions.length > 1">换一组 <select v-model="companionIndex" @change="sharedIndex = 0; messages.together = ''"><option v-for="(other,i) in companions" :key="i" :value="i">{{ other.name || '合影 ' + (i + 1) }}</option></select></label>
+              <button v-if="sharedCover" @click="openCard('together')">制作合影卡片 ↗</button></footer>
           </div>
         </section>
 
@@ -1456,23 +1456,19 @@ const calendarMonths = computed(() => {
 });
 
 const activePageEl = () => playerRef.value?.querySelector<HTMLElement>(`#${currentPageId.value}`) || null;
-const pageScrollable = (el: HTMLElement) => {
-  const oy = getComputedStyle(el).overflowY;
-  return (oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 4;
-};
-
 /* ---- Viewport fit: every chapter renders whole on one screen, no inner scrollbar.
    The page box is enlarged by 1/scale and then scaled back down, so backgrounds
    still bleed edge-to-edge while all content fits the viewport at any size. ---- */
 const fitPage = (el: HTMLElement) => {
-  if (!el.isConnected) return;
-  if (el.classList.contains('album-sheet') || window.innerWidth <= 760) {
-    el.style.setProperty('--fit', '1');
-    return;
-  }
+  if (!el.isConnected || !el.clientHeight) return;
+  const sheet = el.querySelector<HTMLElement>(':scope > .sheet-body');
   const measure = () => {
     const cs = getComputedStyle(el);
     let need = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    if (sheet) {
+      const last = sheet.lastElementChild as HTMLElement | null;
+      return need + (last ? last.offsetTop + last.offsetHeight : sheet.offsetHeight);
+    }
     for (const child of Array.from(el.children)) {
       const ccs = getComputedStyle(child);
       if (ccs.position === 'absolute' || ccs.position === 'fixed') continue;
@@ -1480,12 +1476,12 @@ const fitPage = (el: HTMLElement) => {
     }
     return need;
   };
-  let s = parseFloat(el.style.getPropertyValue('--fit')) || 1;
+  let s = 1;
   const availOf = () => el.clientHeight;
   for (let i = 0; i < 12; i++) {
     el.style.setProperty('--fit', s.toFixed(4));
     const need = measure();
-    if (!need || !availOf()) break;
+    if (!need || !availOf() || (s === 1 && need <= availOf())) break;
     const ratio = availOf() / need;
     // damped step: content height also changes with the box width, so a plain
     // ratio update can oscillate around the fixed point on short screens
@@ -1495,13 +1491,13 @@ const fitPage = (el: HTMLElement) => {
   }
   // guarantee: whatever the loop ended on, step down until the content fits
   for (let i = 0; i < 6; i++) {
-    el.style.setProperty('--fit', Math.max(0.88, s).toFixed(4));
+    el.style.setProperty('--fit', s.toFixed(4));
     const need = measure();
     const avail = availOf();
-    if (!need || !avail || need <= avail + 1) break;
-    s *= Math.max(0.7, (avail / need) * 0.99);
+    if (!need || !avail || need <= avail) break;
+    s *= Math.max(0.7, (avail / need) * 0.995);
   }
-  el.style.setProperty('--fit', Math.max(0.88, s).toFixed(4));
+  el.style.setProperty('--fit', s.toFixed(4));
 };
 // Incoming chapters are measured in goToPage. Avoid forced layout of hidden chapters.
 const fitActivePage = () => {
@@ -1537,12 +1533,6 @@ const schedulePlayer = () => {
     return;
   }
   playerTimer = window.setTimeout(() => {
-    const page = activePageEl();
-    if (page && pageScrollable(page) && page.scrollTop + page.clientHeight < page.scrollHeight - 4) {
-      page.scrollBy({ top: page.clientHeight * 0.75, behavior: reduceMotion ? 'instant' : 'smooth' });
-      schedulePlayer();
-      return;
-    }
     const list = pages.value;
     const idx = currentPageIndex.value;
     if (idx < list.length - 1) goToPage(list[idx + 1].id, 'next', true);
@@ -1631,10 +1621,6 @@ const onPlayerWheel = (e: WheelEvent) => {
   const page = activePageEl();
   if (!page || Math.abs(e.deltaY) < 12) return;
   const down = e.deltaY > 0;
-  const canInner = pageScrollable(page) && (down
-    ? page.scrollTop + page.clientHeight < page.scrollHeight - 4
-    : page.scrollTop > 4);
-  if (canInner) { pauseReading(); return; }
   e.preventDefault();
   const now = Date.now();
   if (now < wheelLockUntil) return;
@@ -1648,11 +1634,9 @@ const pauseReading = () => {
 };
 let touchStartX = 0;
 let touchStartY = 0;
-let touchStartScroll = 0;
 const onPlayerTouchStart = (e: TouchEvent) => {
   touchStartX = e.touches[0]?.clientX || 0;
   touchStartY = e.touches[0]?.clientY || 0;
-  touchStartScroll = activePageEl()?.scrollTop || 0;
 };
 const onPlayerTouchEnd = (e: TouchEvent) => {
   if (!playerStarted || scrollLocked.value || wallVisible.value) return;
@@ -1660,15 +1644,8 @@ const onPlayerTouchEnd = (e: TouchEvent) => {
   if (Math.abs(dy) < 12) return;
   pauseReading();
   if (Math.abs(dy) < 64 || Math.abs((e.changedTouches[0]?.clientX ?? touchStartX) - touchStartX) > Math.abs(dy)) return;
-  const page = activePageEl();
-  if (!page) return;
-  if (dy < 0) {
-    if (pageScrollable(page) && touchStartScroll + page.clientHeight < page.scrollHeight - 4) return;
-    nextPage();
-  } else {
-    if (pageScrollable(page) && touchStartScroll > 4) return;
-    prevPage();
-  }
+  if (dy < 0) nextPage();
+  else prevPage();
 };
 
 let heroTx = 0;
@@ -1897,6 +1874,10 @@ const companions = computed(() => story.value?.companions || []);
 const companionIndex = ref(0);
 const sharedIndex = ref(0);
 const companion = computed(() => companions.value[companionIndex.value]);
+const sharedTitle = computed(() => {
+  const name = companion.value?.name;
+  return name ? (story.value?.person ? '和' : '') + name + '的合影' : '镜头里的我们';
+});
 const sharedFrames = computed(() => {
   const p = companion.value;
   return p ? [p.cover, ...p.gallery].filter(canShow) : [];
@@ -2313,7 +2294,7 @@ const copyPosterText = async () => {
   const person = st.person;
   const captions: Partial<Record<PosterStyleId, string>> = {
     person: person ? `这一年的我 · ${year.value}` : '',
-    together: showName.value && companion.value?.name ? `和${companion.value.name}的合照` : `${year.value}，镜头里的我们。`,
+    together: showName.value && companion.value?.name ? sharedTitle.value : `${year.value}，镜头里的我们。`,
     rail: `${year.value}，在路上。`,
     prints: `${year.value}，照片里的城市。`,
     palette: `${year.value} 年的颜色 · ${st.palette.colors.filter(c => c.pct).map(c => c.name).join('、')}`,
@@ -2477,16 +2458,6 @@ const onWindowKeydown = (e: KeyboardEvent) => {
   }
   if (!story.value || wallVisible.value || scrollLocked.value) return;
   if (e.target instanceof Element && e.target.closest('.chart') && ['ArrowLeft','ArrowRight'].includes(e.key)) return;
-  const page = activePageEl();
-  if (page && pageScrollable(page) && ['ArrowUp','ArrowDown','PageUp','PageDown'].includes(e.key)) {
-    const down = e.key.endsWith('Down');
-    if (down ? page.scrollTop + page.clientHeight < page.scrollHeight - 4 : page.scrollTop > 4) {
-      e.preventDefault();
-      pauseReading();
-      page.scrollBy({ top: (down ? 1 : -1) * page.clientHeight * 0.7 });
-      return;
-    }
-  }
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown') {
     e.preventDefault();
     nextPage();
@@ -2537,7 +2508,7 @@ watch([currentPageId, playerPlaying, scrollLocked], ([id, playing, locked], _, c
   const timer = window.setInterval(() => { if (!document.hidden) step(); }, 4200);
   cleanup(() => window.clearInterval(timer));
 });
-watch([playerRef, story, timeline, compare, showLedger, pair, activeColor, closingFrames, () => chapters.value.length], () => nextTick(fitActivePage));
+watch([playerRef, story, timeline, compare, showLedger, pair, companion, sharedFrames, personFrames, activeColor, closingFrames, () => chapters.value.length], () => nextTick(fitActivePage));
 
 onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown, true);

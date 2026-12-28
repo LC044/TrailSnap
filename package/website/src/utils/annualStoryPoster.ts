@@ -581,7 +581,7 @@ export async function renderAnnualStoryPoster(
       if (!img || !options.companion) throw new Error('合照加载失败');
       rect(70, 174, 940, 680, '#FFFAF1');
       cover(img, 84, 188, 912, 652, 0, 0.4);
-      heading(options.showName && options.companion.name ? '和' + options.companion.name + '的合照' : '镜头里的我们', 994);
+      heading(options.showName && options.companion.name ? (D.person ? '和' : '') + options.companion.name + '的合影' : '镜头里的我们', 994);
       body(fmt(options.companion.photoCount) + ' 张合照 · ' + options.companion.days + ' 天', 1080);
       body(options.message || '', 1150);
     } else if (style === 'years' && options.timeline) {
