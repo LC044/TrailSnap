@@ -18,22 +18,11 @@
       :aria-label="`年度照片墙：从 ${wall.total} 张照片里选出的 ${wall.count} 张精选`"
     >
       <div class="wall-backdrop" aria-hidden="true"></div>
-      <header class="wall-head">
-        <div>
-          <p class="wall-kicker">TRAILSNAP　 /　{{ year }} 年度剪影</p>
-          <h2 class="wall-title">这一年，<em>值得再看一眼</em></h2>
-        </div>
-        <div class="wall-date">
-          <strong>{{ wallRange }}</strong>
-          <span>{{ wall.total }} 张照片中精选 {{ reel.length }} 张</span>
-        </div>
-      </header>
-      <div ref="reelViewport" class="reel" :class="{ mosaic: reelOverview }"
-        :style="{ '--total': reel.length }">
+      <div ref="reelViewport" class="reel" :class="{ mosaic: reelOverview }">
         <div class="reel-year" aria-hidden="true">{{ year }}</div>
         <button v-for="(item, index) in reel" :key="item.no" type="button" class="wall-card"
           :aria-label="`${item.dateDot} ${item.label}`" :tabindex="reelOverview ? 0 : -1"
-          @click="reelPaused && !reelOverview && reelIndex === index ? toggleReel() : seekReel(index)">
+          @click="seekReel(index)">
           <img :src="media(item.src)" :alt="item.alt" decoding="async" :fetchpriority="index < 18 ? 'high' : 'low'"
             @load="reelLoaded.add(item.src)" @error="markMissing(item)" />
         </button>
@@ -45,11 +34,6 @@
             {{ reelOverview ? '↻' : reelPaused ? '▶' : 'Ⅱ' }}
           </button>
           <button type="button" aria-label="前进十张" :disabled="reelOverview" @click="seekReel(reelIndex + 10)">→</button>
-        </div>
-        <div class="reel-progress">
-          <span>{{ reelOverview ? '年度合集' : reelPaused ? '已暂停' : '年度剪影' }}　{{ Math.min(reelIndex + 1, reel.length) }} / {{ reel.length }}</span>
-          <input type="range" aria-label="年度剪影进度" min="0" :max="reel.length" :value="reelIndex"
-            @input="seekReel(Number(($event.target as HTMLInputElement).value))" />
         </div>
         <button class="wall-enter" id="wallEnter" :disabled="!wallReady || entryRequested" type="button" @click="closeWall">
           <span aria-live="polite">{{ entryRequested ? '正在装订…' : `走进 ${year}` }}</span><i aria-hidden="true">→</i>
@@ -1368,12 +1352,6 @@ const reelPaused = ref(reduceMotion);
 const reelLoaded = new Set<string>();
 const reel = computed(() => (wall.value?.items || []).filter(canShow).sort((a,b) => a.dateDot.localeCompare(b.dateDot)));
 const reelOverview = computed(() => reelIndex.value >= reel.value.length);
-const wallRange = computed(() => {
-  const frames = reel.value;
-  if (!frames.length) return '';
-  if (!frames[reelIndex.value]) return frames[0].dateShort + ' — ' + frames[frames.length - 1].dateShort;
-  return Number(frames[reelIndex.value].dateShort.slice(0, 2)) + ' 月';
-});
 let reelPosition = 0;
 let layoutReel: (() => void) | undefined;
 const seekReel = (index: number) => {
@@ -1633,7 +1611,7 @@ const goToPage = (target: number | string, dir?: 'next' | 'prev', auto = false) 
   window.clearTimeout(leaveTimer);
   leaveTimer = window.setTimeout(() => {
     if (leavingPageId.value === prevId) leavingPageId.value = null;
-  }, 860);
+  }, 440);
   currentPageId.value = id;
   if (!auto) playerPlaying.value = false;
   nextTick(() => {
@@ -2501,18 +2479,61 @@ const onWindowResize = () => {
   scheduleFit();
 };
 
+// Selected photos keep the camera's 4:3 frame on the wall: the reel plays each
+// one full-frame and the resting mosaic packs them into a 4:3 contact sheet.
+const WALL_REEL_RATIO = 4 / 3;
+const fitReelGrid = (viewport: HTMLElement, count: number, hideExtra = true) => {
+  if (!count) return;
+  const width = viewport.clientWidth;
+  const height = viewport.clientHeight;
+  if (!width || !height) return;
+  const gap = width < 520 ? 2 : 3;
+  const maxCols = Math.min(count, width < 520 ? 16 : 32);
+  let cols = 1;
+  let rows = count;
+  let cardW = 0;
+  for (let c = 1; c <= maxCols; c++) {
+    // Only complete rows: surplus photos are dropped in the mosaic so the wall
+    // never ends on a half-empty row.
+    const r = Math.floor(count / c);
+    if (!r) continue;
+    const byWidth = (width - (c - 1) * gap) / c;
+    const byHeight = ((height - (r - 1) * gap) / r) * WALL_REEL_RATIO;
+    const w = Math.min(byWidth, byHeight);
+    if (w > cardW) { cols = c; rows = r; cardW = w; }
+  }
+  const shown = cols * rows;
+  viewport.style.setProperty('--wall-cols', String(cols));
+  viewport.style.setProperty('--wall-card-w', `${cardW}px`);
+  viewport.style.setProperty('--wall-card-h', `${cardW / WALL_REEL_RATIO}px`);
+  viewport.style.setProperty('--wall-gap', `${gap}px`);
+  const cards = viewport.querySelectorAll<HTMLElement>('.wall-card');
+  cards.forEach((el, i) => {
+    el.style.gridColumnStart = '';
+    el.style.display = hideExtra && i >= shown ? 'none' : '';
+  });
+};
+
 // The grid is the resting position. Project each frame outwards along a spiral,
 // then remove the transforms to bring the whole year back into view.
 watch([reelViewport, reel, wallOn, wallDone, reelOverview], ([viewport, frames, on, done, overview], _, cleanup) => {
   if (!viewport || !on || done || overview) return;
   const cards = Array.from(viewport.querySelectorAll<HTMLElement>('.wall-card'));
   const count = frames.length;
-  const duration = Math.max(2800, count * 155);
+  // Smaller frames packed along the same spiral: each photo drifts outward and
+  // orbits at the original speed, but ~1.8x more photos share the screen, so the
+  // year finishes sooner without the swirl itself speeding up.
+  const frameScale = .66;
+  const spiralStep = .084;
+  const swirlStep = .023;
+  const behind = -20;
+  const ahead = 11;
+  const duration = Math.max(2400, count * 85);
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   let raf = 0;
   const startedAt = performance.now();
   let lastTime = startedAt;
-  const buffer = frames.slice(0, 18).map(frame => frame.src);
+  const buffer = frames.slice(0, 24).map(frame => frame.src);
   let buffered = reelPosition > 0;
   let width = 0, height = 0;
   let origins: { x: number; y: number }[] = [];
@@ -2523,13 +2544,13 @@ watch([reelViewport, reel, wallOn, wallDone, reelOverview], ([viewport, frames, 
     cards.forEach((el, i) => {
       const distance = reelPosition - i;
       const focus = paused && i === current;
-      if (!focus && (distance < -11 || distance > 6)) {
+      if (!focus && (distance < behind || distance > ahead)) {
         if (el.classList.contains('flying')) el.classList.remove('flying');
         return;
       }
       if (!el.classList.contains('flying')) el.classList.add('flying');
-      const angle = i * goldenAngle + distance * .042;
-      const radius = count < 4 ? .23 : .31 * Math.exp(distance * .153);
+      const angle = i * goldenAngle + distance * swirlStep;
+      const radius = count < 4 ? .23 : .31 * Math.exp(distance * spiralStep);
       const x = focus ? 0 : radius * Math.cos(angle);
       const y = focus ? 0 : radius * Math.sin(angle);
       const scale = focus ? 1 : count < 4 ? .44 : radius;
@@ -2538,18 +2559,19 @@ watch([reelViewport, reel, wallOn, wallDone, reelOverview], ([viewport, frames, 
       const dy = height * (.5 + y) - origin.y;
       const tilt = focus ? 0 : 8 * Math.sin(angle * 2);
       el.style.transform = `translate3d(${dx}px,${dy}px,0) perspective(1000px) rotateY(${-x*32}deg) rotateX(${y*22}deg) rotateZ(${tilt}deg) scale(${scale})`;
-      el.style.opacity = String(focus ? 1 : Math.max(0, Math.min(1, (distance + 11) / 5, (6 - distance) / 3)) * (paused ? .25 : 1));
+      el.style.opacity = String(focus ? 1 : Math.max(0, Math.min(1, (distance - behind) / 6, (ahead - distance) / 3)) * (paused ? .25 : 1));
       el.style.zIndex = String(focus ? 200 : count - i);
     });
   };
   layoutReel = () => {
+    fitReelGrid(viewport, count, false);
     width = viewport.clientWidth;
     height = viewport.clientHeight;
-    cards.forEach((el, i) => {
-      const ratio = Math.max(.72, Math.min(1.6, frames[i].width / frames[i].height || 1));
-      const w = Math.min(width * .94, height * .94 * ratio);
+    cards.forEach((el) => {
+      el.style.display = '';
+      const w = Math.min(width * frameScale, height * frameScale * WALL_REEL_RATIO);
       el.style.setProperty('--w', w + 'px');
-      el.style.setProperty('--h', w / ratio + 'px');
+      el.style.setProperty('--h', w / WALL_REEL_RATIO + 'px');
     });
     origins = cards.map(el => ({
       x: el.offsetLeft + el.offsetWidth / 2, y: el.offsetTop + el.offsetHeight / 2,
@@ -2583,6 +2605,15 @@ watch([reelViewport, reel, wallOn, wallDone, reelOverview], ([viewport, frames, 
       el.removeAttribute('style');
     });
   });
+}, { flush: 'post' });
+// Mosaic resting state: refit the 4:3 contact sheet whenever the viewport changes.
+watch([reelViewport, reel, wallOn, wallDone, reelOverview], ([viewport, frames, on, done, overview], _, cleanup) => {
+  if (!viewport || !on || done || !overview) return;
+  const apply = () => fitReelGrid(viewport, frames.length);
+  apply();
+  const observer = new ResizeObserver(apply);
+  observer.observe(viewport);
+  cleanup(() => observer.disconnect());
 }, { flush: 'post' });
 watch(reelPaused, () => layoutReel?.());
 watch([cityView, batchPlaying, batchCount, currentPageId, scrollLocked], (_, __, cleanup) => {

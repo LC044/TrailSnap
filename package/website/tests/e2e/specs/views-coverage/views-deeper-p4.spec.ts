@@ -301,12 +301,16 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     await mockAnnualStoryApis(page)
     await page.goto("/annual-report")
 
-    // 入场照片墙：走马灯连续回放，播完停在完整照片墙，支持重播。
+    // 入场照片墙：无标题栏与进度条，4:3 精选墙连续回放，播完停在完整照片墙，支持重播。
     const wall = page.locator(".wall-intro")
     await expect(wall).toBeVisible({ timeout: 15_000 })
-    await expect(page.locator(".wall-title")).toContainText("这一年，")
+    await expect(page.locator(".wall-head")).toHaveCount(0)
+    await expect(page.locator(".reel-progress")).toHaveCount(0)
     await expect(page.locator(".wall-card")).toHaveCount(2)
     await expect(page.locator(".reel.mosaic")).toBeVisible({ timeout: 10_000 })
+    const mosaicCard = await page.locator(".reel.mosaic .wall-card").first().boundingBox()
+    expect(mosaicCard).not.toBeNull()
+    expect(mosaicCard!.width / mosaicCard!.height).toBeCloseTo(4 / 3, 1)
     await page.getByRole("button", { name: "重播年度剪影" }).click()
     await expect(page.locator(".reel:not(.mosaic) .wall-card")).toHaveCount(2)
     await expect(page.getByText("113 FRAMES", { exact: false })).toHaveCount(0)
