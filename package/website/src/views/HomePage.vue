@@ -69,6 +69,31 @@
 
     <DisplayDiagnostics v-if="showDisplayDiagnostics" />
 
+    <!-- 年度相册报告：首页头版入口 -->
+    <section v-reveal="{ y: 14 }" class="lm-annual" aria-labelledby="lm-annual-title">
+      <div class="lm-annual-glow" aria-hidden="true"></div>
+      <span class="lm-annual-year" aria-hidden="true">{{ annualReportYear }}</span>
+      <div class="lm-annual-copy">
+        <p class="lm-annual-kicker">
+          <span class="lm-annual-dot" aria-hidden="true"></span>
+          ANNUAL ALBUM REPORT · {{ annualReportYear }}
+        </p>
+        <h2 id="lm-annual-title" class="lm-annual-title">你的 <em>{{ annualReportYear }}</em> 年度相册报告来了</h2>
+        <p class="lm-annual-desc">照片墙、时间节律、城市星图和 4 款可保存的年度海报，都在里面</p>
+      </div>
+      <div class="lm-annual-actions">
+        <RouterLink to="/annual-report" class="lm-annual-cta lm-sheen">
+          <CalendarDays class="h-4 w-4" aria-hidden="true" />
+          <span>打开年度相册报告</span>
+          <ArrowRight class="h-4 w-4" aria-hidden="true" />
+        </RouterLink>
+        <RouterLink :to="{ path: '/annual-report', query: { year: '2025' } }" class="lm-annual-history">
+          <span>2025 历史报告</span>
+          <ArrowUpRight class="h-3.5 w-3.5" aria-hidden="true" />
+        </RouterLink>
+      </div>
+    </section>
+
     <!-- 主取景器舞台 + 35mm 接触印相底片条 -->
     <div class="lm-stage" :class="{ 'lm-stage--single': featuredPhotos.length <= 1 }">
       <section
@@ -525,8 +550,10 @@ const solarMood = computed(() => {
   return '夜阑翻阅'
 })
 
+const annualReportYear = new Date().getFullYear()
+
 const exploreLinks = [
-  { href: '/annual-report', label: '年度回忆录', desc: '翻阅一年的高光数据画卷', icon: CalendarDays },
+  { href: '/annual-report', label: '年度相册报告', desc: '用照片回顾你的这一年', icon: CalendarDays },
   { href: '/ticket', label: '旅程票夹', desc: '珍藏车票与登机牌存根', icon: Ticket },
   { href: '/moon', label: '月迹月相', desc: '收集不同夜晚拍下的月光', icon: Moon },
   { href: '/swipe-filter', label: '断舍离闪筛', desc: '左右轻滑清理冗余底片', icon: Layers },
@@ -1015,3 +1042,4 @@ watch(() => uploadStore.running, (running, wasRunning) => {
   }
 })
 </script>
+
