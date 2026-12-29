@@ -154,7 +154,7 @@ def test_story_uses_only_visible_owned_photos_and_reports_years(session):
     assert len(story["months"]) == 12
     assert sum(m["count"] for m in story["months"]) == 3
     assert story["rhythm"]["peakCount"] == 1
-    assert len(story["palette"]["colors"]) == 5
+    assert {c["hex"] for c in story["palette"]["colors"]} == {"#4D6854", "#EADCC5"}
     assert sum(c["pct"] for c in story["palette"]["colors"]) == 100
     # Hidden / vault / video / stranger photos never leak into wall or cities.
     wall_ids = [item["src"] for item in story["wall"]["items"]]
@@ -372,8 +372,9 @@ def test_burst_day_copy_stays_user_facing(session, monkeypatch):
         _photo(session, user, when=datetime(2026, 5, 10, 12, 0, i), description=f"批量导入 {i}", tags=["日常"])
     story = _story(session, user)
     busiest = story["rhythm"]["insights"][1]
-    assert busiest["title"] == "这一天，拍了很多照片"
+    assert busiest["title"] == "这一天占全年照片的 100%"
     assert "批量导入" not in busiest["desc"]
+    assert len(story["calendar"]["frames"]) == 1
 
 
 def test_palette_neutral_does_not_force_warm_claim(session):
@@ -690,3 +691,96 @@ def test_annual_groups_match_people_albums_and_ignore_unassigned_faces(session, 
     assert len(groups) == len(albums) == 2
     assert {g["cover"]["dateShort"] for g in groups} == {"01.01", "01.02"}
     assert all(g["photoCount"] == 1 for g in groups)
+
+
+def test_revisit_requires_nearby_photos_not_recurring_tags(session):
+    user = _user(session)
+    for y in range(2021, 2026):
+        _photo(session, user, when=datetime(y, 2, 1), tags=["人物", "风景"], with_tags=False,
+               city="同一城市", lat=31 + y % 10 * .01, lng=121)
+    session.commit()
+    assert annual_story.build_timeline(session, user.id, 2025)["revisit"] is None
+
+
+def test_revisit_is_visible_pair_in_selected_year_without_coordinates(session):
+    user = _user(session)
+    for y in (2019, 2020, 2024, 2026):
+        _photo(session, user, when=datetime(y, 1, 1), city="上海市", lat=31 + y % 10 * .00002,
+               lng=121, is_hidden=y == 2019)
+    session.commit()
+    result = annual_story.build_timeline(session, user.id, 2024)["revisit"]
+    assert result["city"] == "上海" and result["days"] == 1461
+    assert result["withinMeters"] == 10
+    assert [frame["dateDot"] for frame in result["frames"]] == ["2020.01.01", "2024.01.01"]
+    assert "lat" not in str(result) and "lng" not in str(result)
+
+
+def test_revisit_ignores_new_year_boundary_and_unknown_coordinates(session):
+    user = _user(session)
+    for day, lat in [(datetime(2023, 1, 1), 0), (datetime(2025, 12, 31), 45), (datetime(2026, 1, 1), 45)]:
+        _photo(session, user, when=day, lat=lat, lng=0)
+    session.commit()
+    assert not annual_story.build_timeline(session, user.id, 2026)["revisit"]
+
+
+def test_personal_subject_needs_repeated_days_and_months(session):
+    user = _user(session)
+    for month in range(1, 6):
+        _photo(session, user, when=datetime(2026, month, 1), tags=["球赛", "街舞"] if month == 1 else ["街舞"], with_tags=False)
+    for i in range(12):
+        _photo(session, user, when=datetime(2026, 6, 1, 10, i), tags=["球赛"], with_tags=False)
+    persona = _story(session, user)["persona"]
+    assert persona["flatName"] == "街舞"
+    assert "5 天" in persona["quote"]
+    assert persona["tags"][0] == "#街舞"
+    assert not annual_story.build_timeline(session, user.id, 2026)["revisit"]
+
+
+def test_sparse_library_does_not_invent_topics_or_habits(session):
+    user = _user(session)
+    _photo(session, user, when=datetime(2026, 2, 1), description="", tags=["未知"])
+    single = _story(session, user)["persona"]
+    assert not single["subject"] and not single["tags"]
+    assert "02.01" in single["desc"]
+    for y in (2023, 2024, 2025, 2026):
+        _photo(session, user, when=datetime(y, 8, 1), description="相似的景色")
+    assert _story(session, user)["persona"]["flatName"] == "2 天的记录"
+    assert not annual_story.build_timeline(session, user.id, 2026)["revisit"]
+
+
+def test_topic_labels_and_city_selection():
+    assert annual_story._subjects(["#木工", "木工", "  Film ", "film", "123", "<b>", "其他"]) == ["木工", "Film"]
+    assert not annual_story._is_memory_frame({"description": "会议投影幕"})
+    assert annual_story._city_priority({"description": "河畔街景"}) > annual_story._city_priority({"description": "酒店房间"})
+
+
+def test_annual_colors_preserve_album_hues_and_weight_photos_equally(session):
+    user = _user(session)
+    _photo(session, user, when=datetime(2026, 2, 1), colors=[{"hex": "#FD86B8", "ratio": 100}])
+    _photo(session, user, when=datetime(2026, 4, 1), colors=[
+        {"hex": "#9030F0", "ratio": 0.3}, {"hex": "#9030F0", "ratio": 0.7},
+    ])
+    palette = _story(session, user)["palette"]["colors"]
+    assert {c["hex"]: c["pct"] for c in palette} == {"#FD86B8": 50, "#9030F0": 50}
+    assert {c["name"] for c in palette} == {"粉", "紫"}
+    assert all(len(c["examples"]) == 1 for c in palette)
+
+
+def test_annual_swatch_limit_monochrome_and_missing_weights(session):
+    user = _user(session)
+    _photo(session, user, when=datetime(2026, 1, 1), colors=[{"hex": "#202020"}])
+    dark, = _story(session, user)["palette"]["colors"]
+    assert (dark["pct"], dark["fg"]) == (100, "#FFFFFF")
+    for i, color in enumerate(("#FFFF00", "#00FF00", "#00FFFF", "#0000FF", "#FF0000", "#FFFFFF")):
+        _photo(session, user, when=datetime(2026, 2, i + 1), colors=[{"hex": color}])
+    colors = _story(session, user)["palette"]["colors"]
+    assert len(colors) == 5 and sum(c["pct"] for c in colors) == 100
+
+
+def test_annual_pacific_cities_use_short_longitude_span_on_posters(session):
+    user = _user(session)
+    for i, lng in enumerate([170, 179, -175]):
+        _photo(session, user, when=datetime(2026, 2, i + 1), city=f"Port {i}", lat=-16, lng=lng)
+    cities = _story(session, user)["cities"]["list"]
+    points = {c["name"]: c["x"] for c in cities}
+    assert points["Port 0"] < points["Port 1"] < points["Port 2"]

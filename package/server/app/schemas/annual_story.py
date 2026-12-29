@@ -129,6 +129,7 @@ class AnnualStoryCalendar(BaseModel):
     days: List[str]
     bestDay: str
     bestDayCount: int
+    frames: List[AnnualStoryAsset] = Field(default_factory=list)
 
 
 class AnnualStoryColor(BaseModel):
@@ -272,6 +273,7 @@ class AnnualStoryPersonaFact(BaseModel):
 
 
 class AnnualStoryPersona(BaseModel):
+    subject: str = ""
     nameHtml: str
     flatName: str
     en: str
@@ -379,9 +381,17 @@ class AnnualStoryTimelineYear(BaseModel):
     topPhotos: List[AnnualStoryAsset] = []
 
 
+class AnnualRevisit(BaseModel):
+    days: int
+    withinMeters: int
+    city: str
+    frames: List[AnnualStoryAsset]
+
+
 class AnnualStoryTimeline(BaseModel):
     """Cross-year retrospective: a photo wall row per year plus a glowing timeline."""
 
+    revisit: Optional[AnnualRevisit] = None
     years: List[AnnualStoryTimelineYear] = []  # ascending
     yearCount: int = 0
     totalPhotos: int = 0

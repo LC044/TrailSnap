@@ -1,34 +1,44 @@
 import type { AnnualStoryCity } from '@/types/annualStory';
-import china from './china-dots.json';
+import { CHINA_NATIONAL_SHAPE, WORLD_COUNTRY_SHAPES } from '@/utils/lifeOdysseyWorldGeo';
+
+// Coordinates stay in degrees. The SVG pattern supplies the same dot spacing at every zoom.
+export const landPath = [...WORLD_COUNTRY_SHAPES, CHINA_NATIONAL_SHAPE]
+  .flatMap(country => country.rings.map(ring => 'M' + ring.map(point => point.join(',')).join('L') + 'Z'))
+  .join('');
 
 // Project the reference dots and photo locations into the same pixel viewport.
 export function cityMap(cities: AnnualStoryCity[], width: number, height: number, active: string) {
   const list = cities.filter(c => c.id !== 'unknown');
-  const geo = list.length && list.every(c => c.lat != null && c.lng != null);
+  const geo = list.length > 0 && list.every(c => Number.isFinite(c.lat) && Number.isFinite(c.lng));
   const lats = list.map(c => c.lat ?? 0);
-  const lngs = list.map(c => c.lng ?? 0);
-  const lat = (Math.max(...lats) + Math.min(...lats)) / 2;
-  const lng = (Math.max(...lngs) + Math.min(...lngs)) / 2;
-  const aspect = Math.cos(lat * Math.PI / 180);
-  const scale = Math.min((width - 76) / Math.max(4, (Math.max(...lngs) - Math.min(...lngs)) * aspect),
-    (height - 54) / Math.max(3, Math.max(...lats) - Math.min(...lats)));
-  const x = (v: number) => width / 2 + (v - lng) * aspect * scale;
-  const y = (v: number) => height / 2 - (v - lat) * scale;
-  let land = '';
-  if (geo) {
-    for (let i = 0; i < china.dots.length; i += 2) {
-      const a = x(china.dots[i]), b = y(china.dots[i + 1]);
-      if (a > 0 && a < width && b > 0 && b < height) land += 'M' + a.toFixed(1) + ' ' + b.toFixed(1) + 'h.1';
+  // Cut the globe at the largest empty interval, keeping Pacific journeys together.
+  const ordered = list.map(c => c.lng ?? 0).sort((a, b) => a - b);
+  let west = ordered[0] ?? 0;
+  let gap = 0;
+  ordered.forEach((value, i) => {
+    const next = ordered[i + 1] ?? ordered[0] + 360;
+    if (next - value > gap) {
+      gap = next - value;
+      west = ordered[i + 1] ?? ordered[0];
     }
-  }
+  });
+  const span = 360 - gap;
+  const lat = geo ? (Math.max(...lats) + Math.min(...lats)) / 2 : 0;
+  const lng = west + span / 2;
+  const aspect = Math.max(0.01, Math.cos(lat * Math.PI / 180));
+  const scale = geo ? Math.min(Math.max(1, width - 76) / Math.max(4, span * aspect),
+    Math.max(1, height - 54) / Math.max(3, Math.max(...lats) - Math.min(...lats))) : 1;
+  const x = (v: number) => width / 2 + (v + (v < west ? 360 : 0) - lng) * aspect * scale;
+  const y = (v: number) => height / 2 - (v - lat) * scale;
+  const transform = `translate(${width / 2 - lng * aspect * scale} ${y(0)}) scale(${aspect * scale} ${-scale})`;
   const nodes = list.map(c => ({
     ...c, x: geo ? x(c.lng!) : width * c.x / 1000, y: geo ? y(c.lat!) : height * c.y / 620,
     label: '',
   }));
   const boxes: number[][] = [];
   const size = width < 500 ? 10 : 13;
-  const ordered = nodes.slice().sort((a,b) => Number(b.id === active) - Number(a.id === active));
-  for (const n of ordered) {
+  const labelOrder = nodes.slice().sort((a,b) => Number(b.id === active) - Number(a.id === active));
+  for (const n of labelOrder) {
     const w = size * n.name.length + 8;
     for (const [pos, dx, dy] of [['top',0,-19],['bottom',0,19],['right',w/2+11,0],['left',-w/2-11,0]] as const) {
       const a = n.x + dx, b = n.y + dy;
@@ -40,5 +50,5 @@ export function cityMap(cities: AnnualStoryCity[], width: number, height: number
       break;
     }
   }
-  return { nodes, land, radius: Math.min(3, Math.max(1, scale * .065)) };
+  return { nodes, transform, geo };
 }

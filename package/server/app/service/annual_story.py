@@ -7,9 +7,10 @@ only reads database rows through the ORM and never touches another user's data.
 
 from __future__ import annotations
 
+import colorsys
 import math
 from collections import Counter
-from itertools import islice, zip_longest
+from itertools import islice, product, zip_longest
 import os
 import re
 import threading
@@ -67,60 +68,6 @@ CITY_EN_MAP = {
     "烟台": "YANTAI", "洛阳": "LUOYANG", "开封": "KAIFENG", "咸阳": "XIANYANG",
 }
 
-COLOR_FAMILIES = [
-    {
-        "key": "orange", "name": "落日橘", "en": "SUNSET ORANGE", "hex": "#F2643D", "fg": "#1A1410",
-        "base": "落日、晚霞和暖灯，是你照片里最常见的暖色",
-    },
-    {
-        "key": "blue", "name": "雾霭蓝", "en": "HAZE BLUE", "hex": "#8FA9BA", "fg": "#102028",
-        "base": "湖面、海雾和傍晚的天空，拍出来总是这种蓝",
-    },
-    {
-        "key": "green", "name": "松针绿", "en": "PINE GREEN", "hex": "#4D6854", "fg": "#F6EEDF",
-        "base": "山野、草地和树荫，绿色大多来自出门的时候",
-    },
-    {
-        "key": "cream", "name": "奶油白", "en": "CREAM WHITE", "hex": "#EADCC5", "fg": "#1A1410",
-        "base": "云、浪花、餐盘和日光，是很常见的浅色",
-    },
-    {
-        "key": "night", "name": "午夜黑", "en": "MIDNIGHT", "hex": "#1D2328", "fg": "#F6EEDF",
-        "base": "夜色、桥影和关灯后的窗，是你照片里最多的暗色",
-    },
-]
-
-PERSONA_TYPES = {
-    "wide": {
-        "nameHtml": '生活的<br><span class="hl">广角镜</span>', "flatName": "生活的广角镜",
-        "en": "The Wide-Angle Wanderer",
-        "desc": "你既会拍远方的山和海，也会认真拍身边的日常，风景和生活都没落下",
-        "tags": ["#爱拍风景", "#爱拍日常", "#周末出门", "#什么都拍"],
-        "quote": "远方和日常，你都拍得挺多",
-    },
-    "travel": {
-        "nameHtml": '远方的<br><span class="hl">追光旅人</span>', "flatName": "远方的追光旅人",
-        "en": "The Light Chaser",
-        "desc": "你的照片大多是在路上拍的，城市、山野和落日都没少拍，一有空就想出门",
-        "tags": ["#爱拍风景", "#爱出门", "#城市漫游", "#追着日落拍"],
-        "quote": "你总在去下一个地方的路上",
-    },
-    "daily": {
-        "nameHtml": '日常的<br><span class="hl">拾光者</span>', "flatName": "日常的拾光者",
-        "en": "The Everyday Archivist",
-        "desc": "你拍得最多的是一顿饭、窗边的光和普通的日子，平常的生活被你记得很清楚",
-        "tags": ["#爱拍日常", "#记录吃饭", "#家里最好拍", "#慢一点"],
-        "quote": "普通的一天，你也能拍得挺好看",
-    },
-    "archivist": {
-        "nameHtml": '生活的<br><span class="hl">记录者</span>', "flatName": "生活的记录者",
-        "en": "The Life Archivist",
-        "desc": "风景、日常、吃饭、出门，你都会顺手拍下来，一年下来攒成了这本相册",
-        "tags": ["#随手拍", "#记录生活", "#爱出门", "#保持好奇"],
-        "quote": "你只是习惯把生活随手记下来",
-    },
-}
-
 BAD_TAG_RE = re.compile(r"证件|证书|截图|票据|车票|机票|试卷|文档|文字|表格|二维码|名片|广告|海报")
 WALL_BAD_RE = re.compile(r"证件|证书|车票|火车票|机票|截图|二维码|票务|自拍|身份证|护照|银行卡|收据|发票|试卷|文档|表格|文字|名片|广告|海报")
 # Game UI / rendered illustrations are not "your year" even when the AI scores
@@ -149,6 +96,56 @@ HIGHLIGHT_SUBJECT_RULES = [
     ("moon", re.compile(r"月亮|满月|月夜")),
     ("scene", re.compile(r"风景|山水|开阔风景|自然|山|湖|海|雪|日出|日落|夕阳|天空|云|森林|草原|沙|瀑布|河|桥|港口|夜景|城市|建筑|街|花|植物|旅行|户外|露台|游乐场|摩天轮")),
 ]
+
+def _subjects(tags: Iterable[str]) -> List[str]:
+    """Compact, distinct display labels. Do not infer subjects from generated prose."""
+    labels = {}
+    for raw in tags:
+        label = " ".join(raw.split()).lstrip("#").strip()
+        if not 1 <= len(label) <= 16 or not any(c.isalpha() for c in label):
+            continue
+        if label.casefold() in {"其他", "其它", "未分类", "未知", "unknown", "other", "照片", "图片"}:
+            continue
+        if any(c in label for c in "<>@") or re.search(r"\d{7,}", label):
+            continue
+        labels.setdefault(label.casefold(), label)
+    return list(labels.values())
+
+
+def _annual_theme(photos: List[Dict[str, Any]], days: List[str]) -> Tuple[str, str, List[str]]:
+    """Rank by distinct dates, never by the number of files in a burst."""
+    dates = {}
+    labels = {}
+    for photo in photos:
+        for label in _subjects(photo["tags"]):
+            key = label.casefold()
+            labels.setdefault(key, label)
+            dates.setdefault(key, set()).add(photo["dateKey"])
+    ranked = sorted(dates, key=lambda k: (-len(dates[k]), k))
+    keywords = _distinct_tags([labels[k] for k in ranked], 6)
+    for key in ranked:
+        seen = dates[key]
+        months = {d[:7] for d in seen}
+        if len(seen) >= 5 and len(months) >= 3:
+            subject = labels[key]
+            line = f"有 {len(seen)} 天的照片带着这个标签，分布在 {len(months)} 个月里。"
+            return subject, line, keywords
+
+    start, end = (d[5:].replace("-", ".") for d in (days[0], days[-1]))
+    if len(days) == 1:
+        return "", f"相册里只有 {start} 这一天的照片。", keywords
+    return "", f"从 {start} 到 {end}，有 {len(days)} 天留下了照片。", keywords
+
+
+def _city_priority(photo: Dict[str, Any]) -> int:
+    text = "/".join([photo.get("description") or "", *photo.get("tags", [])])
+    if re.search(r"酒店房间|客房|宾馆|卧室|床铺|酒店内|双人床|大床|床品|床单|床头|房间内", text):
+        return -1
+    if re.search(r"地标|天际线|古镇|古城|街道|街景|山峰|海岸|湖面|江面|大桥|城墙|风光|风景区|外景|街边|街头|沿街", text):
+        return 2
+    return int(_highlight_subject(photo) == "scene")
+
+
 CITY_STORY_MIN_PHOTOS = 5
 BURST_DAY_THRESHOLD = 500
 # Keep each ``IN (...)`` query comfortably below SQLite's variable limit
@@ -195,6 +192,89 @@ def _parse_maybe_json(value: Any, fallback: Any) -> Any:
 def _rgb(hex_color: str) -> Tuple[int, int, int]:
     s = hex_color.lstrip("#")
     return int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
+
+
+# Names describe colour ranges only. The swatch itself comes from the library.
+_HUES = (
+    ("红", "RED"), ("橙", "ORANGE"), ("黄", "YELLOW"), ("黄绿", "LIME"),
+    ("绿", "GREEN"), ("青绿", "JADE"), ("青", "CYAN"), ("天蓝", "AZURE"),
+    ("蓝", "BLUE"), ("紫", "VIOLET"), ("紫红", "MAGENTA"), ("粉", "PINK"),
+)
+
+
+def _color_band(rgb):
+    hue, saturation, value = colorsys.rgb_to_hsv(*(v / 255 for v in rgb))
+    if value < 0.21:
+        return "墨黑", "INK", "night"
+    if saturation < 0.17:
+        if value > 0.86:
+            return "柔白", "WHITE", "neutral"
+        return "银灰", "GRAY", "neutral"
+    index = int(hue * 12 + 0.5) % 12
+    name, en = _HUES[index]
+    if index == 0 and value > 0.8 and saturation < 0.55:
+        name, en = _HUES[-1]
+    return name, en, "warm" if index in (0, 1, 2, 10, 11) else "cool"
+
+
+def _album_colors(photos):
+    """One vote per image, divided between its extracted colours."""
+    bands, image_shares, tones = {}, {}, Counter()
+    for photo in photos:
+        colors = photo["colors"]
+        if not colors:
+            continue
+        weights = [c["ratio"] if math.isfinite(c["ratio"]) and c["ratio"] > 0 else 0 for c in colors]
+        if not any(weights):
+            weights = [1] * len(colors)
+        total = sum(weights)
+        shares = Counter()
+        for color, weight in zip(colors, weights):
+            if not weight:
+                continue
+            rgb = _rgb(color["hex"])
+            name, key, tone = _color_band(rgb)
+            share = weight / total
+            band = bands.setdefault(key, {"name": name, "samples": Counter(), "weight": 0.0})
+            band["samples"][rgb] += share
+            band["weight"] += share
+            shares[key] += share
+            tones[tone] += share
+        image_shares[photo["id"]] = shares
+
+    # Keep a real sample nearest each band's weighted centre. Merge the
+    # least common bands into their closest visible swatch for small screens.
+    for band in bands.values():
+        samples = band["samples"]
+        center = [sum(rgb[i] * w for rgb, w in samples.items()) / band["weight"] for i in range(3)]
+        band["rgb"] = min(samples, key=lambda rgb: (math.dist(rgb, center), rgb))
+    keys = sorted(bands, key=lambda k: (-bands[k]["weight"], k))[:5]
+    mapping = {key: min(keys, key=lambda k: math.dist(band["rgb"], bands[k]["rgb"])) for key, band in bands.items()}
+    groups = {key: {"members": [], "dominant": [], "weight": 0.0} for key in keys}
+    for photo in photos:
+        shares = image_shares.get(photo["id"])
+        if not shares:
+            continue
+        combined = Counter()
+        for key, weight in shares.items():
+            combined[mapping[key]] += weight
+        for key, weight in combined.items():
+            groups[key]["members"].append(photo)
+            groups[key]["weight"] += weight
+        groups[max(combined, key=combined.get)]["dominant"].append(photo)
+
+    count = len(image_shares)
+    for key, group in groups.items():
+        rgb = bands[key]["rgb"]
+        linear = [v / 3294.6 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in rgb]
+        luminance = sum(v * w for v, w in zip(linear, (0.2126, 0.7152, 0.0722)))
+        group.update(key=key.lower(), en=key, name=bands[key]["name"], hex="#%02X%02X%02X" % rgb,
+                     fg="#000000" if luminance > 0.179 else "#FFFFFF", pct=group["weight"] * 100 / count)
+    # Largest remainders keep rounded percentages non-negative and summing to 100.
+    remaining = 100 - sum(int(g["pct"]) for g in groups.values())
+    for i, group in enumerate(sorted(groups.values(), key=lambda g: -(g["pct"] % 1))):
+        group["pct"] = int(group["pct"]) + int(i < remaining)
+    return count, groups.values(), {tone: round(w * 100 / count) for tone, w in tones.items()}
 
 
 def _count_by(items: Iterable[Any], key_fn) -> List[Tuple[Any, int]]:
@@ -277,6 +357,29 @@ def available_years(db: Session, user_id: Any) -> List[int]:
     return sorted(years, reverse=True)
 
 
+def _photo_tags(db: Session, user_id: Any, ids: Sequence[Any]) -> Dict[str, List[str]]:
+    tags_map: Dict[str, List[str]] = {}
+    for offset in range(0, len(ids), TAG_QUERY_CHUNK_SIZE):
+        chunk = ids[offset:offset + TAG_QUERY_CHUNK_SIZE]
+        tag_rows = (
+            db.query(PhotoTagRelation.photo_id, PhotoTag.tag_name)
+            .join(PhotoTag, PhotoTag.id == PhotoTagRelation.tag_id)
+            .filter(
+                PhotoTagRelation.photo_id.in_(chunk),
+                PhotoTagRelation.is_deleted.is_(False),
+                PhotoTag.is_deleted.is_(False),
+                or_(PhotoTag.owner_id == user_id, PhotoTag.owner_id.is_(None)),
+            )
+            .all()
+        )
+        for photo_id, tag_name in tag_rows:
+            name = (str(tag_name) if tag_name is not None else "").strip()
+            if name:
+                tags_map.setdefault(str(photo_id), []).append(name)
+
+    return tags_map
+
+
 def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, Any]], int]:
     start = datetime(year, 1, 1)
     end = datetime(year + 1, 1, 1)
@@ -307,25 +410,7 @@ def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, A
     image_rows = [p for p in rows if p.file_type != FileType.video]
     videos = len(rows) - len(image_rows)
 
-    tags_map: Dict[str, List[str]] = {}
-    ids = [p.id for p in image_rows]
-    for offset in range(0, len(ids), TAG_QUERY_CHUNK_SIZE):
-        chunk = ids[offset:offset + TAG_QUERY_CHUNK_SIZE]
-        tag_rows = (
-            db.query(PhotoTagRelation.photo_id, PhotoTag.tag_name)
-            .join(PhotoTag, PhotoTag.id == PhotoTagRelation.tag_id)
-            .filter(
-                PhotoTagRelation.photo_id.in_(chunk),
-                PhotoTagRelation.is_deleted.is_(False),
-                PhotoTag.is_deleted.is_(False),
-            )
-            .all()
-        )
-        for photo_id, tag_name in tag_rows:
-            name = (str(tag_name) if tag_name is not None else "").strip()
-            if name:
-                tags_map.setdefault(str(photo_id), []).append(name)
-
+    tags_map = _photo_tags(db, user_id, [p.id for p in image_rows])
     photos: List[Dict[str, Any]] = []
     for photo in image_rows:
         meta = photo.metadata_info
@@ -468,7 +553,7 @@ def _is_memory_frame(photo: Dict[str, Any]) -> bool:
     text = (photo.get("description") or "") + "/" + "/".join(photo.get("tags") or [])
     return not (
         photo.get("isScreenshot") or _is_synthetic(photo) or BAD_TAG_RE.search(text)
-        or re.search(r"银行卡|信用卡|身份证|录取通知|护照|收据|界面|屏幕|聊天记录|验证码|水印|卡片|优惠券|卡号|储蓄卡|借记卡|银行|学号|校园卡|学生证|卡面|通知书|发票|凭证|账单|签名|考试|试题|通知单|登记表|条形码|PDF", text)
+        or re.search(r"银行卡|信用卡|身份证|录取通知|护照|收据|界面|屏幕|聊天记录|验证码|水印|卡片|优惠券|卡号|储蓄卡|借记卡|银行|学号|校园卡|学生证|卡面|通知书|发票|凭证|账单|签名|考试|试题|通知单|登记表|条形码|PDF|投影仪|投影幕|投影布|幻灯片|演示文稿|会议投影|汇报现场|答辩现场|(?:PPT|ppt)|王者荣耀|小地图|血条|技能图标|对局截图", text)
     )
 
 
@@ -707,7 +792,7 @@ def _pick_wall(photos: List[Dict[str, Any]], fp: _WallFingerprint) -> List[Dict[
     for p in photos:
         if not _is_memory_frame(p):
             continue
-        text = (p.get("description") or "") + "/" + "/".join(p.get("tags") or [])
+        text = "/".join([p.get("description") or "", p.get("narrative") or "", *p.get("tags", [])])
         if WALL_BAD_RE.search(text) or re.search(r"幻灯片|演示文稿|投影屏|蓝底照片|证件|PPT|招聘|宣传单", text):
             continue
         if p["width"] < 600 or p["height"] < 400:
@@ -721,6 +806,11 @@ def _pick_wall(photos: List[Dict[str, Any]], fp: _WallFingerprint) -> List[Dict[
     for month, group in backups.items():
         if month not in scored:
             pool.extend(group)
+
+    # Keep unclassified imports available for libraries without recognition results.
+    known = [p for p in pool if p.get("camera") or p.get("description") or p.get("tags")]
+    if len({p["dateKey"] for p in known}) >= WALL_MAX:
+        pool = known
 
     # Rank days before bursts so that a busy day cannot exhaust the candidate budget.
     monthly = {}
@@ -977,29 +1067,11 @@ def build_annual_wall(db: Session, user_id: Any, year: int) -> Optional[Dict[str
     )
     photos = [_wall_row_to_photo(r, start) for r in rows]
 
-    # Photo-tag names feed the family classifier; one query for the whole candidate set.
-    if photos:
-        raw_ids = [r[0] for r in rows]
-        tag_names: Dict[str, List[str]] = {}
-        for offset in range(0, len(raw_ids), TAG_QUERY_CHUNK_SIZE):
-            chunk = raw_ids[offset:offset + TAG_QUERY_CHUNK_SIZE]
-            for pid, tag_name in (
-                db.query(PhotoTagRelation.photo_id, PhotoTag.tag_name)
-                .join(PhotoTag, PhotoTag.id == PhotoTagRelation.tag_id)
-                .filter(
-                    PhotoTagRelation.photo_id.in_(chunk),
-                    PhotoTagRelation.is_deleted.is_(False),
-                    PhotoTag.is_deleted.is_(False),
-                )
-                .all()
-            ):
-                name = (str(tag_name) if tag_name is not None else "").strip()
-                if name:
-                    tag_names.setdefault(str(pid), []).append(name)
-        for p in photos:
-            for t in tag_names.get(p["id"], []):
-                if t not in p["tags"]:
-                    p["tags"].append(t)
+    tag_names = _photo_tags(db, user_id, [row[0] for row in rows])
+    for photo in photos:
+        for tag in tag_names.get(photo["id"], []):
+            if tag not in photo["tags"]:
+                photo["tags"].append(tag)
 
     wall = _wall_payload(db, user_id, year, photos, total_images)
     return {"year": year, "wall": wall}
@@ -1135,6 +1207,14 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     weekend_count = sum(1 for p in photos if datetime(p["year"], p["month"], p["day"]).weekday() >= 5)
     weekend_pct = _round1(weekend_count / n * 100)
 
+    # One representative per time window, in chronological order.
+    day_picks = {}
+    for photo in memory_frames:
+        if photo["dateKey"] == busiest_day:
+            window = photo["hour"] // 3
+            if window not in day_picks or _score_photo(photo) > _score_photo(day_picks[window]):
+                day_picks[window] = photo
+
     # ---------- tickets / cities / distance ----------
     start = datetime(year, 1, 1)
     end = datetime(year + 1, 1, 1)
@@ -1168,8 +1248,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         short = _short_city(name)
         candidates = [p for p in sub if _is_memory_frame(p)]
         # City prints favor recognizable places over indoor portraits or pets.
-        scenery = [p for p in candidates if _highlight_subject(p) == "scene"]
-        cover_p = max(scenery or candidates, key=lambda p: (_score_photo(p), p["dateDot"]), default=None)
+        cover_p = max(candidates, key=lambda p: (_city_priority(p), _score_photo(p), p["dateDot"]), default=None)
         city_list.append({
             "id": short, "name": short, "rawName": name, "province": sub[0].get("province") or "",
             "en": CITY_EN_MAP.get(short) or CITY_EN_MAP.get(name) or "CITY",
@@ -1199,14 +1278,22 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     lats = [c["lat"] for c in city_list]
     lngs = [c["lng"] for c in city_list]
     min_lat, max_lat = min(lats), max(lats)
-    min_lng, max_lng = min(lngs), max(lngs)
+    # Leave the largest empty longitude gap outside the poster (e.g. Pacific trips).
+    ordered = sorted(lngs)
+    gaps = [b - a for a, b in zip(ordered, [*ordered[1:], ordered[0] + 360])]
+    west_edge = ordered[(gaps.index(max(gaps)) + 1) % len(ordered)]
+
+    def project_lng(lng):
+        return lng if lng >= west_edge else lng + 360
+
+    min_lng, max_lng = west_edge, max(map(project_lng, lngs))
     # Use one scale for both axes. Display labels may move, geographic points may not.
     mid_lat = (min_lat + max_lat) / 2
     mid_lng = (min_lng + max_lng) / 2
-    aspect = math.cos(math.radians(mid_lat))
+    aspect = max(0.01, math.cos(math.radians(mid_lat)))
     scale = min(820 / max(0.01, (max_lng - min_lng) * aspect), 440 / max(0.01, max_lat - min_lat))
     for idx, c in enumerate(city_list):
-        c["x"] = round(500 + (c["lng"] - mid_lng) * aspect * scale, 2)
+        c["x"] = round(500 + (project_lng(c["lng"]) - mid_lng) * aspect * scale, 2)
         c["y"] = round(310 - (c["lat"] - mid_lat) * scale, 2)
         if c["x"] >= 845:
             c["pos"] = "left"
@@ -1249,43 +1336,11 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     screenshots = sum(1 for p in photos if p["isScreenshot"])
 
     # ---------- colours ----------
-    fam_rgb = [_rgb(f["hex"]) for f in COLOR_FAMILIES]
-    color_weight = [0.0] * 5
-    color_photo_sets: List[set] = [set() for _ in range(5)]
-    color_weight_total = 0.0
-    dominant_groups: List[List[Dict[str, Any]]] = [[] for _ in fam_rgb]
-    for p in photos:
-        cols = []
-        for c in p["colors"]:
-            r, g, b = _rgb(c["hex"])
-            cols.append((r, g, b, max(float(c.get("ratio") or 0.001), 0.001)))
-        if not cols:
-            continue
-        sw = sum(c[3] for c in cols) or 1.0
-        shares = [0.0] * len(fam_rgb)
-        for r, g, b, w in cols:
-            best_i, best_d = 0, float("inf")
-            for i, (fr, fg, fb) in enumerate(fam_rgb):
-                dist = 0.3 * (r - fr) ** 2 + 0.59 * (g - fg) ** 2 + 0.11 * (b - fb) ** 2
-                if dist < best_d:
-                    best_d, best_i = dist, i
-            shares[best_i] += w / sw
-            color_weight[best_i] += w / sw
-            color_weight_total += w / sw
-            color_photo_sets[best_i].add(p["id"])
-        if _is_memory_frame(p):
-            main = shares.index(max(shares))
-            dominant_groups[main].append(p)
-    # Each analysed image contributes exactly one unit, irrespective of its color count.
-    analysed = round(color_weight_total)
-    pct_ints = [round(w / color_weight_total * 100) for w in color_weight] if analysed else []
-    if pct_ints:
-        peak_color = pct_ints.index(max(pct_ints))
-        pct_ints[peak_color] += 100 - sum(pct_ints)
+    analysed, bands, tone_shares = _album_colors(photos)
     fingerprints = _WallFingerprint(db, user_id)
     palette = []
-    for i, fam in enumerate(COLOR_FAMILIES if analysed else []):
-        sub = [p for p in photos if p["id"] in color_photo_sets[i]]
+    for fam in bands:
+        sub = fam["members"]
         scenes = []
         if sub:
             top_month = _count_by(sub, lambda p: p["month"])
@@ -1301,7 +1356,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         # A swatch should show three distinct days, not a burst of near-identical frames.
         selected = []
         seen_days = set()
-        for image in sorted(dominant_groups[i], key=_score_photo, reverse=True)[:48]:
+        for image in sorted(fam["dominant"], key=_score_photo, reverse=True)[:48]:
             if image["dateKey"] in seen_days:
                 continue
             if any(_is_visual_twin(image, fingerprints.get(image), fingerprints.get(other)) for other in selected):
@@ -1314,16 +1369,14 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         palette.append({
             "examples": examples,
             "key": fam["key"], "name": fam["name"], "en": fam["en"], "hex": fam["hex"], "fg": fam["fg"],
-            "pct": pct_ints[i],
-            "text": f"在 {_fmt(count)} 张照片里，找到了这种颜色" if count else "这一年，照片里还没找到这种颜色",
+            "pct": fam["pct"],
+            "text": f"{_fmt(count)} 张照片中含有相近的颜色",
             "where": " · ".join(scenes) if scenes else "",
         })
     palette.sort(key=lambda c: (-c["pct"], c["name"]))
-    pct_of = {c["key"]: c["pct"] for c in palette}
-    # Cream and midnight are neutrals: they do not vote warm or cool.
-    cool_share = pct_of.get("blue", 0) + pct_of.get("green", 0)
-    warm_share = pct_of.get("orange", 0)
-    night_share = pct_of.get("night", 0)
+    cool_share = tone_shares.get("cool", 0)
+    warm_share = tone_shares.get("warm", 0)
+    night_share = tone_shares.get("night", 0)
     tone_diff = warm_share - cool_share
     if abs(tone_diff) >= 8 and max(warm_share, cool_share) >= 20:
         tone = "warm" if tone_diff > 0 else "cool"
@@ -1418,11 +1471,6 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     lightbox = lightbox[:5]
 
     # ---------- persona ----------
-    travel_tags = {"旅行", "风景", "自然", "建筑", "交通", "滑雪", "运动", "桥梁", "城市", "月亮", "夜景"}
-    daily_tags = {"日常", "人物", "孩子", "宠物", "宠物狗", "宠物猫", "猫咪", "食物", "美食", "聚餐", "家庭", "动物"}
-    travel_count = sum(1 for p in photos if any(t in travel_tags for t in p["tags"]))
-    daily_count = sum(1 for p in photos if any(t in daily_tags for t in p["tags"]))
-    travel_share, daily_share = travel_count / n * 100, daily_count / n * 100
     # Share of annual photos by time of day, in percent.
     radar = [
         {"label": label, "value": round(sum(hour_counts[h] for h in range(start, end)) * 100 / n)}
@@ -1430,14 +1478,8 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             ("凌晨", 0, 6), ("上午", 6, 12), ("中午", 12, 14), ("下午", 14, 18), ("晚上", 18, 24)
         )
     ]
-    if travel_share > 50 and daily_share > 35:
-        ptype = PERSONA_TYPES["wide"]
-    elif travel_share > daily_share + 22:
-        ptype = PERSONA_TYPES["travel"]
-    elif daily_share > travel_share + 15:
-        ptype = PERSONA_TYPES["daily"]
-    else:
-        ptype = PERSONA_TYPES["archivist"]
+    subject, personal_line, keywords = _annual_theme(memory_frames, calendar_days)
+    title = subject or (f"{len(calendar_days)} 天的记录" if len(calendar_days) > 1 else "这一天")
     model_counts = _count_by(photos, lambda p: p.get("model") or "")
     top_model = model_counts[0] if model_counts else None
     model_short = ""
@@ -1455,7 +1497,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         })
     else:
         persona_facts.append({"value": str(len(day_counts)), "label": "有照片的日子"})
-    persona_facts.append({"value": f"{_pad2(peak_hour)}:00", "label": "常拍时段"})
+    persona_facts.append({"value": f"{_pad2(peak_hour)}:00", "label": "照片最多的时段"})
     persona_facts.append({"value": f"{round(weekend_pct)}%", "label": "照片拍在周末"})
 
     # ---------- overview / hero ----------
@@ -1477,7 +1519,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
         stats.append({"idx": "C", "label": "照片里的城市", "value": real_city_count, "display": _fmt(real_city_count),
                       "unit": "座", "desc": f"有 {_fmt(default_city['photos'])} 张拍在{default_city['name']}"})
     if distance_is_ticket:
-        distance_desc = f"{len(tickets)} 张火车票，累计里程 {_fmt(distance_km)} 公里"
+        distance_desc = f"按车票去重，共 {len(tickets)} 条行程"
     elif distance_km:
         distance_desc = f"按拍照城市估算，大约 {_fmt(distance_km)} 公里"
     else:
@@ -1495,7 +1537,6 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     if palette:
         ticker_items.append({"value": f"{palette[0]['pct']}%", "label": f"是{palette[0]['name']}"})
 
-    name_html = ptype["nameHtml"]
     tone_word = {"warm": "偏暖", "cool": "偏冷", "night": "深色偏多", "balanced": "冷暖均衡"}[tone]
     headline_palette = f"这一年的照片<br><em>{tone_word}</em>"
     headline_cities = f'<span class="orange-text">{_fmt(located_count)}</span> 张照片，<br>来自 {real_city_count} 座城市'
@@ -1508,7 +1549,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
     avg_per_day = max(1, round(n / max(active_days, 1)))
     subline = (
         f"有照片的 {active_days} 天里，平均每天 {_fmt(avg_per_day)} 张"
-        + (f"，最常拍的是{'、'.join(top_tags[:3])}" if top_tags else "")
+        if active_days > 1 else f"这些照片的日期都是 {calendar_days[0][5:].replace('-', '.')}"
     )
     stamp = f"ROLL {str(n).zfill(3)} / {(model_short if top_model else 'MEMORY ARCHIVE').upper()} / {year}"
 
@@ -1551,6 +1592,7 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "days": calendar_days,
             "bestDay": busiest_display,
             "bestDayCount": busiest_count,
+            "frames": [renderer.asset(day_picks[h]) for h in sorted(day_picks)],
         },
         "rhythm": {
             "peakIdx": peak_idx, "peakMonthName": peak["name"], "peakCount": peak_count,
@@ -1562,15 +1604,15 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
                     "top": "01 / PEAK HOUR", "b": f"{_pad2(peak_hour)}:00",
                     "val": str(round(peak_hour_share)), "unit": "%",
                     "title": "照片最多的时段",
-                    "desc": f"这一小时拍了 {_fmt(peak_hour_count)} 张照片",
+                    "desc": f"全年这个时段共有 {_fmt(peak_hour_count)} 张照片",
                 },
                 {
                     "top": "02 / BUSIEST DAY", "b": busiest_display, "val": _fmt(busiest_count), "unit": "张",
-                    "title": "这一天，拍了很多照片" if busiest_count > BURST_DAY_THRESHOLD else "拍得最多的一天",
+                    "title": f"这一天占全年照片的 {_round1(busiest_count * 100 / n):g}%",
                     "desc": (
-                        "这一天的照片比平时都多"
+                        "按照片日期统计，连拍、导入时间也可能影响结果"
                         if busiest_count > BURST_DAY_THRESHOLD
-                        else "这一天的照片最多"
+                        else "还记得那天发生了什么吗？"
                     ),
                 },
                 {
@@ -1624,9 +1666,10 @@ def build_annual_story(db: Session, user_id: Any, year: int) -> Optional[Dict[st
             "candidates": candidates,
         },
         "persona": {
-            "nameHtml": name_html, "flatName": ptype["flatName"], "en": ptype["en"], "desc": f"这一年，有 {active_days} 天留下了照片",
-            "tags": [f"#{tag}" for tag in top_tags[:4]], "serial": f"NO. TS-{year}-{str(n).zfill(4)}", "radar": radar,
-            "facts": persona_facts, "keywords": top_tags[:6], "quote": f"这一年，有 {active_days} 天留下了照片",
+            "nameHtml": title, "flatName": title, "en": "Recurring Theme" if subject else "Days in Frames",
+            "desc": personal_line, "subject": subject,
+            "tags": [f"#{tag}" for tag in keywords[:4]], "serial": f"NO. TS-{year}-{str(n).zfill(4)}", "radar": radar,
+            "facts": persona_facts, "keywords": keywords, "quote": personal_line,
             "disclaimer": "按各时段照片占全年照片的比例统计",
         },
         **_people_chapters(db, user_id, year, memory_frames, renderer),
@@ -1768,7 +1811,7 @@ def _year_brief(db: Session, user_id: Any, year: int) -> Dict[str, Any]:
     }
 
 
-def _day_frames(db: Session, user_id: Any, year: int, *, diversify: bool = False) -> Dict[str, Dict[str, Any]]:
+def _day_frames(db: Session, user_id: Any, year: int, *, diversify: bool = False, locations: Optional[list] = None) -> Dict[str, Dict[str, Any]]:
     """One ranked thumbnail per month/day. Do not decode a whole wall for a five-frame strip."""
     score = func.coalesce(ImageDescription.memory_score, 0) + func.coalesce(ImageDescription.quality_score, 0)
     camera = case((Photo.image_type == ImageType.CAMERA, 1), else_=0)
@@ -1801,26 +1844,45 @@ def _day_frames(db: Session, user_id: Any, year: int, *, diversify: bool = False
     renderer = _PhotoRenderer(user_id)
     frames = {}
     subjects = {}
+    if locations is not None:
+        rows = rows.outerjoin(PhotoMetadata, PhotoMetadata.photo_id == candidates.c.id).add_columns(
+            PhotoMetadata.latitude, PhotoMetadata.longitude, PhotoMetadata.city,
+        ).all()
+        tag_map = _photo_tags(db, user_id, [row.id for row in rows])
     for row in rows:
         day_key = row.photo_time.strftime("%m.%d")
-        if day_key in frames:
+        if day_key in frames and locations is None:
             continue
         tags = _parse_maybe_json(row.tags, [])
         metadata = {
             "description": (row.description or "") + "/" + (row.narrative or ""),
             "tags": [str(t) for t in tags] if isinstance(tags, list) else [],
         }
+        if locations is not None:
+            metadata["tags"].extend(tag_map.get(str(row.id), []))
         if not _is_memory_frame(metadata):
             continue
         subject = _highlight_subject(metadata)
         # In the public-facing retrospective, avoid unrecognised imports without camera metadata.
-        if diversify and subject == "other" and not row.camera:
+        labels = _subjects(metadata["tags"]) if locations is not None else []
+        if diversify and subject == "other" and not row.camera and not labels:
             continue
-        subjects[day_key] = subject
-        frames[day_key] = renderer.asset({
+        if day_key in frames and (locations is None or row.latitude is None):
+            continue
+        asset = renderer.asset({
             "id": str(row.id), "width": row.width, "height": row.height,
             "dateDot": f"{year}.{day_key}", "dateShort": day_key, "description": f"{year} 年 {day_key} 的照片",
         })
+        if locations is not None and row.latitude is not None and row.longitude is not None:
+            lat, lng = float(row.latitude), float(row.longitude)
+            if -90 <= lat <= 90 and -180 <= lng <= 180 and (lat or lng):
+                locations.append({
+                    "lat": lat, "lng": lng, "city": _short_city(row.city), "date": row.photo_time.date(),
+                    "tags": {t.casefold() for t in labels}, "asset": asset, "rank": row.position,
+                })
+        if day_key not in frames:
+            subjects[day_key] = subject
+            frames[day_key] = asset
     if not diversify:
         return frames
 
@@ -1874,6 +1936,51 @@ def build_year_compare(db: Session, user_id: Any, year: int) -> Dict[str, Any]:
     }
 
 
+def _revisit(locations, year):
+    """Find one geographically close pair. Only coarse distance, never GPS, leaves the service."""
+    # Use 100 m cubes on the globe so the lookup also works at the date line.
+    def cell(p):
+        lat, lng = math.radians(p["lat"]), math.radians(p["lng"])
+        r = 63710
+        return (math.floor(r * math.cos(lat) * math.cos(lng)),
+                math.floor(r * math.cos(lat) * math.sin(lng)), math.floor(r * math.sin(lat)))
+
+    previous = {}
+    for p in locations:
+        if p["date"].year < year:
+            # Bound comparisons at frequently photographed places. Rows are quality ordered.
+            previous.setdefault(cell(p), {}).setdefault(p["date"].year, []).append(p)
+
+    best, result = None, None
+    for after in locations:
+        if after["date"].year != year:
+            continue
+        x, y, z = cell(after)
+        for dx, dy, dz in product((-1, 0, 1), repeat=3):
+            for group in previous.get((x + dx, y + dy, z + dz), {}).values():
+                for before in group[:4]:
+                    days = (after["date"] - before["date"]).days
+                    if days < 365:
+                        continue
+                    meters = _haversine(before, after) * 1000
+                    if meters > 100:
+                        continue
+                    shared = before["tags"] & after["tags"]
+                    if not shared and (meters > 25 or (before["tags"] and after["tags"])):
+                        continue
+                    # Prefer infrequent places and comparable subjects over the longest span alone.
+                    rank = (len(group) < 12, bool(shared), min(3, len(shared)),
+                            -int(meters // 25), days, -before["rank"] - after["rank"])
+                    if best is None or rank > best:
+                        best = rank
+                        result = {
+                            "days": days, "withinMeters": max(10, math.ceil(meters / 10) * 10),
+                            "city": after["city"] if after["city"] == before["city"] else "",
+                            "frames": [before["asset"], after["asset"]],
+                        }
+    return result
+
+
 def build_timeline(db: Session, user_id: Any, year: Optional[int] = None) -> Dict[str, Any]:
     """Cross-year retrospective with three spare frames per year for unavailable thumbnails."""
     years = sorted(y for y in available_years(db, user_id) if year is None or y <= year)
@@ -1883,9 +1990,10 @@ def build_timeline(db: Session, user_id: Any, year: Optional[int] = None) -> Dic
     items: List[Dict[str, Any]] = []
     total_photos = 0
     total_active = 0
+    locations = []
     for y in years:
         brief = _year_brief(db, user_id, y)
-        top = list(_day_frames(db, user_id, y, diversify=True).values())
+        top = list(_day_frames(db, user_id, y, diversify=True, locations=locations).values())
         items.append({
             "year": y,
             "photos": brief["photos"],
@@ -1899,6 +2007,7 @@ def build_timeline(db: Session, user_id: Any, year: Optional[int] = None) -> Dic
         total_active += brief["activeDays"]
     span_days = (datetime(years[-1] + 1, 1, 1) - datetime(years[0], 1, 1)).days if years else 0
     return {
+        "revisit": _revisit(locations, year or years[-1]) if len(years) > 1 else None,
         "years": items,
         "yearCount": len(years),
         "totalPhotos": total_photos,
