@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>__TITLE__</title>
+<meta name="description" content="__DESC__">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23161411'/%3E%3Cpath d='M4 13a8 8 0 0 1 16 0Z' fill='%23F25A2B'/%3E%3Ccircle cx='18.6' cy='7' r='1.4' fill='%23F6EEDF'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://miaoda.feishu.cn" crossorigin>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@400&display=swap">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@400&display=swap">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Playfair+Display:wght@400&display=swap">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=DM+Mono:wght@400&display=swap">
+<style>__REPORT_CSS__</style>
+<!-- __ASSET_LINKS__ -->
+</head>
+<body>
+<script>document.documentElement.classList.add('wall-pending');</script>
+<div class="wall-intro" id="wallIntro" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+<div class="scroll-progress" aria-hidden="true"><span id="progressBar"></span></div>
+
+<header class="site-bar" id="siteBar">
+  <a class="brand" href="#top" aria-label="TrailSnap 年度相册报告，回到顶部">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2 12a10 10 0 0 1 20 0Z" fill="currentColor"/><circle cx="17.4" cy="7.6" r="1.15" fill="currentColor"/></svg>
+    <span class="brand-name">TrailSnap</span><span class="brand-slash">/</span><span class="brand-year" id="brandYear"></span>
+  </a>
+  <div class="bar-center">把日子，拍成胶片。</div>
+  <div class="bar-actions">
+    <button class="sound-toggle" type="button" aria-pressed="false" aria-label="开关年度环境声">
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="sound-label" data-off="环境声" data-on="环境声 开">环境声</span>
+    </button>
+    <button class="bar-poster" type="button" data-open-poster>
+      <span>保存海报</span>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.8 7l3.2 3.2L11.2 7M2.5 13h11"/></svg>
+    </button>
+  </div>
+</header>
+
+<nav class="chapter-rail" id="chapterRail" aria-label="章节导航">
+  <a href="#overview" data-rail="overview"><span class="rail-dot"></span><span class="rail-label"><b>01</b>年度总览</span></a>
+  <a href="#rhythm" data-rail="rhythm"><span class="rail-dot"></span><span class="rail-label"><b>02</b>时间节律</span></a>
+  <a href="#palette" data-rail="palette"><span class="rail-dot"></span><span class="rail-label"><b>03</b>年度色彩</span></a>
+  <a href="#cities" data-rail="cities"><span class="rail-dot"></span><span class="rail-label"><b>04</b>城市漫游</span></a>
+  <a href="#photo" data-rail="photo"><span class="rail-dot"></span><span class="rail-label"><b>05</b>年度照片</span></a>
+  <a href="#persona" data-rail="persona"><span class="rail-dot"></span><span class="rail-label"><b>06</b>影像人格</span></a>
+  <a href="#outro" data-rail="outro"><span class="rail-dot"></span><span class="rail-label"><b>07</b>写在最后</span></a>
+</nav>
+
+<main>
+  <section class="hero" id="top" data-header="light"></section>
+  <section class="section overview" id="overview" data-header="light"></section>
+  <section class="section rhythm" id="rhythm" data-header="dark"></section>
+  <section class="section palette" id="palette" data-header="light"></section>
+  <section class="section cities" id="cities" data-header="dark"></section>
+  <section class="section photo" id="photo" data-header="dark"></section>
+  <section class="section persona" id="persona" data-header="light"></section>
+  <section class="section outro" id="outro" data-header="light"></section>
+</main>
+
+<div class="lightbox" id="lightbox" aria-hidden="true" role="dialog" aria-modal="true" aria-label="照片查看器">
+  <div class="lb-top">
+    <span class="lb-index" id="lbIndex"><b>01</b> / 05</span>
+    <button class="lb-close" id="lbClose" type="button" aria-label="关闭照片查看器">×</button>
+  </div>
+  <div class="lb-inner">
+    <button class="lb-nav lb-prev" id="lbPrev" type="button" aria-label="上一张照片">←</button>
+    <div class="lb-stage"><img id="lbImg" alt=""></div>
+    <div class="lb-caption">
+      <div class="lb-meta" id="lbMeta"></div>
+      <h3 id="lbTitle"></h3>
+      <p id="lbDesc"></p>
+    </div>
+    <button class="lb-nav lb-next" id="lbNext" type="button" aria-label="下一张照片">→</button>
+  </div>
+</div>
+
+<div class="poster-modal" id="posterModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="posterTitle">
+  <div class="poster-dialog">
+    <button class="poster-close" id="posterClose" type="button" aria-label="关闭年度海报弹窗">×</button>
+    <div class="poster-preview">
+      <canvas id="posterCanvas" width="1080" height="1440" role="img" aria-label="TrailSnap 年度海报预览"></canvas>
+    </div>
+    <div class="poster-copy">
+      <p class="poster-kicker">YOUR __YEAR__ POSTER / 年度海报</p>
+      <h3 id="posterTitle">把 __YEAR__，<br>装进一张海报。</h3>
+      <p id="posterDesc">一张写着你这一年关键词的纪念海报。保存下来，发给同行的人，或者留给明年的自己。</p>
+      <div class="poster-styles" id="posterStyles" role="tablist" aria-label="选择海报风格">
+        <button class="poster-style is-active" type="button" role="tab" aria-selected="true" data-poster-style="classic">
+          <canvas class="poster-thumb" width="360" height="480" data-thumb="classic" aria-hidden="true"></canvas>
+          <span class="ps-name">经典编辑</span>
+        </button>
+        <button class="poster-style" type="button" role="tab" aria-selected="false" data-poster-style="midnight">
+          <canvas class="poster-thumb" width="360" height="480" data-thumb="midnight" aria-hidden="true"></canvas>
+          <span class="ps-name">午夜银幕</span>
+        </button>
+        <button class="poster-style" type="button" role="tab" aria-selected="false" data-poster-style="gazette">
+          <canvas class="poster-thumb" width="360" height="480" data-thumb="gazette" aria-hidden="true"></canvas>
+          <span class="ps-name">数据小报</span>
+        </button>
+        <button class="poster-style" type="button" role="tab" aria-selected="false" data-poster-style="road">
+          <canvas class="poster-thumb" width="360" height="480" data-thumb="road" aria-hidden="true"></canvas>
+          <span class="ps-name">公路胶片</span>
+        </button>
+      </div>
+      <div class="poster-actions">
+        <button class="btn-poster primary" id="downloadPoster" type="button">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.8 7l3.2 3.2L11.2 7M2.5 13h11"/></svg>
+          保存图片
+        </button>
+        <button class="btn-poster ghost" id="copyPosterText" type="button">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/><path d="M10.5 5.5v-2a1.4 1.4 0 0 0-1.4-1.4H4a1.4 1.4 0 0 0-1.4 1.4v5.1A1.4 1.4 0 0 0 4 9.9h1.5"/></svg>
+          复制文案
+        </button>
+      </div>
+      <p class="poster-tip">4 种风格 · 1080 × 1440 PNG · 保存后可分享至朋友圈 / 小红书</p>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  'use strict';
+  const D = __REPORT_DATA__;
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fmt = n => Number(n).toLocaleString('en-US');
+  const pad2 = n => String(n).padStart(2, '0');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  /* ========================================================================
+     Render — every chapter is produced from the exported data object
+     ======================================================================== */
+  const features = D.features;
+  const year = D.meta.year, nextYear = year + 1;
+
+  function renderWallIntro() {
+    const w = D.wall;
+    const root = $('#wallIntro');
+    if (!root || !w || !Array.isArray(w.items) || !w.items.length) return null;
+    const rots = [-2.4, 1.8, -1.2, 2.6, -1.8, 2.2, -2.8, 1.4, -1.6, 2.4, -2.1, 1.2, -2.6, 1.9, -1.4, 2.8, -1.9, 2.1, -2.2, 1.5, -2.5, 1.7];
+    const cards = w.items.map((it, i) => {
+      const rot = rots[i % rots.length];
+      return `
+      <figure class="wall-card r-${esc(it.ratio || 'wide')}" style="--r:${rot}deg;--r0:${(rot * 3.4).toFixed(1)}deg;--ro:${(rot * -0.45).toFixed(1)}deg;--oy:${-(6 + (i % 3) * 3)}px">
+        <div class="wall-photo"><img src="${esc(it.src)}" width="${it.width}" height="${it.height}" alt="${esc(it.alt)}" loading="eager" decoding="async"${i < 8 ? ' fetchpriority="high"' : ''}></div>
+        <figcaption class="wall-cap">
+          <span class="wall-cap-date">${esc(it.dateShort)}</span>
+          <span class="wall-cap-label">${esc(it.label)}</span>
+        </figcaption>
+        <span class="wall-no" aria-hidden="true">${esc(it.no || pad2(i + 1))}</span>
+        <span class="wall-place" aria-hidden="true">${esc(it.sub || '')}</span>
+      </figure>`;
+    }).join('');
+    root.innerHTML = `
+      <div class="wall-backdrop" aria-hidden="true"></div>
+      <div class="wall-stage" aria-hidden="true"><div class="wall-grid">${cards}</div></div>
+      <div class="wall-glow" aria-hidden="true"></div>
+      <div class="wall-shade" aria-hidden="true"></div>
+      <div class="wall-vignette" aria-hidden="true"></div>
+      <div class="wall-ui">
+        <div class="wall-top">
+          <span class="wall-brand"><i aria-hidden="true"></i>${esc(w.kicker)}</span>
+          <button class="wall-skip" id="wallSkip" type="button">跳过 <span aria-hidden="true">SKIP →</span></button>
+        </div>
+        <div class="wall-copy">
+          <p class="wall-kicker wall-rise" style="--d:.5s">${esc(w.total)} FRAMES · ${esc(String(w.count).padStart(2, '0'))} ON THE WALL</p>
+          <h2 class="wall-title"><span class="wall-rise" style="--d:.62s">总有一些瞬间，</span><span class="wall-rise" style="--d:.76s">值得被<em>挂在墙上</em>。</span></h2>
+          <p class="wall-sub wall-rise" style="--d:.98s">${esc(w.sub)}</p>
+          <ul class="wall-criteria wall-rise" style="--d:1.1s" aria-label="筛选口径">${(w.criteria || []).map(c => `<li>${esc(c)}</li>`).join('')}</ul>
+          <button class="wall-enter wall-rise" id="wallEnter" type="button" style="--d:1.24s"><span>走进 ${esc(year)}</span><i aria-hidden="true">→</i></button>
+        </div>
+        <div class="wall-bottom">
+          <span class="wall-hint">点击任意位置 / 滚动 / 按任意键 进入</span>
+          <span class="wall-timer" aria-hidden="true"><i id="wallTimerBar"></i></span>
+          <span class="wall-count"><b id="wallCountNum">00</b> / ${esc(w.total)}</span>
+        </div>
+      </div>`;
+    return root;
+  }
+
+  function renderHero() {
+    const h = D.hero;
+    $('#brandYear').textContent = year;
+    const el = $('#top');
+    el.innerHTML = `
+      <div class="hero-gridlines" aria-hidden="true"></div>
+      <div class="hero-sun" aria-hidden="true"></div>
+      <div class="hero-watermark" aria-hidden="true">${year}</div>
+      <div class="hero-side-note" aria-hidden="true">${esc(h.sideNote)}</div>
+      <div class="wrap hero-inner">
+        <div class="hero-copy">
+          <div class="hero-kicker hero-anim">
+            <span class="kicker-dot" aria-hidden="true"></span>
+            <span>TrailSnap · ${year} 年度相册报告</span>
+            <span class="kicker-en">${esc(h.volume)}</span>
+          </div>
+          <h1 class="hero-title">
+            <span class="line"><span>把日子，</span></span>
+            <span class="line"><span>拍成<em>胶片</em>。</span></span>
+          </h1>
+          <p class="hero-en hero-anim">A YEAR IN FRAMES — <i>shot on memory, developed in ${year}.</i></p>
+          <p class="hero-lede hero-anim">${esc(h.lede)}</p>
+          <div class="hero-cta hero-anim">
+            <a class="btn btn-dark" href="#overview">
+              <span>翻开我的 ${year}</span>
+              <span class="btn-icon" aria-hidden="true">↓</span>
+            </a>
+            <button class="sound-pill sound-toggle" type="button" aria-pressed="false" aria-label="播放年度环境声">
+              <span class="play-dot" aria-hidden="true"></span>
+              <span class="sound-text" data-off="播放年度环境声" data-on="环境声播放中">播放年度环境声</span>
+            </button>
+          </div>
+          <div class="hero-meta hero-anim">
+            <div><strong>${fmt(D.totals.photos)}</strong><span>张照片</span></div>
+            <div><strong>${D.totals.cities}</strong><span>座城市</span></div>
+            <div><strong>${fmt(D.totals.distanceKm)}</strong><span>公里</span></div>
+          </div>
+        </div>
+        <div class="hero-stage" aria-label="${year} 年度照片精选">
+          <span class="stage-mark sm1" aria-hidden="true"></span>
+          <span class="stage-mark sm2" aria-hidden="true"></span>
+          <span class="stage-mark sm3" aria-hidden="true"></span>
+          <span class="stage-mark sm4" aria-hidden="true"></span>
+          <div class="hero-float f-main">
+            <figure class="hero-photo hero-photo-main">
+              <div class="ph-img">
+                <img src="${h.cover.src}" width="${h.cover.width}" height="${h.cover.height}" alt="${esc(h.cover.alt)}" fetchpriority="high" decoding="async">
+              </div>
+              <figcaption class="instax-caption"><span>${esc(h.cover.date)}</span><span>${esc(h.cover.caption)}</span></figcaption>
+            </figure>
+          </div>
+          <div class="hero-float f-sub">
+            <figure class="hero-photo hero-photo-sub">
+              <div class="ph-img">
+                <img src="${h.coverSub.src}" width="${h.coverSub.width}" height="${h.coverSub.height}" alt="${esc(h.coverSub.alt)}" decoding="async">
+              </div>
+              <figcaption>${esc(h.coverSub.date)} / ${esc(h.coverSub.caption)}</figcaption>
+            </figure>
+          </div>
+          <div class="badge-spin" aria-hidden="true">
+            <svg viewBox="0 0 120 120">
+              <defs><path id="badgeCircle" d="M60,60 m-43,0 a43,43 0 1,1 86,0 a43,43 0 1,1 -86,0"/></defs>
+              <text><textPath href="#badgeCircle" startOffset="0">${year} ANNUAL REPORT · TRAILSNAP · </textPath></text>
+              <circle cx="60" cy="60" r="20" fill="#F25A2B"/>
+              <path d="M60 46.5l3.9 9.6 9.6 3.9-9.6 3.9L60 73.5l-3.9-9.6-9.6-3.9 9.6-3.9z" fill="#FAF6EE"/>
+            </svg>
+          </div>
+          <span class="stage-note" aria-hidden="true">${esc(h.stageNote)}</span>
+        </div>
+      </div>
+      <a class="scroll-cue" href="#overview" aria-label="向下滚动，开始翻阅 ${year}">
+        <span>SCROLL TO DEVELOP</span><i aria-hidden="true"></i>
+      </a>`;
+  }
+
+  function renderOverview() {
+    const o = D.overview;
+    const tickerGroup = o.ticker.map(t => `<span class="ticker-item"><b>${esc(t.value)}</b><span>${esc(t.label)}</span><i>✦</i></span>`).join('');
+    $('#overview').innerHTML = `
+      <div class="wrap">
+        <header class="sec-head" data-reveal>
+          <div class="sec-meta">
+            <span class="sec-no">01</span><span class="sec-line"></span>
+            <span class="sec-en">The Year in Numbers</span><span class="cn">年度总览</span>
+            <span class="meta-right">JAN — DEC / ${year}</span>
+          </div>
+        </header>
+        <div class="overview-lead">
+          <p class="lead-kicker" data-reveal>${esc(o.kicker)}</p>
+          <h2 class="overview-h2" data-reveal style="--d:.06s">
+            你按下了<br>
+            <span class="stat-inline"><span class="count" data-count="${D.totals.photos}">${fmt(D.totals.photos)}</span><span class="unit">次快门。</span></span>
+          </h2>
+          <div class="overview-sub" data-reveal style="--d:.12s">
+            <p>${esc(o.subline)}</p>
+            <span class="stamp-note">${esc(o.stamp)}</span>
+          </div>
+        </div>
+        <div class="overview-body">
+          <div class="overview-collage" data-reveal aria-label="${year} 年度照片拼贴">
+            <div class="collage-sun" aria-hidden="true"></div>
+            ${o.collage.map((c, i) => `
+            <figure class="collage-card ${['c-train','c-blossom','c-night'][i] || 'c-train'}">
+              <span class="tape" aria-hidden="true"></span>
+              <div class="ph-img"><img src="${c.src}" width="${c.width}" height="${c.height}" alt="${esc(c.alt)}" loading="lazy" decoding="async"></div>
+              <figcaption>${esc(c.caption)}</figcaption>
+            </figure>`).join('')}
+            <div class="collage-badge" aria-hidden="true"><span>EST.</span><strong>${year}</strong><span>MEMORY ARCHIVE</span></div>
+          </div>
+          <div class="overview-stats">
+            ${o.stats.map((s, i) => `
+            <div class="stat-item" data-reveal${i % 2 ? ' style="--d:.08s"' : ''}>
+              <div class="stat-top"><span class="stat-idx">${s.idx}</span><span>${esc(s.label)}</span></div>
+              <div class="stat-val"><span class="count" data-count="${s.value}">${esc(s.display)}</span><small>${esc(s.unit)}</small></div>
+              <p>${esc(s.desc)}</p>
+            </div>`).join('')}
+          </div>
+        </div>
+      </div>
+      <div class="ticker" aria-hidden="true">
+        <div class="ticker-track">
+          <div class="ticker-group">${tickerGroup}</div>
+          <div class="ticker-group">${tickerGroup}</div>
+        </div>
+      </div>`;
+  }
+
+  function renderRhythm() {
+    const r = D.rhythm;
+    $('#rhythm').innerHTML = `
+      <div class="wrap">
+        <header class="sec-head" data-reveal>
+          <div class="sec-meta light">
+            <span class="sec-no">02</span><span class="sec-line"></span>
+            <span class="sec-en">Rhythm of the Year</span><span class="cn">时间节律</span>
+            <span class="meta-right">12 MONTHS / ${fmt(D.totals.photos)} FRAMES</span>
+          </div>
+        </header>
+        <div class="rhythm-head">
+          <h2 class="display" data-reveal>你的镜头，<br>在<span class="orange-text">${esc(r.peakMonthName)}</span>最亮。</h2>
+          <div class="rhythm-aside" data-reveal style="--d:.1s">
+            <p>${esc(r.aside)}</p>
+            <div class="rhythm-peak"><span>年度峰值</span><strong>${esc(r.peakLabel)}</strong></div>
+          </div>
+        </div>
+        <div class="chart-shell" data-reveal>
+          <div class="chart-top">
+            <div class="chart-label"><span>MONTHLY SHUTTER COUNT</span><span>单位：张</span></div>
+            <div class="chart-readout" aria-live="polite">
+              <span class="readout-month"><b id="readMonth">${pad2(r.peakIdx + 1)}</b><i>月</i></span>
+              <div class="readout-copy">
+                <strong id="readCount">${r.peakCount} 张</strong>
+                <p id="readNote">${esc(r.peakNote)}</p>
+              </div>
+            </div>
+          </div>
+          <div class="chart" id="monthChart" role="group" aria-label="${year} 年每月拍摄张数柱状图"></div>
+        </div>
+        <div class="rhythm-insights">
+          ${r.insights.map((it, i) => `
+          <div class="insight" data-reveal${i ? ` style="--d:${(i * 0.08).toFixed(2)}s"` : ''}>
+            <div class="insight-top"><span>${esc(it.top)}</span><b>${esc(it.b)}</b></div>
+            <div class="insight-val">${esc(it.val)}<small>${esc(it.unit)}</small></div>
+            <h3>${esc(it.title)}</h3>
+            <p>${esc(it.desc)}</p>
+          </div>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  function renderPalette() {
+    const p = D.palette;
+    $('#palette').innerHTML = `
+      <div class="wrap">
+        <header class="sec-head" data-reveal>
+          <div class="sec-meta">
+            <span class="sec-no">03</span><span class="sec-line"></span>
+            <span class="sec-en">Color Memory</span><span class="cn">年度色彩</span>
+            <span class="meta-right">${esc(p.metaRight)}</span>
+          </div>
+        </header>
+        <div class="palette-head">
+          <h2 class="display" data-reveal>${p.headlineHtml}</h2>
+          <div class="palette-aside" data-reveal style="--d:.1s">
+            <p>${esc(p.aside)}</p>
+            <div class="temp-chip"><span>${esc(p.tempChip.label)}</span><strong>${esc(p.tempChip.value)}</strong><i>${esc(p.tempChip.note)}</i></div>
+          </div>
+        </div>
+        <div class="swatch-wrap" data-reveal>
+          <div class="swatch-top"><span>THE ${year} PALETTE</span><span>点击色块，读取这一年的情绪</span></div>
+          <div class="swatches" id="swatches" role="group" aria-label="年度色彩色板，点击查看颜色故事">
+            ${p.colors.map((c, i) => `
+            <button class="swatch${i === 0 ? ' is-active' : ''}" type="button" data-color="${esc(c.key)}" style="--c:${c.hex};--fg:${c.fg}" aria-pressed="${i === 0 ? 'true' : 'false'}">
+              <span class="swatch-idx">${pad2(i + 1)}</span><span class="swatch-name">${esc(c.name)}</span>
+              <span class="swatch-bottom"><span class="swatch-pct">${c.pct}<small>%</small></span><span class="swatch-hex">${c.hex}</span></span>
+            </button>`).join('')}
+          </div>
+          <div class="color-story" id="colorStory" aria-live="polite">
+            <div class="story-code"><span id="storyHex">${p.colors[0].hex}</span><small id="storyEn">${esc(p.colors[0].en)}</small></div>
+            <div class="story-main">
+              <h3 id="storyName">${esc(p.colors[0].name)}</h3>
+              <p id="storyText">${esc(p.colors[0].text)}</p>
+            </div>
+            <div class="story-meta"><span>MOST SEEN IN</span><strong id="storyWhere">${esc(p.colors[0].where)}</strong></div>
+          </div>
+        </div>
+        <blockquote class="palette-quote" data-reveal>“你偏爱的不是某种颜色，<br>而是光线刚好落在生活上的那一秒。”</blockquote>
+      </div>`;
+  }
+
+  function renderCities() {
+    const c = D.cities;
+    $('#cities').innerHTML = `
+      <div class="wrap">
+        <header class="sec-head" data-reveal>
+          <div class="sec-meta light">
+            <span class="sec-no">04</span><span class="sec-line"></span>
+            <span class="sec-en">City Constellation</span><span class="cn">城市漫游</span>
+            <span class="meta-right">${esc(c.metaRight)}</span>
+          </div>
+        </header>
+        <div class="cities-head">
+          <h2 class="display" data-reveal>${c.headlineHtml}</h2>
+          <p data-reveal style="--d:.1s">${esc(c.intro)}</p>
+        </div>
+        <div class="city-layout">
+          <div class="map-panel" data-reveal>
+            <div class="map-top"><span>YOUR ${year} TRAIL / 城市星图</span><span>点击光点，查看那座城</span></div>
+            <div class="map-wrap">
+              <svg class="map-svg" id="cityMap" viewBox="0 0 1000 620" preserveAspectRatio="none" role="img" aria-label="${year} 年走过的 ${c.list.length} 座城市路线示意图"></svg>
+              <div class="map-nodes" id="mapNodes"></div>
+            </div>
+            <div class="map-legend">
+              <span><i class="legend-dot" aria-hidden="true"></i>你拍下的城市</span>
+              <span><i class="legend-line" aria-hidden="true"></i>${year} 城市轨迹</span>
+              <span>${esc(c.legendText)}</span>
+            </div>
+            <div class="city-chips" id="cityChips" aria-label="选择城市"></div>
+          </div>
+          <aside class="city-detail" id="cityDetail" data-reveal style="--d:.12s" aria-live="polite">
+            <div class="city-detail-top"><span id="cityIndex">01 / ${pad2(c.list.length)}</span><span id="cityCoord"></span></div>
+            <div class="city-name-row"><h3 id="cityName"></h3><span id="cityEn"></span></div>
+            <p class="city-note" id="cityNote"></p>
+            <div class="city-stats">
+              <div><span>记录 / DAYS</span><strong id="cityDays"></strong></div>
+              <div><span>拍下 / FRAMES</span><strong id="cityPhotos"></strong></div>
+              <div><span>占比 / SHARE</span><strong id="cityShare"></strong></div>
+            </div>
+            <div class="city-tags" id="cityTags"></div>
+            <div class="city-far"><span>${esc(c.far.label)}</span><strong>${esc(c.far.value)}</strong><small>${esc(c.far.sub)}</small></div>
+          </aside>
+        </div>
+        <div class="city-extremes" data-reveal>
+          ${c.extremes.map(e => `<div class="extreme"><span>${esc(e.label)}</span><strong>${esc(e.city)}</strong><small>${esc(e.val)}</small></div>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  function renderPhotos() {
+    const p = D.photos, f = p.feature;
+    $('#photo').innerHTML = `
+      <div class="wrap">
+        <header class="sec-head" data-reveal>
+          <div class="sec-meta light">
+            <span class="sec-no">05</span><span class="sec-line"></span>
+            <span class="sec-en">The Photo of the Year</span><span class="cn">年度照片</span>
+            <span class="meta-right">${esc(p.metaRight)}</span>
+          </div>
+        </header>
+        <div class="photo-head">
+          <h2 class="display" data-reveal>有些照片，<br>值得被再看见一次。</h2>
+          <p data-reveal style="--d:.1s">从 <strong>${fmt(D.totals.photos)}</strong> 张里，选出了 <strong>${p.selectedCount}</strong> 张。它们不一定最完美，却最像你的 ${year}。</p>
+        </div>
+        <article class="feature">
+          <div class="feature-frame" data-reveal>
+            <div class="feature-view">
+              <button class="feature-open" type="button" data-photo="0" aria-label="查看年度照片大图：${esc(f.title)}">
+                <img src="${f.src}" width="${f.width}" height="${f.height}" alt="${esc(f.alt)}" loading="lazy" decoding="async">
+              </button>
+              <div class="view-top"><span><i aria-hidden="true"></i> ${esc(f.code)}</span><span>${esc(f.dateFull)}</span></div>
+              <span class="view-corner vc1" aria-hidden="true"></span>
+              <span class="view-corner vc2" aria-hidden="true"></span>
+              <span class="view-corner vc3" aria-hidden="true"></span>
+              <span class="view-corner vc4" aria-hidden="true"></span>
+              <span class="zoom-hint" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.4"/><path d="M10.3 10.3L14 14M7 5v4M5 7h4"/></svg>查看大图</span>
+            </div>
+            <div class="feature-caption"><span>${esc(f.captionLeft)}</span><span>${esc(f.captionRight)}</span></div>
+          </div>
+          <div class="feature-copy" data-reveal style="--d:.12s">
+            <p class="eyebrow">THE PHOTO OF THE YEAR · NO. 01</p>
+            <p class="feature-date">${esc(f.dateLine)}</p>
+            <h3>${f.titleHtml}</h3>
+            <p class="feature-desc">${esc(f.desc)}</p>
+            <div class="feature-exif">${f.exif.map(x => `<span>${esc(x)}</span>`).join('')}</div>
+            <div class="feature-foot">${f.foot.map(x => `<span>${x}</span>`).join('')}</div>
+            <p class="feature-note">— ${esc(f.note)}</p>
+          </div>
+        </article>
+        <div class="also-head" data-reveal>
+          <h3>还有 ${p.gallery.length} 张，也舍不得删。</h3>
+          <span>点击查看 · 手机端可左右滑动</span>
+        </div>
+        <div class="gallery" aria-label="其他年度入选照片">
+          ${p.gallery.map((g, i) => `
+          <div class="gallery-card" data-photo="${i + 1}" role="button" tabindex="0" aria-label="查看照片：${esc(g.title)}" data-reveal${i ? ` style="--d:${(i * 0.07).toFixed(2)}s"` : ''}>
+            <span class="gallery-img">
+              <img src="${g.src}" width="${g.width}" height="${g.height}" alt="${esc(g.alt)}" loading="lazy" decoding="async">
+              <span class="gallery-no">${pad2(i + 2)} / ${pad2(p.selectedCount)}</span>
+              <span class="gallery-hover" aria-hidden="true"><span>VIEW FRAME</span><span>↗</span></span>
+            </span>
+            <span class="gallery-meta"><span>${esc(g.date)}</span><span># ${esc(g.tag)}</span></span>
+            <h4>${esc(g.title)}</h4>
+            <p>${esc(g.desc)}</p>
+          </div>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  function renderPersona() {
+    const p = D.persona;
+    $('#persona').innerHTML = `
+      <div class="wrap">
+        <header class="sec-head" data-reveal>
+          <div class="sec-meta">
+            <span class="sec-no">06</span><span class="sec-line"></span>
+            <span class="sec-en">Your Photo Persona</span><span class="cn">影像人格</span>
+            <span class="meta-right">MEMORY LAB / ${year}</span>
+          </div>
+        </header>
+        <div class="persona-head">
+          <h2 class="display" data-reveal>镜头不会说谎。<br>它替你认出了自己。</h2>
+          <p data-reveal style="--d:.1s">基于 ${fmt(D.totals.photos)} 张照片的评分、标签、色彩与拍摄时间，我们把你读成——</p>
+        </div>
+        <div class="persona-ticket" data-reveal>
+          <div class="ticket-left">
+            <div class="ticket-kicker"><i aria-hidden="true"></i> TRAILSNAP MEMORY LAB · ${year}</div>
+            <p class="persona-label">你的 ${year} 影像人格 / YOUR PHOTO PERSONA</p>
+            <h3 class="ticket-name">${p.nameHtml}</h3>
+            <p class="ticket-en">${esc(p.en)}</p>
+            <p class="ticket-desc">${esc(p.desc)}</p>
+            <div class="ticket-tags">${p.tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>
+            <div class="ticket-bottom">
+              <div class="barcode-box">
+                <div class="barcode" aria-hidden="true"></div>
+                <small>${esc(p.serial)} / ADMIT ONE MEMORY</small>
+              </div>
+              <div class="ticket-stamp" aria-hidden="true"><span>${year}</span><strong>已冲洗</strong><span>VERIFIED</span></div>
+            </div>
+          </div>
+          <div class="ticket-right">
+            <div class="radar-wrap">
+              <svg id="radarChart" viewBox="0 0 360 330" role="img" aria-label="影像人格雷达图：${p.radar.map(r => r.label + ' ' + r.value).join('、')}"></svg>
+            </div>
+            <div class="ticket-facts">
+              ${p.facts.map(x => `<div><strong>${esc(x.value)}</strong><span>${esc(x.label)}</span></div>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="persona-foot" data-reveal>
+          <div class="persona-keywords">
+            <b>年度关键词 /</b>${p.keywords.map(k => `<span>${esc(k)}</span>`).join('')}
+          </div>
+          <p>“${esc(p.quote)}”</p>
+          <small>${esc(p.disclaimer)}</small>
+        </div>
+      </div>`;
+  }
+
+  function renderOutro() {
+    const o = D.outro;
+    const icons = [
+      '<circle cx="18" cy="18" r="13"/><path d="M13.2 22.8l9.6-9.6M15 13.2h7.8V21"/>',
+      '<circle cx="18" cy="18" r="6"/><path d="M18 5v3.5M18 27.5V31M5 18h3.5M27.5 18H31M8.8 8.8l2.5 2.5M24.7 24.7l2.5 2.5M27.2 8.8l-2.5 2.5M11.3 24.7l-2.5 2.5"/>',
+      '<path d="M6.5 9.5h16v10h-8.2l-4.3 3.6v-3.6H6.5z"/><path d="M22.5 14h3.5a3.5 3.5 0 0 1 3.5 3.5v3a3.5 3.5 0 0 1-3.5 3.5h-1v3l-3.5-3h-4"/>',
+      '<path d="M8.5 13.5h14v7.5a5 5 0 0 1-5 5h-4a5 5 0 0 1-5-5zM22.5 15.5h2a3.2 3.2 0 0 1 0 6.4h-2M8 30.5h17M12.5 6.5v3.5M17.5 6v4"/>',
+      '<path d="M4.5 18S9.5 9.5 18 9.5 31.5 18 31.5 18 26.5 26.5 18 26.5 4.5 18 4.5 18z"/><circle cx="18" cy="18" r="4"/>',
+      '<path d="M18 4.5l3.4 10.1L31.5 18l-10.1 3.4L18 31.5l-3.4-10.1L4.5 18l10.1-3.4z"/>'
+    ];
+    $('#outro').innerHTML = `
+      <div class="wrap">
+        <header class="sec-head" data-reveal>
+          <div class="sec-meta">
+            <span class="sec-no">07</span><span class="sec-line"></span>
+            <span class="sec-en">Before the Next Frame</span><span class="cn">写在最后</span>
+            <span class="meta-right">TO BE CONTINUED</span>
+          </div>
+        </header>
+        <div class="outro-copy">
+          <p class="outro-kicker" data-reveal>TO BE CONTINUED, ${nextYear}</p>
+          <h2 class="display" data-reveal style="--d:.06s">${year} 已经冲洗完成。<br>${nextYear}，<em>继续按下快门。</em></h2>
+          <p class="outro-text" data-reveal style="--d:.12s">不必拍得更好，也不用去更远的地方。只要继续在场，继续对一片晚霞心动，继续把普通的一天，留成以后会想念的一天。</p>
+          <div class="outro-cta" data-reveal style="--d:.18s">
+            <button class="btn btn-dark" type="button" data-open-poster>
+              <span>保存我的年度海报</span><span class="btn-icon" aria-hidden="true">↓</span>
+            </button>
+            <button class="btn btn-outline" id="replayBtn" type="button">
+              <span>再看一遍</span><span class="btn-icon" aria-hidden="true">↺</span>
+            </button>
+          </div>
+          <p class="outro-sign" data-reveal style="--d:.24s">—— TrailSnap，和你的 ${year}</p>
+        </div>
+        <div class="closing-strip" aria-label="写给 ${nextYear} 的六个小愿望">
+          <div class="strip-track">
+            ${o.strip.map((s, i) => `
+            <div class="strip-frame f${i + 1}">
+              <span class="frame-no">${pad2(i + 1)}</span>
+              <span class="frame-icon"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${icons[i % icons.length]}</svg></span>
+              <strong>${esc(s.zh)}</strong><small>${esc(s.en)}</small>
+            </div>`).join('')}
+          </div>
+        </div>
+        <p class="strip-caption" data-reveal>THE NEXT ROLL IS YOURS · ${nextYear}</p>
+      </div>
+      <div class="outro-horizon" aria-hidden="true"><div class="outro-sun"></div></div>
+      <footer class="site-foot">
+        <div class="wrap foot-inner">
+          <a class="foot-brand" href="#top" aria-label="TrailSnap，回到顶部">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2 12a10 10 0 0 1 20 0Z" fill="currentColor"/><circle cx="17.4" cy="7.6" r="1.15" fill="currentColor"/></svg>
+            TrailSnap
+          </a>
+          <span class="foot-note">${esc(o.footNote)}</span>
+          <a class="foot-top" href="#top">BACK TO TOP ↑</a>
+        </div>
+      </footer>`;
+  }
+
+  renderHero(); renderOverview(); renderRhythm(); renderPalette(); renderCities(); renderPhotos(); renderPersona(); renderOutro();
+
+  /* ========================================================================
+     02 — Monthly chart
+     ======================================================================== */
+  function initChart() {
+    const chartEl = $('#monthChart');
+    if (!chartEl) return;
+    const readMonth = $('#readMonth'), readCount = $('#readCount'), readNote = $('#readNote');
+    const MONTHS = D.months;
+    let activeMonth = D.rhythm.peakIdx;
+    const max = D.rhythm.max || Math.max(1, ...MONTHS.map(m => m.count));
+    chartEl.innerHTML = MONTHS.map((d, i) => {
+      const h = Math.min(96, (d.count / max) * 100).toFixed(2);
+      return '<button type="button" class="bar-col' + (i === activeMonth ? ' is-active' : '') + '" data-i="' + i + '" style="--h:' + h + '%;--i:' + i + '" aria-label="' + d.m + '月，拍下 ' + d.count + ' 张照片">' +
+        '<span class="bar-track"><span class="bar-fill"><span class="bar-value">' + d.count + '</span></span></span>' +
+        '<span class="bar-month">' + d.m + '月</span></button>';
+    }).join('');
+    const bars = $$('.bar-col', chartEl);
+    function setMonth(i) {
+      activeMonth = i;
+      bars.forEach((b, j) => { const on = j === i; b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+      const d = MONTHS[i];
+      readMonth.textContent = pad2(d.m);
+      readCount.textContent = d.count + ' 张';
+      readNote.textContent = d.note;
+    }
+    bars.forEach(b => {
+      const i = Number(b.dataset.i);
+      b.addEventListener('mouseenter', () => setMonth(i));
+      b.addEventListener('focus', () => setMonth(i));
+      b.addEventListener('click', () => setMonth(i));
+    });
+    chartEl.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      const dir = e.key === 'ArrowRight' ? 1 : -1;
+      const next = (activeMonth + dir + MONTHS.length) % MONTHS.length;
+      bars[next].focus(); setMonth(next);
+    });
+    setMonth(activeMonth);
+  }
+
+  /* ========================================================================
+     03 — Palette
+     ======================================================================== */
+  function initPalette() {
+    const swatchesEl = $('#swatches'), storyEl = $('#colorStory');
+    if (!swatchesEl || !storyEl) return;
+    const swatches = $$('.swatch', swatchesEl);
+    const map = {}; D.palette.colors.forEach(c => { map[c.key] = c; });
+    const elHex = $('#storyHex'), elEn = $('#storyEn'), elName = $('#storyName'), elText = $('#storyText'), elWhere = $('#storyWhere');
+    let current = null, timer = null;
+    function selectColor(key, instant) {
+      const data = map[key];
+      if (!data) return;
+      if (key === current && !instant) return;
+      current = key;
+      swatches.forEach(s => { const on = s.dataset.color === key; s.classList.toggle('is-active', on); s.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+      const apply = () => {
+        elHex.textContent = data.hex; elEn.textContent = data.en; elName.textContent = data.name;
+        elText.textContent = data.text; elWhere.textContent = data.where;
+        storyEl.classList.remove('is-changing');
+      };
+      if (instant || reduceMotion) { apply(); return; }
+      clearTimeout(timer); storyEl.classList.add('is-changing'); timer = setTimeout(apply, 150);
+    }
+    swatches.forEach(s => s.addEventListener('click', () => selectColor(s.dataset.color)));
+    selectColor(D.palette.colors[0].key, true);
+  }
+
+  /* ========================================================================
+     04 — City map
+     ======================================================================== */
+  function initMap() {
+    const mapSvg = $('#cityMap'), nodesEl = $('#mapNodes'), chipsEl = $('#cityChips'), detailEl = $('#cityDetail');
+    if (!mapSvg || !nodesEl || !chipsEl) return;
+    const CITIES = D.cities.list, ROUTE = D.cities.route;
+    const byId = {}; CITIES.forEach(c => { byId[c.id] = c; });
+    const pts = ROUTE.map(id => byId[id]).filter(Boolean);
+    let d = '';
+    if (pts.length) {
+      d = 'M ' + pts[0].x + ' ' + pts[0].y;
+      for (let i = 1; i < pts.length; i++) {
+        const p = pts[i - 1], q = pts[i];
+        const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1;
+        const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+        const bend = Math.min(46, len * 0.22) * (i % 2 === 0 ? 1 : -1) * 0.72;
+        const cx = mx - (dy / len) * bend, cy = my + (dx / len) * bend;
+        d += ' Q ' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ' ' + q.x + ' ' + q.y;
+      }
+    }
+    mapSvg.innerHTML =
+      '<defs>' +
+        '<pattern id="mapDots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1" fill="rgba(246,238,223,0.11)"/></pattern>' +
+        '<linearGradient id="routeGrad" gradientUnits="userSpaceOnUse" x1="120" y1="120" x2="900" y2="500">' +
+          '<stop offset="0" stop-color="#F6EEDF" stop-opacity="0.2"/><stop offset="0.45" stop-color="#FF7A45"/><stop offset="1" stop-color="#F2C36B"/>' +
+        '</linearGradient>' +
+      '</defs>' +
+      '<rect width="1000" height="620" fill="url(#mapDots)"/>' +
+      '<g class="graticule">' +
+        '<line x1="0" y1="124" x2="1000" y2="124"/><line x1="0" y1="248" x2="1000" y2="248"/><line x1="0" y1="372" x2="1000" y2="372"/><line x1="0" y1="496" x2="1000" y2="496"/>' +
+        '<line x1="200" y1="0" x2="200" y2="620"/><line x1="400" y1="0" x2="400" y2="620"/><line x1="600" y1="0" x2="600" y2="620"/><line x1="800" y1="0" x2="800" y2="620"/>' +
+      '</g>' +
+      '<text class="map-mark" x="42" y="150">CHINA</text>' +
+      '<text class="map-coord" x="47" y="180">' + esc(D.cities.mapLabel) + '</text>' +
+      '<text class="map-coord" x="956" y="590" text-anchor="end">' + esc(D.cities.mapCoord) + '</text>' +
+      (d ? '<path class="route-glow" d="' + d + '"/><path class="route-line" id="routeLine" d="' + d + '"/>' : '');
+    const routeLine = mapSvg.querySelector('#routeLine');
+    if (routeLine && routeLine.getTotalLength) mapSvg.style.setProperty('--len', Math.ceil(routeLine.getTotalLength()));
+
+    nodesEl.innerHTML = CITIES.map(c => {
+      const x = (c.x / 1000 * 100).toFixed(2), y = (c.y / 620 * 100).toFixed(2);
+      return '<button type="button" class="map-node' + (c.major ? ' is-major' : '') + '" data-city="' + esc(c.id) + '" style="left:' + x + '%;top:' + y + '%" aria-label="' + esc(c.name) + '，拍下 ' + c.photos + ' 张照片">' +
+        '<i class="node-ring" aria-hidden="true"></i><i class="node-dot" aria-hidden="true"></i>' +
+        '<span class="node-label pos-' + c.pos + '" style="--lx:' + (c.lx || 0) + 'px;--ly:' + (c.ly || 0) + 'px">' + esc(c.name) + '</span></button>';
+    }).join('');
+    chipsEl.innerHTML = CITIES.map(c => '<button type="button" class="city-chip" data-city="' + esc(c.id) + '" aria-pressed="false">' + esc(c.name) + '</button>').join('');
+    const nodes = $$('.map-node', nodesEl), chips = $$('.city-chip', chipsEl);
+    let current = D.cities.defaultId;
+    function selectCity(id, silent) {
+      const c = byId[id]; if (!c) return;
+      current = id;
+      const idx = CITIES.findIndex(x => x.id === id);
+      nodes.forEach(n => { const on = n.dataset.city === id; n.classList.toggle('is-active', on); n.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+      chips.forEach(ch => {
+        const on = ch.dataset.city === id;
+        ch.classList.toggle('is-active', on); ch.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (on && !silent && chipsEl.scrollWidth > chipsEl.clientWidth + 2) {
+          chipsEl.scrollTo({ left: ch.offsetLeft - chipsEl.clientWidth / 2 + ch.offsetWidth / 2, behavior: reduceMotion ? 'auto' : 'smooth' });
+        }
+      });
+      $('#cityIndex').textContent = pad2(idx + 1) + ' / ' + pad2(CITIES.length);
+      $('#cityCoord').textContent = c.coord;
+      $('#cityName').textContent = c.name;
+      $('#cityEn').textContent = c.en;
+      $('#cityNote').textContent = c.note;
+      $('#cityDays').textContent = c.days + ' 天';
+      $('#cityPhotos').textContent = c.photos + ' 张';
+      $('#cityShare').textContent = c.share + '%';
+      $('#cityTags').innerHTML = c.tags.map(t => '<span>#' + esc(t) + '</span>').join('');
+      if (!silent && detailEl && detailEl.animate && !reduceMotion) {
+        detailEl.animate([{ opacity: 0.42, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 280, easing: 'cubic-bezier(.22,.75,.22,1)' });
+      }
+    }
+    nodesEl.addEventListener('click', e => { const n = e.target.closest('.map-node'); if (n) selectCity(n.dataset.city); });
+    chipsEl.addEventListener('click', e => { const ch = e.target.closest('.city-chip'); if (ch) selectCity(ch.dataset.city); });
+    selectCity(current, true);
+  }
+
+  /* ========================================================================
+     06 — Radar
+     ======================================================================== */
+  function initRadar() {
+    const svg = $('#radarChart');
+    if (!svg) return;
+    const cx = 180, cy = 165, R = 104;
+    const data = D.persona.radar;
+    const n = data.length;
+    const angle = i => (-90 + i * 360 / n) * Math.PI / 180;
+    const pt = (i, r) => [cx + Math.cos(angle(i)) * r, cy + Math.sin(angle(i)) * r];
+    const ring = k => data.map((_, i) => { const p = pt(i, R * k); return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+    const shape = data.map((d, i) => { const p = pt(i, R * d.value / 100); return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+    let html = '';
+    [0.25, 0.5, 0.75, 1].forEach(k => { html += '<polygon class="radar-ring" points="' + ring(k) + '"/>'; });
+    data.forEach((_, i) => { const p = pt(i, R); html += '<line class="radar-axis" x1="' + cx + '" y1="' + cy + '" x2="' + p[0].toFixed(1) + '" y2="' + p[1].toFixed(1) + '"/>'; });
+    html += '<polygon class="radar-shape" points="' + shape + '"/>';
+    data.forEach((d, i) => { const p = pt(i, R * d.value / 100); html += '<circle class="radar-dot" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4.2"/>'; });
+    data.forEach((d, i) => {
+      const p = pt(i, R * 1.31);
+      let ly = p[1] + 4; if (i === 0) ly -= 6;
+      html += '<text class="radar-label" x="' + p[0].toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="middle">' + esc(d.label) + '</text>' +
+              '<text class="radar-val" x="' + p[0].toFixed(1) + '" y="' + (ly + 16).toFixed(1) + '" text-anchor="middle">' + d.value + '</text>';
+    });
+    svg.innerHTML = html;
+  }
+
+  /* ========================================================================
+     Reveal, counters, scroll UI, hero parallax
+     ======================================================================== */
+  function animateCounter(el) {
+    const target = Number(el.dataset.count);
+    if (!isFinite(target)) return;
+    if (reduceMotion) { el.textContent = fmt(target); return; }
+    const dur = 1500; let start = null;
+    function tick(now) {
+      if (start === null) start = now;
+      const p = Math.min((now - start) / dur, 1);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = fmt(Math.round(target * eased));
+      if (p < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function initReveal() {
+    const items = $$('[data-reveal]');
+    if (!('IntersectionObserver' in window) || reduceMotion) { items.forEach(el => el.classList.add('is-in')); $$('.count').forEach(animateCounter); return; }
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        const el = entry.target;
+        el.classList.add('is-in');
+        $$('.count', el).forEach(c => { if (!c.dataset.done) { c.dataset.done = '1'; animateCounter(c); } });
+        io.unobserve(el);
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+    items.forEach(el => io.observe(el));
+  }
+
+  function initScrollUI() {
+    const bar = $('#siteBar'), rail = $('#chapterRail'), fill = $('#progressBar');
+    if (!bar) return;
+    const sections = $$('section[data-header]');
+    const railLinks = $$('a[data-rail]');
+    let ticking = false;
+    function update() {
+      ticking = false;
+      const y = window.scrollY || window.pageYOffset || 0;
+      const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      if (fill) fill.style.transform = 'scaleX(' + Math.min(1, Math.max(0, y / max)).toFixed(4) + ')';
+      bar.classList.toggle('is-scrolled', y > 24);
+      const probe = window.innerHeight * 0.46;
+      let headerDark = false;
+      for (const s of sections) { const r = s.getBoundingClientRect(); if (r.top <= 44 && r.bottom > 44) { headerDark = s.dataset.header === 'dark'; break; } }
+      bar.classList.toggle('on-dark', headerDark);
+      let activeRail = null;
+      for (const s of sections) { if (!s.id) continue; const r = s.getBoundingClientRect(); if (r.top <= probe && r.bottom > probe) { activeRail = s.id; break; } }
+      if (rail) {
+        const darkNow = activeRail ? (sections.find(s => s.id === activeRail)?.dataset.header === 'dark') : false;
+        rail.classList.toggle('on-dark', darkNow);
+        railLinks.forEach(a => a.classList.toggle('is-active', a.dataset.rail === activeRail));
+      }
+    }
+    function requestUpdate() { if (!ticking) { ticking = true; requestAnimationFrame(update); } }
+    window.addEventListener('scroll', requestUpdate, { passive: true });
+    window.addEventListener('resize', requestUpdate);
+    update();
+  }
+
+  function initHeroParallax() {
+    const stage = $('.hero-stage');
+    if (!stage || reduceMotion || window.matchMedia('(hover: none)').matches) return;
+    let tx = 0, ty = 0, raf = 0;
+    function loop() {
+      raf = 0;
+      const y = window.scrollY || 0;
+      stage.style.setProperty('--px', tx.toFixed(3));
+      stage.style.setProperty('--py', (ty + Math.min(y / 900, 1) * 0.4).toFixed(3));
+    }
+    function kick() { if (!raf) raf = requestAnimationFrame(loop); }
+    window.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      tx = (e.clientX / window.innerWidth - 0.5) * 2;
+      ty = (e.clientY / window.innerHeight - 0.5) * 2;
+      kick();
+    }, { passive: true });
+    window.addEventListener('scroll', kick, { passive: true });
+  }
+
+  /* ========================================================================
+     Toast, lightbox, poster, audio
+     ======================================================================== */
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('#toast'); if (!el) return;
+    el.textContent = msg; el.classList.add('is-on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('is-on'), 2600);
+  }
+
+  const lb = $('#lightbox'), lbImg = $('#lbImg'), lbTitle = $('#lbTitle'), lbDesc = $('#lbDesc'), lbMeta = $('#lbMeta'), lbIndex = $('#lbIndex');
+  const allPhotos = D.photos.lightbox;
+  const posterModal = $('#posterModal'), posterCanvas = $('#posterCanvas');
+  let lbIndexNow = 0, lbLastFocus = null, posterLastFocus = null, posterDrawn = false, posterStyle = 'classic', posterSeq = 0, posterThumbsDone = false, touchX = null;
+
+  function syncScrollLock() {
+    const lbOpen = lb && lb.classList.contains('is-open');
+    const posterOpen = posterModal && posterModal.classList.contains('is-open');
+    document.documentElement.style.overflow = (lbOpen || posterOpen) ? 'hidden' : '';
+  }
+
+  function initLightbox() {
+    if (!lb || !allPhotos || !allPhotos.length) return;
+    function render() {
+      const p = allPhotos[lbIndexNow];
+      lbImg.src = p.src; lbImg.alt = p.alt || p.title;
+      lbTitle.textContent = p.title; lbDesc.textContent = p.desc || '';
+      lbMeta.textContent = p.meta;
+      lbIndex.innerHTML = '<b>' + pad2(lbIndexNow + 1) + '</b> / ' + pad2(allPhotos.length);
+    }
+    function open(i) { lbIndexNow = i; lbLastFocus = document.activeElement; render(); lb.classList.add('is-open'); lb.setAttribute('aria-hidden', 'false'); syncScrollLock(); setTimeout(() => $('#lbClose')?.focus(), 60); }
+    function close() { lb.classList.remove('is-open'); lb.setAttribute('aria-hidden', 'true'); syncScrollLock(); if (lbLastFocus && lbLastFocus.focus) lbLastFocus.focus(); }
+    function step(dir) { lbIndexNow = (lbIndexNow + dir + allPhotos.length) % allPhotos.length; render(); }
+    $$('[data-photo]').forEach(el => {
+      el.addEventListener('click', () => open(Number(el.dataset.photo)));
+      if (el.getAttribute('tabindex') === '0') el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(Number(el.dataset.photo)); } });
+    });
+    $('#lbClose').addEventListener('click', close);
+    $('#lbPrev').addEventListener('click', () => step(-1));
+    $('#lbNext').addEventListener('click', () => step(1));
+    lb.addEventListener('click', e => { if (e.target === lb || e.target.classList.contains('lb-inner') || e.target.classList.contains('lb-stage')) close(); });
+    lb.addEventListener('touchstart', e => { touchX = e.touches[0].clientX; }, { passive: true });
+    lb.addEventListener('touchend', e => { if (touchX === null) return; const dx = e.changedTouches[0].clientX - touchX; touchX = null; if (Math.abs(dx) > 44) step(dx < 0 ? 1 : -1); }, { passive: true });
+    document.addEventListener('keydown', e => {
+      if (!lb.classList.contains('is-open')) return;
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowRight') step(1);
+      else if (e.key === 'Tab') {
+        const f = $$('button', lb).filter(b => b.offsetParent !== null);
+        if (!f.length) return;
+        const first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+  }
+
+/* ---------- Poster studio：4 种风格，全部用 Canvas 现画 ---------- */
+  const POSTER_STYLES = {
+    classic: {
+      name: '经典编辑',
+      title: '把 __YEAR__，<br>装进一张海报。',
+      blurb: '经典编辑风：年度数据、节律、色板、城市与影像人格，一张克制耐看的总览。'
+    },
+    midnight: {
+      name: '午夜银幕',
+      title: '把最亮的那一格，<br>放大看。',
+      blurb: '深夜电影感：年度照片当主视觉，配月度节律、年度色板与城市足迹。'
+    },
+    gazette: {
+      name: '数据小报',
+      title: '把 __YEAR__，<br>拆成一份小报。',
+      blurb: '信息量最满：月份柱状图、城市榜、色板、节奏数据与人格雷达一张收齐。'
+    },
+    road: {
+      name: '公路胶片',
+      title: '把旅途，<br>剪成一卷胶片。',
+      blurb: '旅行手账感：拍立得年度照片、胶片拼贴、车票与城市榜，适合发给同行的人。'
+    }
+  };
+  const posterImgCache = new Map();
+  function posterLoadImg(src) {
+    if (!src) return Promise.resolve(null);
+    if (!posterImgCache.has(src)) {
+      posterImgCache.set(src, new Promise(resolve => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = src;
+      }));
+    }
+    return posterImgCache.get(src);
+  }
+  function pRound(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  async function renderPosterTo(canvas, styleId, isStale) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const W = 1080, H = 1440;
+    const style = POSTER_STYLES[styleId] ? styleId : 'classic';
+    const feat = D.photos.feature, gallery = D.photos.gallery || [], collage = D.overview.collage || [];
+    let roadImgs = null;
+    if (style === 'midnight') {
+      roadImgs = [await posterLoadImg(feat.src)];
+    } else if (style === 'road') {
+      roadImgs = await Promise.all([
+        posterLoadImg(feat.src),
+        posterLoadImg(D.hero.cover.src),
+        posterLoadImg((collage[1] || collage[0] || gallery[0] || {}).src),
+        posterLoadImg((gallery[2] || gallery[0] || {}).src)
+      ]);
+    }
+    if (isStale && isStale()) return;
+    const S = canvas.width / W;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+
+    const PAPER = '#F2EADB', INK = '#151311', INK2 = '#51493D', ORANGE = '#F25A2B', CREAM = '#F3EAD9';
+    const SERIF = '"Noto Serif SC","Songti SC",serif';
+    const SANS = '"Noto Sans SC","Microsoft YaHei",sans-serif';
+    const PLAY = '"Playfair Display",Georgia,serif';
+    const MONO = '"DM Mono","Noto Sans SC",monospace';
+
+    const label = (t, x, y, font, color, align) => {
+      ctx.save(); ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(t, x, y); ctx.restore();
+    };
+    const heavy = (t, x, y, font, color, sw, align) => {
+      ctx.save(); ctx.font = font; ctx.textAlign = align || 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineJoin = 'round';
+      if (sw > 0) { ctx.lineWidth = sw; ctx.strokeText(t, x, y); }
+      ctx.fillText(t, x, y); ctx.restore();
+    };
+    const fitFont = (t, maxW, weight, family, start, min) => {
+      let s = start;
+      while (s > (min || 10)) { ctx.font = weight + ' ' + s + 'px ' + family; if (ctx.measureText(t).width <= maxW) break; s -= 1; }
+      return weight + ' ' + s + 'px ' + family;
+    };
+    const clip = (t, maxW) => {
+      if (ctx.measureText(t).width <= maxW) return t;
+      let s = t;
+      while (s.length > 1 && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+      return s + '…';
+    };
+    const grain = (seed, rgb, k) => {
+      let sd = (Number(String(D.meta.year) + '1231') + seed) >>> 0;
+      const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+      for (let i = 0; i < 1100; i++) {
+        ctx.fillStyle = 'rgba(' + rgb + ',' + ((0.015 + rnd() * 0.03) * (k == null ? 1 : k)).toFixed(3) + ')';
+        const s = rnd() < 0.86 ? 1.4 : 2.2;
+        ctx.fillRect(rnd() * W, rnd() * H, s, s);
+      }
+    };
+    const cover = (img, x, y, w, h, r, fy) => {
+      ctx.save();
+      if (r) { pRound(ctx, x, y, w, h, r); ctx.clip(); } else { ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); }
+      if (img && img.naturalWidth) {
+        const ir = img.naturalWidth / img.naturalHeight, tr = w / h;
+        let sw, sh, sx, sy;
+        if (ir > tr) { sh = img.naturalHeight; sw = sh * tr; sx = (img.naturalWidth - sw) / 2; sy = 0; }
+        else { sw = img.naturalWidth; sh = sw / tr; sx = 0; sy = (img.naturalHeight - sh) * (fy == null ? 0.5 : fy); }
+        ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+      } else { ctx.fillStyle = 'rgba(120,110,95,.28)'; ctx.fillRect(x, y, w, h); }
+      ctx.restore();
+    };
+    const paletteStrip = (x, y, w, h, gap) => {
+      const cols = D.palette.colors, g = gap == null ? 4 : gap, usable = w - g * (cols.length - 1);
+      let px = x;
+      cols.forEach((c, i) => {
+        const cw = i === cols.length - 1 ? Math.max(3, x + w - px) : Math.max(3, Math.round(usable * c.pct / 100));
+        ctx.fillStyle = c.hex; ctx.fillRect(px, y, cw, h); px += cw + g;
+      });
+    };
+    const monthBars = (x, yBase, w, hMax, o) => {
+      const ms = D.months, max = Math.max.apply(null, ms.map(m => m.count).concat([1]));
+      const gap = o.gap == null ? 12 : o.gap, bw = (w - gap * (ms.length - 1)) / ms.length;
+      ms.forEach((m, i) => {
+        const bx = x + i * (bw + gap), peak = m.count > 0 && m.count === max;
+        if (m.count === 0) { ctx.fillStyle = o.zero || 'rgba(21,19,16,.14)'; ctx.fillRect(bx, yBase - 2, bw, 2); }
+        else {
+          const bh = Math.max(4, Math.round(hMax * m.count / max));
+          ctx.fillStyle = peak ? (o.peak || ORANGE) : (o.bar || 'rgba(21,19,16,.8)');
+          ctx.fillRect(bx, yBase - bh, bw, bh);
+          if (o.value && peak) label(String(m.count), bx + bw / 2, yBase - bh - 10, o.valueFont || ('500 17px ' + MONO), o.valueColor || ORANGE, 'center');
+        }
+        label(String(m.m), bx + bw / 2, o.labelY, o.labelFont || ('400 14px ' + MONO), peak ? (o.peakLabel || ORANGE) : (o.labelColor || 'rgba(21,19,16,.58)'), 'center');
+      });
+    };
+    const radar = (cx, cy, R, o) => {
+      const rad = D.persona.radar || [], n = rad.length;
+      if (!n) return;
+      const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n, rings = o.rings || 3;
+      ctx.save();
+      for (let ring = 1; ring <= rings; ring++) {
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const rr = R * ring / rings, px = cx + Math.cos(ang(i)) * rr, py = cy + Math.sin(ang(i)) * rr;
+          if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        }
+        ctx.closePath(); ctx.strokeStyle = o.grid; ctx.lineWidth = o.gridW || 1.2; ctx.stroke();
+      }
+      if (o.spokes) {
+        for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang(i)) * R, cy + Math.sin(ang(i)) * R); ctx.strokeStyle = o.grid; ctx.lineWidth = o.gridW || 1.2; ctx.stroke(); }
+      }
+      ctx.beginPath();
+      rad.forEach((d, i) => {
+        const rr = R * Math.max(0, Math.min(100, d.value)) / 100, px = cx + Math.cos(ang(i)) * rr, py = cy + Math.sin(ang(i)) * rr;
+        if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      });
+      ctx.closePath();
+      if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); }
+      if (o.stroke) { ctx.strokeStyle = o.stroke; ctx.lineWidth = o.strokeW || 2; ctx.stroke(); }
+      if (o.dots) rad.forEach((d, i) => {
+        const rr = R * Math.max(0, Math.min(100, d.value)) / 100;
+        ctx.beginPath(); ctx.arc(cx + Math.cos(ang(i)) * rr, cy + Math.sin(ang(i)) * rr, o.dotR || 4, 0, Math.PI * 2); ctx.fillStyle = o.dots; ctx.fill();
+      });
+      if (o.labels) rad.forEach((d, i) => {
+        const lx = cx + Math.cos(ang(i)) * (R + (o.labelGap || 26)), ly = cy + Math.sin(ang(i)) * (R + (o.labelGap || 26));
+        const cv = Math.cos(ang(i)), al = Math.abs(cv) < 0.25 ? 'center' : (cv > 0 ? 'left' : 'right');
+        label(d.label, lx, ly - 5, o.labelFont || ('500 14px ' + SANS), o.labelColor || INK, al);
+        label(String(d.value), lx, ly + 13, o.valFont || ('400 13px ' + MONO), o.valColor || INK2, al);
+      });
+      ctx.restore();
+    };
+
+    /* ================= 01 经典编辑 / CLASSIC ================= */
+    if (style === 'classic') {
+      ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
+      grain(0, '21,19,16', 1);
+      ctx.beginPath(); ctx.arc(868, 242, 216, 0, Math.PI * 2); ctx.fillStyle = ORANGE; ctx.fill();
+      ctx.save(); ctx.setLineDash([5, 12]); ctx.strokeStyle = 'rgba(21,19,16,.28)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(868, 242, 246, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      ctx.strokeStyle = 'rgba(21,19,16,.16)'; ctx.lineWidth = 2; ctx.strokeRect(38, 38, W - 76, H - 76);
+      ctx.beginPath(); ctx.arc(72, 84, 7, 0, Math.PI * 2); ctx.fillStyle = INK; ctx.fill();
+      label('TRAILSNAP / ' + year + ' 年度相册报告', 92, 92, '500 23px ' + MONO, INK);
+      label(D.hero.volume + ' / NO. 001', 1000, 92, '400 20px ' + MONO, 'rgba(21,19,16,.62)', 'right');
+      heavy(String(year), 72, 390, '900 250px ' + PLAY, INK, 5);
+      heavy('把日子，', 82, 506, '900 76px ' + SERIF, INK, 1.6);
+      let tx = 84;
+      ctx.save(); ctx.font = '900 76px ' + SERIF; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'; ctx.lineWidth = 1.6;
+      [['拍成', INK], ['胶片', ORANGE], ['。', INK]].forEach(pair => {
+        ctx.fillStyle = pair[1]; ctx.strokeStyle = pair[1]; ctx.strokeText(pair[0], tx, 592); ctx.fillText(pair[0], tx, 592); tx += ctx.measureText(pair[0]).width;
+      });
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(21,19,16,.25)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(84, 634); ctx.lineTo(996, 634); ctx.stroke();
+      ctx.strokeStyle = 'rgba(21,19,16,.16)'; ctx.lineWidth = 1.5;
+      [364, 666].forEach(dx => { ctx.beginPath(); ctx.moveTo(dx, 668); ctx.lineTo(dx, 766); ctx.stroke(); });
+      [{ v: fmt(D.totals.photos), l: '张照片 · PHOTOS', x: 84 }, { v: String(D.totals.cities), l: '座城市 · CITIES', x: 390 }, { v: fmt(D.totals.distanceKm), l: '公里 · ON THE ROAD', x: 692 }].forEach(s => {
+        heavy(s.v, s.x, 724, fitFont(s.v, 270, '900', PLAY, 58), INK, 2.2);
+        label(s.l, s.x, 758, '500 18px ' + SANS, INK2);
+      });
+      ctx.fillStyle = 'rgba(21,19,16,.05)'; pRound(ctx, 84, 790, 912, 86, 6); ctx.fill();
+      const rh = D.rhythm.insights || [];
+      const facts = [
+        [D.rhythm.peakMonthName + ' · ' + D.rhythm.peakCount + ' 张', '年度峰值月 · 占全年 ' + D.rhythm.peakShare + '%'],
+        [rh[0] ? rh[0].b + ' · ' + rh[0].val + rh[0].unit : '—', '最爱的快门时刻'],
+        ['周末 · ' + (rh[2] ? rh[2].val + rh[2].unit : '—'), '照片拍在周六与周日']
+      ];
+      [104, 404, 704].forEach((fx, i) => {
+        heavy(facts[i][0], fx, 828, '900 29px ' + SERIF, i === 0 ? ORANGE : INK, 0.8);
+        label(facts[i][1], fx, 856, '500 15px ' + SANS, INK2);
+      });
+      ctx.strokeStyle = 'rgba(21,19,16,.14)'; ctx.lineWidth = 1.2;
+      [388, 688].forEach(dx => { ctx.beginPath(); ctx.moveTo(dx, 810); ctx.lineTo(dx, 856); ctx.stroke(); });
+      paletteStrip(84, 908, 912, 34, 5);
+      label('你的 ' + year + ' 色板 / COLOR PALETTE', 84, 976, '500 17px ' + SANS, INK2);
+      label(D.palette.colors.map(c => c.en).join(' · '), 996, 976, '400 13px ' + MONO, 'rgba(21,19,16,.56)', 'right');
+      ctx.strokeStyle = 'rgba(21,19,16,.18)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(84, 1002); ctx.lineTo(996, 1002); ctx.stroke();
+      label('MY ' + year + ' PHOTO PERSONA / 我的年度影像人格', 84, 1038, '500 18px ' + MONO, INK2);
+      const nameFontC = fitFont(D.persona.flatName, 520, '900', SERIF, 60);
+      heavy(D.persona.flatName, 82, 1100, nameFontC, INK, 2);
+      ctx.save(); ctx.font = nameFontC; ctx.fillStyle = ORANGE; ctx.fillRect(86, 1113, Math.min(500, ctx.measureText(D.persona.flatName).width + 8), 7); ctx.restore();
+      label(D.persona.en, 84, 1160, 'italic 400 29px ' + PLAY, ORANGE);
+      const tagsC = (D.persona.tags || []).slice(0, 4).join('  ');
+      label(tagsC, 84, 1200, fitFont(tagsC, 600, '400', SANS, 21), INK2);
+      radar(900, 1112, 58, { rings: 3, spokes: true, grid: 'rgba(21,19,16,.15)', fill: 'rgba(242,90,43,.88)', stroke: ORANGE, strokeW: 2, dots: '#F2EADB', dotR: 3.5 });
+      label('PERSONA RADAR / 5 DIM', 900, 1212, '400 12px ' + MONO, 'rgba(21,19,16,.55)', 'center');
+      ctx.strokeStyle = 'rgba(21,19,16,.25)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(84, 1240); ctx.lineTo(996, 1240); ctx.stroke();
+      const quoteC = '“' + D.persona.quote + '”';
+      heavy(quoteC, 540, 1290, fitFont(quoteC, 900, '700', SERIF, 30), INK, 0.8, 'center');
+      heavy(nextYear + '，继续按下快门。', 84, 1362, '900 31px ' + SERIF, INK, 1.2);
+      label('TRAILSNAP · MEMORY LAB', 996, 1360, '400 16px ' + MONO, 'rgba(21,19,16,.62)', 'right');
+    }
+
+    /* ================= 02 午夜银幕 / MIDNIGHT SCREEN ================= */
+    else if (style === 'midnight') {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#141D24'); g.addColorStop(0.55, '#101820'); g.addColorStop(1, '#0A1015');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      grain(1, '255,255,255', 0.75);
+      ctx.fillStyle = 'rgba(243,234,217,.10)';
+      for (let py = 30; py < H - 20; py += 52) { pRound(ctx, 16, py, 14, 26, 3); ctx.fill(); pRound(ctx, 1050, py, 14, 26, 3); ctx.fill(); }
+      ctx.beginPath(); ctx.arc(68, 68, 6, 0, Math.PI * 2); ctx.fillStyle = ORANGE; ctx.fill();
+      label('TRAILSNAP PICTURES · 年度影像特辑', 86, 75, '500 18px ' + MONO, ORANGE);
+      label('MMXXVI / ' + D.hero.volume, 1016, 75, '400 17px ' + MONO, 'rgba(243,234,217,.55)', 'right');
+      ctx.fillStyle = 'rgba(243,234,217,.16)'; ctx.fillRect(64, 92, 952, 1.5);
+      const px = 64, py = 110, pw = 952, ph = 628;
+      cover(roadImgs[0], px, py, pw, ph, 6, 0.5);
+      ctx.save(); pRound(ctx, px, py, pw, ph, 6); ctx.clip();
+      const ov = ctx.createLinearGradient(0, py + ph - 300, 0, py + ph);
+      ov.addColorStop(0, 'rgba(7,10,13,0)'); ov.addColorStop(1, 'rgba(7,10,13,.88)');
+      ctx.fillStyle = ov; ctx.fillRect(px, py + ph - 300, pw, 300);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(243,234,217,.16)'; ctx.lineWidth = 1.5; pRound(ctx, px, py, pw, ph, 6); ctx.stroke();
+      const exifText = (feat.exif || []).join('  ·  ');
+      if (exifText) {
+        ctx.font = '500 15px ' + MONO;
+        const ew = Math.min(620, ctx.measureText(exifText).width + 36);
+        ctx.fillStyle = 'rgba(7,10,13,.52)'; pRound(ctx, 986 - ew, 130, ew, 34, 17); ctx.fill();
+        label(exifText, 986 - ew / 2, 153, '500 15px ' + MONO, CREAM, 'center');
+      }
+      const featCity = (feat.captionRight || '').split('·')[0].trim();
+      label('FRAME 01  ·  ' + feat.dateFull + (featCity ? '  ·  ' + featCity : ''), 96, 650, '500 16px ' + MONO, ORANGE);
+      heavy(feat.title, 94, 710, fitFont(feat.title, 820, '900', SERIF, 52), CREAM, 1.4);
+      heavy(String(year), 62, 946, '900 176px ' + PLAY, CREAM, 3);
+      label('12 MONTHS  ·  ' + fmt(D.totals.photos) + ' FRAMES', 66, 986, '500 16px ' + MONO, 'rgba(243,234,217,.55)');
+      label('MY ' + year + ' PHOTO PERSONA / 年度影像人格', 600, 846, '500 15px ' + MONO, ORANGE);
+      heavy(D.persona.flatName, 598, 902, fitFont(D.persona.flatName, 420, '900', SERIF, 52), CREAM, 1.4);
+      label(D.persona.en, 600, 942, 'italic 400 27px ' + PLAY, ORANGE);
+      const tagsM = (D.persona.tags || []).slice(0, 2).join('  ');
+      label(tagsM, 600, 976, fitFont(tagsM, 420, '400', SANS, 17), 'rgba(243,234,217,.68)');
+      ctx.fillStyle = 'rgba(243,234,217,.16)'; ctx.fillRect(64, 1006, 952, 1.5);
+      const mstat = [
+        [fmt(D.totals.photos), '张照片 · PHOTOS'],
+        [String(D.totals.cities), '座城市 · CITIES'],
+        [fmt(D.totals.distanceKm), '公里 · ON THE ROAD'],
+        [D.rhythm.peakMonthName, D.rhythm.peakCount + ' 张 · 峰值月 PEAK']
+      ];
+      mstat.forEach((s, i) => {
+        const sx = 64 + i * 244;
+        heavy(s[0], sx, 1068, fitFont(s[0], 216, '900', PLAY, 46), CREAM, 1.8);
+        label(s[1], sx, 1098, '400 15px ' + SANS, 'rgba(243,234,217,.56)');
+      });
+      ctx.fillStyle = 'rgba(243,234,217,.16)'; ctx.fillRect(64, 1124, 952, 1.5);
+      label('THE PALETTE / 年度色板', 64, 1158, '500 15px ' + MONO, ORANGE);
+      paletteStrip(64, 1170, 472, 32, 4);
+      ctx.strokeStyle = 'rgba(243,234,217,.24)'; ctx.lineWidth = 1.5; ctx.strokeRect(64.75, 1170.75, 470.5, 30.5);
+      const palNames = D.palette.colors.map(c => c.name + ' ' + c.pct + '%').join(' · ');
+      label(palNames, 64, 1228, fitFont(palNames, 472, '400', SANS, 15), 'rgba(243,234,217,.66)');
+      label('THE TRAIL / 城市足迹', 588, 1158, '500 15px ' + MONO, ORANGE);
+      const clM = D.cities.list || [];
+      const top4 = clM.slice(0, 4).map(c => c.name + ' ' + c.photos).join(' · ');
+      const restC = clM.slice(4).map(c => c.name + ' ' + c.photos).join(' · ');
+      label(top4 || '—', 588, 1192, fitFont(top4 || '—', 428, '500', SANS, 19), CREAM);
+      label(restC || ((D.totals.tickets || 0) + ' 张车票'), 588, 1222, '400 16px ' + SANS, 'rgba(243,234,217,.60)');
+      ctx.fillStyle = 'rgba(243,234,217,.16)'; ctx.fillRect(64, 1256, 952, 1.5);
+      const quoteM = '“' + D.persona.quote + '”';
+      heavy(quoteM, 64, 1308, fitFont(quoteM, 920, '700', SERIF, 34), CREAM, 1);
+      heavy(nextYear + '，继续按下快门。', 64, 1378, '900 29px ' + SERIF, 'rgba(243,234,217,.92)', 1);
+      const footR = 'TRAILSNAP · MEMORY LAB  ·  ' + D.totals.tickets + ' 张车票 / ' + fmt(D.totals.distanceKm) + ' KM';
+      label(footR, 1016, 1376, '400 14px ' + MONO, 'rgba(243,234,217,.50)', 'right');
+    }
+
+    /* ================= 03 数据小报 / DATA GAZETTE ================= */
+    else if (style === 'gazette') {
+      ctx.fillStyle = '#F3ECDD'; ctx.fillRect(0, 0, W, H);
+      grain(2, '21,19,16', 1);
+      const L = 60, R = 1020, CW = 960;
+      ctx.fillStyle = INK; ctx.fillRect(L, 40, CW, 4);
+      label('TRAILSNAP GAZETTE — 年度数据小报', L, 74, '500 18px ' + MONO, INK);
+      label(D.hero.volume + ' · NO. 001 · ' + year, R, 74, '400 15px ' + MONO, INK2, 'right');
+      ctx.fillStyle = 'rgba(21,19,16,.4)'; ctx.fillRect(L, 90, CW, 1.2);
+      const h1 = fmt(D.totals.photos) + ' 张照片，';
+      const h2 = D.totals.cities + ' 座城市，' + fmt(D.totals.distanceKm) + ' 公里。';
+      heavy(h1, L, 166, fitFont(h1, 620, '900', SERIF, 54), INK, 1.6);
+      heavy(h2, L, 232, fitFont(h2, 640, '900', SERIF, 54), INK, 1.6);
+      heavy(String(year), R, 228, '900 118px ' + PLAY, ORANGE, 2.5, 'right');
+      label('ANNUAL ALBUM REPORT', R, 252, '400 13px ' + MONO, INK2, 'right');
+      ctx.fillStyle = INK; ctx.fillRect(L, 282, CW, 2.5);
+      const gstats = [[fmt(D.totals.photos), '张照片 PHOTOS'], [String(D.totals.cities), '座城市 CITIES'], [fmt(D.totals.distanceKm), '公里 ON THE ROAD'], [String(D.totals.tickets), '张车票 TICKETS']];
+      gstats.forEach((s, i) => {
+        const sx = L + i * 240 + 6;
+        heavy(s[0], sx, 354, fitFont(s[0], 212, '900', PLAY, 62), INK, 2);
+        label(s[1], sx, 382, '500 15px ' + SANS, INK2);
+      });
+      ctx.fillStyle = 'rgba(21,19,16,.22)';
+      [292, 532, 772].forEach(dx => ctx.fillRect(dx, 300, 1, 92));
+      ctx.fillStyle = 'rgba(21,19,16,.45)'; ctx.fillRect(L, 406, CW, 1.2);
+      label('01 / 月度快门 MONTHLY SHUTTERS', L, 446, '500 17px ' + MONO, INK);
+      const peakM = D.months[D.rhythm.peakIdx] || D.months.reduce((a, b) => b.count > a.count ? b : a);
+      label('PEAK ' + pad2(peakM.m) + ' · ' + peakM.count + ' 张（' + D.rhythm.peakShare + '%）', R, 446, '500 14px ' + SANS, ORANGE, 'right');
+      ctx.save(); ctx.setLineDash([4, 8]); ctx.strokeStyle = 'rgba(21,19,16,.18)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(L, 566); ctx.lineTo(R, 566); ctx.stroke(); ctx.restore();
+      ctx.fillStyle = 'rgba(21,19,16,.5)'; ctx.fillRect(64, 634, 952, 1.5);
+      monthBars(64, 634, 952, 118, { gap: 14, labelY: 660, labelFont: '400 14px ' + MONO, valueFont: '700 17px ' + MONO, zero: 'rgba(21,19,16,.16)' });
+      ctx.fillStyle = 'rgba(21,19,16,.28)'; ctx.fillRect(L, 692, CW, 1);
+      label('02 / 年度色板 PALETTE', L, 728, '500 17px ' + MONO, INK);
+      paletteStrip(L, 744, 440, 34, 4);
+      D.palette.colors.forEach((c, i) => {
+        const col = i < 3 ? 0 : 1, row = i < 3 ? i : i - 3, lx = L + col * 224, ly = 812 + row * 34;
+        ctx.fillStyle = c.hex; pRound(ctx, lx, ly - 13, 15, 15, 3); ctx.fill();
+        ctx.strokeStyle = 'rgba(21,19,16,.25)'; ctx.lineWidth = 1; pRound(ctx, lx, ly - 13, 15, 15, 3); ctx.stroke();
+        heavy(c.name, lx + 24, ly, '700 18px ' + SANS, INK, 0.5);
+        label(c.pct + '%', lx + 160, ly, '500 16px ' + MONO, INK2);
+      });
+      label('04 / 节奏 RHYTHM', L, 952, '500 17px ' + MONO, INK);
+      const rh2 = D.rhythm.insights || [];
+      const rhythmRows = [
+        rh2[0] ? [rh2[0].b, rh2[0].val + rh2[0].unit, '峰值时刻，照片拍在这一小时'] : null,
+        rh2[1] ? [rh2[1].b, rh2[1].val + rh2[1].unit, '最忙的一天，全年最密集记录'] : null,
+        rh2[2] ? ['周末', rh2[2].val + rh2[2].unit, '照片拍在周六和周日'] : null
+      ].filter(Boolean);
+      rhythmRows.forEach((r, i) => {
+        const ry = 990 + i * 34;
+        ctx.beginPath(); ctx.arc(L + 5, ry - 7, 4, 0, Math.PI * 2); ctx.fillStyle = ORANGE; ctx.fill();
+        heavy(r[0], L + 20, ry, '700 21px ' + MONO, ORANGE, 0.4);
+        heavy(r[1], 186, ry, '900 24px ' + PLAY, INK, 0.8);
+        label(r[2], 288, ry - 1, '400 16px ' + SANS, INK2);
+      });
+      label('03 / 城市足迹 CITIES', 560, 728, '500 17px ' + MONO, INK);
+      label('BY FRAMES', R, 728, '400 13px ' + MONO, INK2, 'right');
+      const cl2 = (D.cities.list || []).slice(0, 7), maxP = Math.max.apply(null, cl2.map(c => c.photos).concat([1]));
+      cl2.forEach((c, i) => {
+        const ry = 772 + i * 38, bx = 628, bwMax = 316;
+        heavy(c.name, 560, ry, '700 18px ' + SANS, INK, 0.5);
+        ctx.fillStyle = 'rgba(21,19,16,.08)'; pRound(ctx, bx, ry - 14, bwMax, 11, 3); ctx.fill();
+        const bw = Math.max(8, Math.round(bwMax * c.photos / maxP));
+        ctx.fillStyle = i === 0 ? ORANGE : 'rgba(21,19,16,.78)'; pRound(ctx, bx, ry - 14, bw, 11, 3); ctx.fill();
+        label(String(c.photos), R, ry - 2, '500 16px ' + MONO, INK, 'right');
+      });
+      const gt = D.cities.legendText || '';
+      label(gt, 560, 1044, fitFont(gt, 460, '400', SANS, 15), INK2);
+      ctx.fillStyle = 'rgba(21,19,16,.28)'; ctx.fillRect(L, 1088, CW, 1);
+      label('05 / 影像人格 PERSONA', L, 1124, '500 17px ' + MONO, ORANGE);
+      heavy(D.persona.flatName, 60, 1188, fitFont(D.persona.flatName, 520, '900', SERIF, 56), INK, 1.8);
+      ctx.fillStyle = ORANGE; ctx.fillRect(64, 1200, 340, 6);
+      label(D.persona.en, 60, 1240, 'italic 400 28px ' + PLAY, ORANGE);
+      const tagsG = (D.persona.tags || []).slice(0, 3).join('  ');
+      label(tagsG, 60, 1276, fitFont(tagsG, 540, '400', SANS, 18), INK2);
+      const quoteG = '“' + D.persona.quote + '”';
+      heavy(quoteG, 60, 1318, fitFont(quoteG, 540, '700', SERIF, 24), INK, 0.6);
+      ctx.fillStyle = 'rgba(21,19,16,.22)'; ctx.fillRect(640, 1112, 1, 226);
+      radar(838, 1228, 68, { rings: 3, grid: 'rgba(21,19,16,.18)', fill: 'rgba(242,90,43,.88)', stroke: ORANGE, strokeW: 2, dots: '#F3ECDD', dotR: 4, labels: true, labelGap: 28, labelFont: '500 14px ' + SANS, labelColor: INK, valFont: '500 12px ' + MONO, valColor: INK2 });
+      ctx.fillStyle = 'rgba(21,19,16,.45)'; ctx.fillRect(L, 1362, CW, 1.2);
+      heavy(nextYear + '，继续按下快门。', L, 1394, '900 26px ' + SERIF, INK, 1);
+      label('TRAILSNAP · MEMORY LAB · 数据由本地相册自动计算', R, 1392, '400 13px ' + MONO, INK2, 'right');
+    }
+
+    /* ================= 04 公路胶片 / ROAD FILM ================= */
+    else {
+      const IMG_F = roadImgs[0], IMG_COVER = roadImgs[1], IMG_COLLAGE = roadImgs[2], IMG_GALLERY = roadImgs[3];
+      ctx.fillStyle = '#F0E4CF'; ctx.fillRect(0, 0, W, H);
+      grain(3, '21,19,16', 1);
+      ctx.beginPath(); ctx.arc(874, 262, 196, 0, Math.PI * 2); ctx.fillStyle = ORANGE; ctx.fill();
+      ctx.save(); ctx.setLineDash([5, 12]); ctx.strokeStyle = 'rgba(21,19,16,.26)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(874, 262, 226, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      ctx.beginPath(); ctx.arc(70, 70, 7, 0, Math.PI * 2); ctx.fillStyle = INK; ctx.fill();
+      label('TRAILSNAP / 公路胶片特辑', 90, 78, '500 20px ' + MONO, INK);
+      label(year + ' · ROAD TRIP ISSUE', 1016, 78, '500 17px ' + MONO, INK2, 'right');
+      ctx.strokeStyle = 'rgba(21,19,16,.2)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(64, 102); ctx.lineTo(1016, 102); ctx.stroke();
+      heavy('在路上，', 64, 214, '900 72px ' + SERIF, INK, 1.6);
+      heavy('把一年拍成', 64, 296, '900 72px ' + SERIF, INK, 1.6);
+      let rx2 = 68;
+      ctx.save(); ctx.font = '900 72px ' + SERIF; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'; ctx.lineWidth = 1.6;
+      [['一卷', INK], ['胶片', ORANGE], ['。', INK]].forEach(pair => {
+        ctx.fillStyle = pair[1]; ctx.strokeStyle = pair[1]; ctx.strokeText(pair[0], rx2, 378); ctx.fillText(pair[0], rx2, 378); rx2 += ctx.measureText(pair[0]).width;
+      });
+      ctx.restore();
+      label('PHOTO DIARY / ' + year + ' 年度相册报告', 66, 422, '500 16px ' + MONO, INK2);
+      const rsData = [[fmt(D.totals.photos), '张照片 · PHOTOS'], [String(D.totals.cities), '座城市 · CITIES'], [fmt(D.totals.distanceKm), '公里 · ON THE ROAD'], [String(D.totals.tickets), '张车票 · TICKETS']];
+      ctx.fillStyle = 'rgba(21,19,16,.18)'; ctx.fillRect(300, 464, 1.2, 166);
+      rsData.forEach((s, i) => {
+        const sx = i % 2 ? 330 : 64, top = i < 2 ? 452 : 546;
+        heavy(s[0], sx, top + 52, fitFont(s[0], 230, '900', PLAY, 52), INK, 1.8);
+        ctx.fillStyle = ORANGE; ctx.fillRect(sx, top + 66, 9, 9);
+        label(s[1], sx + 18, top + 75, '500 15px ' + SANS, INK2);
+      });
+      // 拍立得年度照片（轻微倾斜 + 胶带）
+      ctx.save();
+      ctx.translate(788, 356); ctx.rotate(3.5 * Math.PI / 180);
+      ctx.shadowColor = 'rgba(21,19,16,.24)'; ctx.shadowBlur = 26; ctx.shadowOffsetY = 12;
+      ctx.fillStyle = '#FBF6E9'; pRound(ctx, -190, -216, 380, 466, 4); ctx.fill();
+      ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      cover(IMG_F, -160, -186, 320, 308, 1, 0.5);
+      ctx.save(); ctx.translate(-186, -220); ctx.rotate(-32 * Math.PI / 180); ctx.fillStyle = 'rgba(242,90,43,.62)'; ctx.fillRect(-44, -13, 88, 26); ctx.restore();
+      ctx.save(); ctx.translate(182, -214); ctx.rotate(30 * Math.PI / 180); ctx.fillStyle = 'rgba(242,90,43,.62)'; ctx.fillRect(-44, -13, 88, 26); ctx.restore();
+      ctx.font = '700 26px ' + SERIF;
+      heavy(clip(feat.title, 320), -160, 160, '700 26px ' + SERIF, INK, 0.8);
+      const polMeta = feat.dateFull + ' · ' + ((feat.captionRight || '').split('·')[0].trim());
+      ctx.font = '500 14px ' + MONO;
+      label(clip(polMeta, 322), -160, 187, '500 14px ' + MONO, INK2);
+      ctx.font = '400 12.5px ' + MONO;
+      label(clip((feat.exif || []).join('  ·  '), 322), -160, 212, '400 12.5px ' + MONO, INK2);
+      ctx.restore();
+      // 胶片带
+      ctx.save();
+      ctx.translate(540, 796); ctx.rotate(-1.2 * Math.PI / 180);
+      ctx.fillStyle = '#14110D'; ctx.fillRect(-590, -148, 1180, 296);
+      ctx.fillStyle = '#F0E4CF';
+      for (let hx = -566; hx <= 552; hx += 46) { pRound(ctx, hx, -132, 20, 13, 3); ctx.fill(); pRound(ctx, hx, 119, 20, 13, 3); ctx.fill(); }
+      const g2 = gallery[2] || {}, col1 = collage[1] || collage[0] || {};
+      const frames = [
+        { img: IMG_COVER, cap: '01 ' + (D.hero.cover.date || '') + ' · ' + (D.hero.cover.caption || '') },
+        { img: IMG_COLLAGE, cap: '02 ' + (col1.caption || '').replace(/\s*\/\s*/g, ' · ') },
+        { img: IMG_GALLERY, cap: '03 ' + String(g2.date || '').slice(5) + ' · ' + (g2.tag || '') }
+      ];
+      [-402, -126, 150].forEach((fx, i) => {
+        const f = frames[i];
+        cover(f.img, fx, -102, 252, 174, 2, 0.5);
+        ctx.strokeStyle = 'rgba(240,228,207,.25)'; ctx.lineWidth = 1.5; ctx.strokeRect(fx, -102, 252, 174);
+        ctx.font = '500 15px ' + MONO;
+        label(clip(f.cap, 252), fx, 104, '500 15px ' + MONO, '#F2EADB');
+      });
+      ctx.restore();
+      // 人格 + 足迹
+      label('MY ' + year + ' PHOTO PERSONA / 年度影像人格', 64, 982, '500 16px ' + MONO, ORANGE);
+      heavy(D.persona.flatName, 62, 1044, fitFont(D.persona.flatName, 480, '900', SERIF, 54), INK, 1.8);
+      ctx.fillStyle = ORANGE; ctx.fillRect(66, 1056, 320, 6);
+      label(D.persona.en, 64, 1094, 'italic 400 27px ' + PLAY, ORANGE);
+      const rtags = (D.persona.tags || []).slice(0, 3).join('  ');
+      label(rtags, 64, 1128, fitFont(rtags, 470, '400', SANS, 18), INK2);
+      label('THE TRAIL / 城市足迹', 588, 982, '500 16px ' + MONO, ORANGE);
+      const rcl = D.cities.list || [];
+      const r1 = rcl.slice(0, 4).map(c => c.name + ' ' + c.photos).join(' · ');
+      const r2 = rcl.slice(4).map(c => c.name + ' ' + c.photos).join(' · ');
+      label(r1 || '—', 588, 1018, fitFont(r1 || '—', 430, '500', SANS, 18), INK);
+      label(r2 || '—', 588, 1048, '400 16px ' + SANS, INK2);
+      const r3 = D.totals.tickets + ' 张车票 · ' + fmt(D.totals.distanceKm) + ' 公里 · ' + D.totals.unlocated + ' 张未记录地点';
+      label(r3, 588, 1082, fitFont(r3, 430, '400', SANS, 16), INK2);
+      ctx.fillStyle = 'rgba(21,19,16,.22)'; ctx.fillRect(64, 1152, 952, 1.2);
+      paletteStrip(64, 1172, 952, 36, 5);
+      const rpals = D.palette.colors.map(c => c.name + ' ' + c.pct + '%').join(' · ');
+      label(rpals, 64, 1234, fitFont(rpals, 760, '500', SANS, 15), INK2);
+      label('COLOR PALETTE', 1016, 1234, '400 13px ' + MONO, 'rgba(21,19,16,.55)', 'right');
+      ctx.fillStyle = 'rgba(21,19,16,.25)'; ctx.fillRect(64, 1272, 952, 1.5);
+      const roadLine = year + ' 冲洗完成，' + nextYear + ' 继续出发。';
+      heavy(roadLine, 64, 1338, fitFont(roadLine, 850, '900', SERIF, 44), INK, 1.4);
+      ctx.beginPath(); ctx.arc(980, 1322, 27, 0, Math.PI * 2); ctx.fillStyle = ORANGE; ctx.fill();
+      ctx.save(); ctx.strokeStyle = '#FBF6E9'; ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(969, 1322); ctx.lineTo(991, 1322); ctx.moveTo(982, 1313); ctx.lineTo(991, 1322); ctx.lineTo(982, 1331); ctx.stroke(); ctx.restore();
+      label('TRAILSNAP · MEMORY LAB', 64, 1388, '500 14px ' + MONO, INK2);
+      label(year + ' · ' + fmt(D.totals.photos) + ' FRAMES / ' + D.totals.cities + ' CITIES / ' + fmt(D.totals.distanceKm) + ' KM', 1016, 1388, '400 13px ' + MONO, INK2, 'right');
+    }
+  }
+
+  async function drawPoster(styleId) {
+    if (!posterCanvas) return;
+    const id = POSTER_STYLES[styleId || posterStyle] ? (styleId || posterStyle) : 'classic';
+    posterStyle = id;
+    const seq = ++posterSeq;
+    await renderPosterTo(posterCanvas, id, () => seq !== posterSeq);
+  }
+
+  async function drawPosterThumbs() {
+    if (posterThumbsDone) return;
+    posterThumbsDone = true;
+    for (const c of $$('.poster-thumb')) {
+      await renderPosterTo(c, c.dataset.thumb);
+    }
+  }
+
+  function initPoster() {
+    if (!posterModal || !posterCanvas) return;
+    const styleBtns = $$('.poster-style');
+    let mainDraw = Promise.resolve();
+    function kick(id) {
+      posterDrawn = true;
+      mainDraw = (async () => { await drawPoster(id); })().catch(() => {});
+    }
+    function applyStyleCopy(id) {
+      const meta = POSTER_STYLES[id] || POSTER_STYLES.classic;
+      const t = $('#posterTitle'), d = $('#posterDesc');
+      if (t) t.innerHTML = meta.title.replace(/__YEAR__/g, String(year));
+      if (d) d.textContent = meta.blurb;
+    }
+    function selectStyle(id, redraw) {
+      if (!POSTER_STYLES[id]) id = 'classic';
+      posterStyle = id;
+      styleBtns.forEach(b => {
+        const on = b.dataset.posterStyle === id;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      applyStyleCopy(id);
+      if (redraw) kick(id);
+    }
+    styleBtns.forEach(b => b.addEventListener('click', () => {
+      if (posterStyle === b.dataset.posterStyle) return;
+      selectStyle(b.dataset.posterStyle, true);
+    }));
+    const styleWrap = $('#posterStyles');
+    if (styleWrap) styleWrap.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const ids = Object.keys(POSTER_STYLES), idx = ids.indexOf(posterStyle);
+      const next = ids[(idx + (e.key === 'ArrowRight' ? 1 : ids.length - 1)) % ids.length];
+      e.preventDefault();
+      selectStyle(next, true);
+      const btn = styleBtns.find(b => b.dataset.posterStyle === next);
+      if (btn) btn.focus();
+    });
+    async function open() {
+      posterLastFocus = document.activeElement;
+      posterModal.classList.add('is-open'); posterModal.setAttribute('aria-hidden', 'false'); syncScrollLock();
+      if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (err) {} }
+      selectStyle(posterStyle, false);
+      if (!posterDrawn) kick(posterStyle);
+      if (!posterThumbsDone) drawPosterThumbs().catch(() => {});
+      setTimeout(() => $('#posterClose')?.focus(), 60);
+    }
+    function close() { posterModal.classList.remove('is-open'); posterModal.setAttribute('aria-hidden', 'true'); syncScrollLock(); if (posterLastFocus && posterLastFocus.focus) posterLastFocus.focus(); }
+    $$('[data-open-poster]').forEach(b => b.addEventListener('click', open));
+    $('#posterClose').addEventListener('click', close);
+    posterModal.addEventListener('click', e => { if (e.target === posterModal) close(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && posterModal.classList.contains('is-open')) close(); });
+    $('#downloadPoster').addEventListener('click', async () => {
+      if (!posterDrawn) kick(posterStyle);
+      try { await mainDraw; } catch (err) {}
+      const styleName = (POSTER_STYLES[posterStyle] || {}).name || '年度海报';
+      const name = 'TrailSnap-' + year + '-' + styleName + '.png';
+      function save(url, revoke) {
+        const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        if (revoke) setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast('海报已保存到本地');
+      }
+      try {
+        if (posterCanvas.toBlob) posterCanvas.toBlob(blob => { if (blob) save(URL.createObjectURL(blob), true); else save(posterCanvas.toDataURL('image/png'), false); }, 'image/png');
+        else save(posterCanvas.toDataURL('image/png'), false);
+      } catch (err) { save(posterCanvas.toDataURL('image/png'), false); }
+    });
+    $('#copyPosterText').addEventListener('click', async () => {
+      const text = D.outro.shareText;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); showToast('文案已复制'); return; }
+      } catch (err) {}
+      const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); showToast('文案已复制'); } catch (err) { showToast('复制失败，请手动保存图片'); }
+      ta.remove();
+    });
+    const replay = $('#replayBtn'); if (replay) replay.addEventListener('click', () => window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' }));
+  }
+
+  function initAudio() {
+    const btns = $$('.sound-toggle');
+    if (!btns.length) return;
+    let ctx = null, master = null, playing = false, nodes = [];
+    function build() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+      const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 820; filter.Q.value = 0.6; filter.connect(master);
+      const chords = [[110, 164.81, 220, 277.18], [98, 146.83, 196, 246.94], [87.31, 130.81, 174.61, 220], [123.47, 185, 246.94, 311.13]];
+      let idx = 0;
+      function playChord(freqs, when, dur) {
+        freqs.forEach((f, i) => {
+          [1, 1.004].forEach((detune, k) => {
+            const o = ctx.createOscillator(); o.type = k ? 'triangle' : 'sine'; o.frequency.value = f * detune;
+            const g = ctx.createGain(); const peak = 0.055 / (i + 1.4);
+            g.gain.setValueAtTime(0.0001, when);
+            g.gain.exponentialRampToValueAtTime(peak, when + 2.2 + i * 0.4);
+            g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+            o.connect(g); g.connect(filter); o.start(when); o.stop(when + dur + 0.1); nodes.push(o);
+          });
+        });
+      }
+      const now = ctx.currentTime + 0.08;
+      playChord(chords[0], now, 9.5);
+      for (let k = 1; k <= 3; k++) playChord(chords[k % chords.length], now + k * 8, 8.6);
+      idx = 4;
+      const timer = setInterval(() => {
+        if (!playing || !ctx) return;
+        playChord(chords[idx % chords.length], ctx.currentTime + 0.05, 9.2);
+        idx++;
+        if (nodes.length > 80) nodes.splice(0, nodes.length - 40);
+      }, 8000);
+      nodes.push({ stop: () => clearInterval(timer) });
+      return true;
+    }
+    function setUI() {
+      btns.forEach(b => {
+        b.classList.toggle('is-on', playing);
+        b.setAttribute('aria-pressed', playing ? 'true' : 'false');
+        const off = b.querySelector('[data-off]');
+        if (off) off.textContent = playing ? off.dataset.on : off.dataset.off;
+      });
+    }
+    function toggle() {
+      if (!ctx) { if (!build()) { showToast('当前浏览器不支持环境声'); return; } }
+      if (ctx.state === 'suspended') ctx.resume();
+      playing = !playing;
+      const t = ctx.currentTime;
+      master.gain.cancelScheduledValues(t);
+      master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), t);
+      master.gain.exponentialRampToValueAtTime(playing ? 0.55 : 0.0001, t + (playing ? 1.8 : 1.0));
+      setUI();
+    }
+    btns.forEach(b => b.addEventListener('click', toggle));
+  }
+
+  function initWallIntro() {
+    const root = renderWallIntro();
+    const html = document.documentElement;
+    if (!root) { html.classList.remove('wall-pending'); return; }
+    const w = D.wall;
+    const grid = $('.wall-grid', root);
+    const cardEls = $$('.wall-card', root);
+    const countEl = $('#wallCountNum', root);
+    const DUR = reduceMotion ? 3200 : 6200;
+    root.style.setProperty('--wall-dur', (DUR / 1000) + 's');
+    root.tabIndex = -1;
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-label', `年度照片墙：从 ${w.total} 张照片里选出的 ${w.count} 张精选`);
+    root.removeAttribute('aria-hidden');
+    html.style.overflow = 'hidden';
+    document.body.classList.add('no-scroll');
+    window.scrollTo(0, 0);
+
+    let colCount = 0, settled = false, done = false;
+    let raf1 = 0, raf2 = 0, timer = 0, settleTimer = 0, countRaf = 0, moveRaf = 0, gliding = false;
+    let tx = 0, ty = 0, px = 0, py = 0;
+    const colDurs = [11.5, 9.8, 12.6, 10.4, 13.2];
+    const colDelays = [-2.4, -5.8, -1.2, -7.1, -3.6];
+
+    // Photos are dealt column by column (row-major), so the entrance sweeps across the wall like a wave.
+    function layoutColumns(force) {
+      const n = window.innerWidth > 1100 ? 5 : window.innerWidth > 720 ? 4 : 3;
+      if (!force && n === colCount) return;
+      colCount = n;
+      if (!grid) return;
+      const cols = Array.from({ length: n }, () => []);
+      cardEls.forEach((_, i) => cols[i % n].push(i));
+      const frag = document.createDocumentFragment();
+      cols.forEach((idxs, c) => {
+        const col = document.createElement('div');
+        col.className = 'wall-col ' + (c % 2 ? 'down' : 'up');
+        col.style.setProperty('--dur', colDurs[c % colDurs.length] + 's');
+        col.style.setProperty('--delay', colDelays[c % colDelays.length] + 's');
+        idxs.forEach(i => {
+          const el = cardEls[i]; if (!el) return;
+          const row = Math.floor(i / n), cIdx = i % n;
+          el.style.setProperty('--o', (130 + row * 140 + cIdx * 38) + 'ms');
+          el.style.setProperty('--fx', ((row % 2 ? -1 : 1) * (36 + (i % 3) * 16)) + 'px');
+          el.style.setProperty('--fy', (92 + (i % 4) * 18) + 'px');
+          col.appendChild(el);
+        });
+        frag.appendChild(col);
+      });
+      grid.innerHTML = '';
+      grid.appendChild(frag);
+    }
+    layoutColumns(true);
+
+    const canTilt = !reduceMotion && !!(window.matchMedia && window.matchMedia('(hover:hover) and (pointer:fine)').matches);
+    function onMove(e) {
+      if (!canTilt || !grid || done) return;
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      tx = (e.clientX / window.innerWidth - 0.5) * 2;
+      ty = (e.clientY / window.innerHeight - 0.5) * 2;
+      if (gliding) return;
+      gliding = true;
+      const glide = () => {
+        px += (tx - px) * 0.14; py += (ty - py) * 0.14;
+        if (!done && grid) {
+          grid.style.transform = `translate3d(${(px * 16).toFixed(1)}px, ${(py * 10).toFixed(1)}px, 0)`;
+          if (Math.abs(tx - px) > 0.002 || Math.abs(ty - py) > 0.002) { moveRaf = requestAnimationFrame(glide); return; }
+        }
+        gliding = false;
+      };
+      moveRaf = requestAnimationFrame(glide);
+    }
+    function onResize() { if (!done) layoutColumns(false); }
+    function runCount() {
+      if (!countEl) return;
+      const target = w.count;
+      if (reduceMotion) { countEl.textContent = pad2(target); return; }
+      const t0 = performance.now(), dur = 1700;
+      const step = now => {
+        const k = Math.min(1, (now - t0) / dur);
+        const e = 1 - Math.pow(1 - k, 3);
+        countEl.textContent = pad2(Math.round(target * e));
+        if (k < 1) countRaf = requestAnimationFrame(step);
+      };
+      countRaf = requestAnimationFrame(step);
+    }
+
+    function close() {
+      if (done) return;
+      done = true;
+      clearTimeout(timer); clearTimeout(settleTimer);
+      cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); cancelAnimationFrame(countRaf); cancelAnimationFrame(moveRaf);
+      gliding = false;
+      root.classList.add('is-leaving');
+      // the whole wall pushes up while the curtain lifts
+      if (grid && !reduceMotion) {
+        grid.style.transition = 'transform 1s cubic-bezier(.76,0,.2,1)';
+        grid.style.transform = `translate3d(0, -6vh, 0) scale(1.05)`;
+      }
+      root.removeEventListener('click', onClick);
+      root.removeEventListener('wheel', onWheel);
+      root.removeEventListener('touchstart', onTouchStart);
+      root.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('keydown', onKey, true);
+      root.removeEventListener('pointermove', onMove);
+      window.removeEventListener('resize', onResize);
+      document.body.classList.remove('no-scroll');
+      html.style.overflow = '';
+      // Lift the curtain first: the hero's own entrance resumes underneath it.
+      html.classList.remove('wall-pending');
+      root.setAttribute('aria-hidden', 'true');
+      root.removeAttribute('aria-modal');
+      if (root.contains(document.activeElement)) document.activeElement.blur();
+      setTimeout(() => { root.hidden = true; root.classList.remove('is-on'); }, reduceMotion ? 30 : 1080);
+    }
+    function onKey(e) { e.preventDefault(); close(); }
+    function onClick() { close(); }
+    function onWheel(e) { if (Math.abs(e.deltaY) > 2 || Math.abs(e.deltaX) > 2) close(); }
+    let touchY = 0;
+    function onTouchStart(e) { touchY = e.touches && e.touches[0] ? e.touches[0].clientY : 0; }
+    function onTouchMove(e) { const y = e.touches && e.touches[0] ? e.touches[0].clientY : touchY; if (Math.abs(y - touchY) > 10) close(); }
+    root.addEventListener('click', onClick);
+    root.addEventListener('wheel', onWheel, { passive: true });
+    root.addEventListener('touchstart', onTouchStart, { passive: true });
+    root.addEventListener('touchmove', onTouchMove, { passive: true });
+    root.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', onResize, { passive: true });
+    timer = setTimeout(close, DUR);
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        root.classList.add('is-on');
+        runCount();
+        try { root.focus({ preventScroll: true }); } catch (e) { try { root.focus(); } catch (e2) {} }
+        if (!reduceMotion) settleTimer = setTimeout(() => { settled = true; root.classList.add('is-settled'); }, 2400);
+      });
+    });
+  }
+
+  initChart(); initPalette(); initMap(); initRadar(); initLightbox(); initPoster(); initReveal(); initScrollUI(); initHeroParallax(); initAudio(); initWallIntro();
+})();
+</script>
+<!-- __ASSET_HOLDOUT__ -->
+</body>
+</html>
