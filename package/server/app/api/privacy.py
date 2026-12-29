@@ -502,6 +502,17 @@ def private_thumbnail(photo_id: UUID, db: Session = Depends(_private_db), vault:
     return _thumbnail(db, _vault_photo(db, photo_id, vault))
 
 
+def _release_db(db: Session):
+    """Return the pooled connection before a file is streamed.
+
+    FastAPI closes a yield dependency (get_db) only after the response body has
+    been sent, so a FileResponse would keep one of the 60 pool connections for the
+    whole download. The main gallery thumbnail route avoids this the same way
+    (short check, then release). Closing here is idempotent with get_db's close.
+    """
+    db.close()
+
+
 def _vault_photo(db: Session, photo_id: UUID, vault: PrivacyVault):
     photo = db.scalar(select(Photo).where(
         Photo.id == photo_id, Photo.owner_id == vault.owner_id,
@@ -519,6 +530,7 @@ def _thumbnail(db: Session, photo: Photo):
     if not path.is_file():
         raise HTTPException(404, "缩略图不存在")
     media_type = "image/webp" if path.suffix == ".webp" else "image/jpeg"
+    _release_db(db)
     return FileResponse(path, media_type=media_type, headers={"Cache-Control": "private, no-store"})
 
 
@@ -531,7 +543,9 @@ def private_file(photo_id: UUID, db: Session = Depends(_private_db), vault: Priv
     media_type = {
         ".webp": "image/webp", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
     }.get(path.suffix.lower())
-    return FileResponse(path, media_type=media_type, filename=photo.filename or path.name,
+    filename = photo.filename or path.name
+    _release_db(db)
+    return FileResponse(path, media_type=media_type, filename=filename,
                         headers={"Cache-Control": "private, no-store"})
 
 
@@ -558,4 +572,5 @@ def private_live_video(photo_id: UUID, db: Session = Depends(_private_db), vault
     if not path.is_file():
         raise HTTPException(404, "实况视频不存在")
     media_type = "video/quicktime" if Path(path).suffix.lower() == ".mov" else "video/mp4"
+    _release_db(db)
     return FileResponse(path, media_type=media_type, headers={"Cache-Control": "private, no-store"})
