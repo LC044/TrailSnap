@@ -27,6 +27,17 @@ def test_auto_selection(monkeypatch, ram, cpus, gpu, backend, choice):
     assert device.recommended_vision(backend) == choice
 
 
+def test_linux_memory_without_desktop_dependencies(tmp_path, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "psutil", None)
+    values = {"SC_PHYS_PAGES": 2**22, "SC_PAGE_SIZE": 4096}
+    monkeypatch.setattr(device.os, "sysconf", values.__getitem__, raising=False)
+    assert device.memory_limit(tmp_path) == 16 * 1024**3
+    (tmp_path / "memory.max").write_text(str(4 * 1024**3))
+    assert device.memory_limit(tmp_path) == 4 * 1024**3
+
+
 def test_hash_and_cgroup(tmp_path):
     path = tmp_path / "memory.max"
     path.write_bytes(b"1024")

@@ -102,7 +102,7 @@ python scripts/prepare_chinese_clip.py --checkpoint <上游checkpoint目录> --o
 内置照片分析使用 TrailSnap Vision 生成描述和旁白，PhotoScore 单独评分。聊天默认使用 MiniCPM-V-4_7-Q4_K_M。两个生成任务均需安装 llama.cpp。
 
 TrailSnap 桌面版在首次下载或使用本地大模型时自动准备 llama-server，Docker 镜像内置
-CPU 版 llama-server。两处托管版本均为 llama.cpp b12651。以下安装步骤适用于独立部署。
+CPU 版 llama-server。两处托管版本均为 llama.cpp b12651。以下安装步骤适用于独立部署。旧版 b9354 无法加载 TrailSnap Vision 权重，升级时请同步更新推理程序。
 
 ### Linux x86-64 Docker（NVIDIA CUDA）
 

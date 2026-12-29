@@ -3,8 +3,6 @@ import os
 import subprocess
 from pathlib import Path
 
-import psutil
-
 
 def _available_cpu_count(cgroup_root: Path = Path("/sys/fs/cgroup")) -> int:
     """Count CPUs available to this container, including a cgroup quota."""
@@ -34,7 +32,15 @@ def _available_cpu_count(cgroup_root: Path = Path("/sys/fs/cgroup")) -> int:
 
 
 def memory_limit(root=Path("/sys/fs/cgroup")):
-    limit = psutil.virtual_memory().total
+    try:
+        limit = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (AttributeError, OSError, ValueError):
+        # psutil is part of the desktop runtime only.
+        try:
+            import psutil
+            limit = psutil.virtual_memory().total
+        except (ImportError, OSError, NotImplementedError):
+            return 0
     for name in ("memory.max", "memory/memory.limit_in_bytes"):
         try:
             value = int((root / name).read_text())
