@@ -33,9 +33,27 @@ def _file_digest(path, size, mtime_ns):
 
 
 def verified(path, digest):
+    """Verify a model file once and remember the exact file version on disk."""
     try:
         stat = path.stat()
-        return _file_digest(path, stat.st_size, stat.st_mtime_ns) == digest
+        receipt = path.with_name(path.name + ".verified")
+        try:
+            record = json.loads(receipt.read_text(encoding="utf-8"))
+            if (record.get("size") == stat.st_size
+                    and record.get("mtime_ns") == stat.st_mtime_ns
+                    and record.get("sha256") == digest):
+                return True
+        except (OSError, ValueError, AttributeError):
+            pass
+        if _file_digest(path, stat.st_size, stat.st_mtime_ns) != digest:
+            return False
+        try:
+            receipt.write_text(json.dumps({
+                "size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "sha256": digest,
+            }), encoding="utf-8")
+        except OSError:
+            pass
+        return True
     except OSError:
         return False
 
@@ -56,6 +74,7 @@ class UnifiedModelManager:
         self._downloads_cancelled = False
         self._status: dict[str, str] = {}
         self._errors: dict[str, str | None] = {}
+        self._corrupt: set[str] = set()
         self._pending_selections: dict[str, str] = {}
         self._catalog = self._load_json(self.catalog_path)
         self._models = {item["id"]: item for item in self._catalog.get("models", [])}
@@ -239,20 +258,54 @@ class UnifiedModelManager:
             raise ValueError(f"模型文件路径越界：{relative_path}")
         return path
 
-    def is_ready(self, model_or_task: str, *, task: bool = False) -> bool:
-        model_id = self.get_selected_id(model_or_task) if task else self._resolve_model_id(model_or_task)
+    def _files_present(self, model_id: str) -> bool:
         spec = self.get_spec(model_id)
         base = self.get_model_dir(model_id)
         required = spec.get("requiredFiles", [])
-        return (base.is_dir() and bool(required)
-                and all((base / item).is_file() for item in required)
-                and all(verified(base / item, sha) for item, sha in spec.get("sha256", {}).items()))
+        return base.is_dir() and bool(required) and all((base / item).is_file() for item in required)
+
+    def is_ready(self, model_or_task: str, *, task: bool = False, verify: bool = False) -> bool:
+        """Cheap file-presence check unless the caller explicitly asks for SHA-256."""
+        model_id = self.get_selected_id(model_or_task) if task else self._resolve_model_id(model_or_task)
+        if not self._files_present(model_id):
+            return False
+        if not verify:
+            return True
+        spec = self.get_spec(model_id)
+        base = self.get_model_dir(model_id)
+        return all(verified(base / item, sha) for item, sha in spec.get("sha256", {}).items())
+
+    def _mark_corrupt(self, model_id: str) -> None:
+        with self._lock:
+            if not hasattr(self, "_corrupt"):
+                self._corrupt = set()
+            self._corrupt.add(model_id)
+            self._status[model_id] = "pending"
+            self._errors[model_id] = "模型文件完整性校验失败，请重新下载"
+
+    def verify_model(self, task: str) -> bool:
+        """Run file hashing off the event loop before a runtime loads a model."""
+        model_id = self.get_selected_id(task)
+        if not self._files_present(model_id):
+            return False
+        if self.is_ready(model_id, verify=True):
+            with self._lock:
+                getattr(self, "_corrupt", set()).discard(model_id)
+                if self._errors.get(model_id):
+                    self._status[model_id] = "ready"
+                    self._errors[model_id] = None
+            return True
+        self._mark_corrupt(model_id)
+        return False
 
     def require_ready(self, task: str) -> dict[str, Any]:
         model_id = self.get_selected_id(task)
-        if not self.is_ready(model_id):
+        if not self._files_present(model_id):
             status = self._status.get(model_id, "pending")
             raise RuntimeError(f"{self.get_spec(model_id)['name']} 尚未就绪（{status}），请在 AI 模型管理中下载")
+        if not self.is_ready(model_id, verify=True):
+            self._mark_corrupt(model_id)
+            raise RuntimeError(f"{self.get_spec(model_id)['name']} 文件完整性校验失败，请在 AI 模型管理中重新下载")
         return self.get_selected_spec(task)
 
     def refresh_statuses(self) -> None:
@@ -261,10 +314,11 @@ class UnifiedModelManager:
                 if self._status.get(model_id) == "downloading":
                     continue
                 ready = self.is_ready(model_id)
-                if ready:
+                corrupt = model_id in getattr(self, "_corrupt", ())
+                if ready and not corrupt:
                     self._status[model_id] = "ready"
                     self._errors[model_id] = None
-                elif self._status.get(model_id) != "failed":
+                elif self._status.get(model_id) != "failed" and not corrupt:
                     self._status[model_id] = "pending"
 
     def list_models(self) -> dict[str, Any]:
@@ -315,7 +369,7 @@ class UnifiedModelManager:
         model_id = self.get_selected_id(model_or_task) if task else self._resolve_model_id(model_or_task)
         ready = self.is_ready(model_id)
         with self._lock:
-            if ready:
+            if ready and model_id not in getattr(self, "_corrupt", ()):
                 self._status[model_id] = "ready"
                 self._errors[model_id] = None
             elif self._status.get(model_id) == "ready":
@@ -361,10 +415,10 @@ class UnifiedModelManager:
             try:
                 with self._lock:
                     if self._downloads_cancelled:
-                        self._status[model_id] = "ready" if self.is_ready(model_id) else "pending"
+                        self._status[model_id] = "ready" if self.is_ready(model_id, verify=True) else "pending"
                         return
                     self._active_download = model_id
-                if self.is_ready(model_id):
+                if self.is_ready(model_id, verify=True):
                     with self._lock:
                         self._status[model_id] = "ready"
                         self._errors[model_id] = None
@@ -388,7 +442,7 @@ class UnifiedModelManager:
                     merged = {**spec, **source}
                     logger.info("Downloading ModelScope model %s to %s", repo_id, target)
                     self._download_snapshot(repo_id, target, merged)
-                if not self.is_ready(model_id):
+                if not self.is_ready(model_id, verify=True):
                     missing = [item for item in spec.get("requiredFiles", []) if not (base / item).is_file()]
                     if not missing:
                         raise RuntimeError("模型文件 SHA-256 校验失败，请重新下载")
@@ -396,6 +450,7 @@ class UnifiedModelManager:
                 with self._lock:
                     self._status[model_id] = "ready"
                     self._errors[model_id] = None
+                    getattr(self, "_corrupt", set()).discard(model_id)
                 self._activate_pending_selections(model_id)
             except Exception as error:
                 logger.exception("Model download failed: %s", model_id)
@@ -430,9 +485,9 @@ class UnifiedModelManager:
         spec = self.get_spec(model_id)
         if not spec.get("available", True):
             raise ValueError("该候选模型的 ModelScope 仓库尚未发布")
-        if not self.is_ready(model_id):
+        if not self.is_ready(model_id, verify=True):
             self._download(model_id)
-        if not self.is_ready(model_id):
+        if not self.is_ready(model_id, verify=True):
             error = self._errors.get(model_id) or "模型下载失败"
             raise RuntimeError(error)
         return self.get_model_dir(model_id)

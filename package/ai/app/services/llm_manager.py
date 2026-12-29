@@ -99,6 +99,11 @@ class LLMProcessManager:
                     selected_model_id,
                 )
                 await self._stop_unlocked()
+            if not external:
+                verify = getattr(ai_model_manager, "verify_model", None)
+                if verify is not None and await asyncio.to_thread(verify, self.task) is False:
+                    state = ai_model_manager.get_download_state(self.task, task=True)
+                    raise LLMModelNotReadyError(state["status"], state["error"] or "模型文件完整性校验失败")
             
             if self.task == "photo_vlm":
                 with socket.socket() as sock:
@@ -184,7 +189,7 @@ class LLMProcessManager:
                 record_session(resolved_path, ["llama.cpp OpenVINO NPU"])
 
     async def _start(self, command, env, selected_model_id, *, npu=None, fail_fast=False):
-        self.startup_attempts = 240 if npu else 60
+        self.startup_attempts = 240 if npu else (180 if self.task == "photo_vlm" else 60)
         try:
             self.process = subprocess.Popen(
                 command,

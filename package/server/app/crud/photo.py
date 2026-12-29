@@ -1263,7 +1263,7 @@ def get_all_photos(
             query = query.options(
                 selectinload(Photo.albums),
                 selectinload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
-                selectinload(Photo.image_description),
+                selectinload(Photo.analysis),
             )
         else:
             query = query.options(
@@ -2261,7 +2261,7 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
 def get_random_photos(db: Session, user_id: UUID, limit: int = 10):
     query = db.query(Photo).options(
         joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
-        joinedload(Photo.image_description)
+        joinedload(Photo.analysis)
     ).filter(Photo.owner_id == user_id, Photo.is_deleted == False, visible_photo())
     query = query.order_by(func.random())
     return query.limit(limit).all()

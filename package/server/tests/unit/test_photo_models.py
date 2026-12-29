@@ -22,6 +22,42 @@ def test_photo_waits_only_for_photo_dependencies():
     assert model_wait_reason(snapshot, TaskType.VISUAL_DESCRIPTION) is None
     snapshot["models"][-1]["status"] = "ready"
     assert model_wait_reason(snapshot, TaskType.VISUAL_DESCRIPTION) is None
+    assert "AI 服务暂不可达" in model_wait_reason({"_unavailable": True}, TaskType.IMAGE_SCORE)
+
+
+def test_photo_score_version_matches_ai_catalog():
+    import json
+    from pathlib import Path
+    from app.service.tasks import image_score
+    catalog = json.loads(
+        (Path(__file__).resolve().parents[3] / "ai" / "app" / "model_catalog.json")
+        .read_text(encoding="utf-8")
+    )
+    spec = next(model for model in catalog["models"] if model["id"] == "photoscore")
+    assert image_score.VERSION == spec["revision"]
+
+
+def test_photo_detail_uses_coalesced_analysis(face_sqlite_session):
+    import uuid
+    from sqlalchemy.orm import selectinload
+    from app.db.models import Photo, ImageScore
+    from app.db.models.photo import FileType
+    from app.schemas.metadata import PhotoDetail
+    db = face_sqlite_session
+    photo = Photo(id=uuid.uuid4(), owner_id=uuid.uuid4(), file_path="no-file.jpg",
+                  file_type=FileType.image, size=123)
+    score = ImageScore(photo_id=photo.id, quality_score=91., memory_score=77.,
+                       pass_prob=.9, reject_prob=.01, rank_score=1.5,
+                       model_version="v1.0.0", embedding_model="chinese-clip-ViT-B-16",
+                       vector_revision="rev")
+    db.add_all([photo, score])
+    db.commit()
+    db.expire_all()
+    loaded = db.query(Photo).options(selectinload(Photo.analysis)).filter(Photo.id == photo.id).one()
+    detail = PhotoDetail.model_validate(loaded)
+    assert detail.image_description.quality_score == 91.
+    assert detail.image_description.memory_score == 77.
+    assert detail.image_description.description is None
 
 
 @pytest.mark.asyncio

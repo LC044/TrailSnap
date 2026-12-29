@@ -221,6 +221,7 @@
       "repoId": "SiYuan044/chinese-clip-vit-b16-onnx",
       "localDir": "chinese-clip-vit-b16",
       "requiredFiles": ["text/textual.onnx", "text/config.json", "text/tokenizer.json", "text/tokenizer_config.json", "text/vocab.txt", "text/embedding_config.json", "image/visual.onnx", "image/preprocessor_config.json"],
+      "sha256": { "image/visual.onnx": "6eb434881e93d3e2ccc828f61c4ba78c6e3992f31b136715b56912a2f4d109e0" },
       "requirements": { "diskMB": 720, "memoryMB": 1600 },
       "downloadSize": 753559774,
       "available": true

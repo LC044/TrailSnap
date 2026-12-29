@@ -85,7 +85,7 @@ def _refresh_snapshot(url, pending):
 
 def model_wait_reason(snapshot, task_type):
     if snapshot.get("_unavailable") and task_type in (
-        TaskType.IMAGE_EMBEDDING, TaskType.CLASSIFY_IMAGE_CLIP
+        TaskType.IMAGE_EMBEDDING, TaskType.CLASSIFY_IMAGE_CLIP, TaskType.IMAGE_SCORE
     ):
         return f"{WAIT_PREFIX}AI 服务暂不可达，恢复后自动继续"
     models = {m["id"]: m for m in snapshot.get("models", [])}

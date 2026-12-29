@@ -184,6 +184,8 @@ services:
       - ./data:/app/data
     environment:
       - TZ=Asia/Shanghai
+      # 照片描述模型与聊天模型串行驻留，避免 NAS 内存不足时 OOM
+      - AI_SINGLE_MODEL_FAMILY=true
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health-check', timeout=3)"]
       interval: 30s

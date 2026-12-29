@@ -100,10 +100,14 @@ async def embed_images(request: ImageEmbeddingRequest, response: Response = None
             scores = [None] * len(embeddings)
             if selected == ENCODER:
                 try:
-                    visual = ai_model_manager.get_model_dir("embedding", task=True) / "image/visual.onnx"
-                    if not verified(visual, "6eb434881e93d3e2ccc828f61c4ba78c6e3992f31b136715b56912a2f4d109e0"):
-                        raise ValueError("中文 CLIP 权重不匹配")
-                    scores = await asyncio.to_thread(score_vectors, selected, embeddings)
+                    def score_from_vectors():
+                        spec = ai_model_manager.get_selected_spec("embedding")
+                        digest = (spec.get("sha256") or {}).get("image/visual.onnx")
+                        visual = ai_model_manager.get_model_dir("embedding", task=True) / "image/visual.onnx"
+                        if not digest or not verified(visual, digest):
+                            raise ValueError("中文 CLIP 权重不匹配")
+                        return score_vectors(selected, embeddings)
+                    scores = await asyncio.to_thread(score_from_vectors)
                 except Exception:
                     logging.exception("PhotoScore failed, returning original embeddings")
             return success(ScoredBatch(embeddings=embeddings, scores=scores))

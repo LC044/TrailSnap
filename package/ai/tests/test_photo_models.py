@@ -49,6 +49,15 @@ def test_hash_and_cgroup(tmp_path):
 
 
 def test_two_fields_and_resize():
+    import json
+    from pathlib import Path
+    catalog = json.loads(
+        (Path(__file__).parents[1] / "app" / "model_catalog.json").read_text(encoding="utf-8")
+    )
+    entry = next(model for model in catalog["models"] if model["id"] == "embedding-chinese-clip-vit-b16")
+    assert entry["sha256"]["image/visual.onnx"] == (
+        "6eb434881e93d3e2ccc828f61c4ba78c6e3992f31b136715b56912a2f4d109e0"
+    )
     buf = io.BytesIO()
     Image.new("RGB", (900, 450)).save(buf, "JPEG")
     image, url = photo.prepare_image(base64.b64encode(buf.getvalue()).decode())
@@ -78,6 +87,40 @@ def test_scoring_reuses_vectors_and_preserves_failed_positions(monkeypatch):
     a, b, c = scoring.score_vectors(scoring.ENCODER, vectors)
     assert a is None and c is None
     assert (b.quality_score, b.memory_score, b.rank_score) == (93, 67, 1)
+
+
+def test_is_ready_skips_hashing_until_verified(tmp_path, monkeypatch):
+    import hashlib
+    from pathlib import Path
+    from app.services import unified_model_manager as module
+
+    model = tmp_path / "models" / "m" / "weight.bin"
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"good")
+    digest = hashlib.sha256(b"good").hexdigest()
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(module.json.dumps({
+        "version": 1,
+        "tasks": {"face": {"name": "Face", "default": "m", "runtimeKeys": ["face"]}},
+        "models": [{
+            "id": "m", "tasks": ["face"], "name": "M", "runtimeName": "m",
+            "repoId": "owner/m", "localDir": "m", "requiredFiles": ["weight.bin"],
+            "sha256": {"weight.bin": digest}, "available": True,
+        }],
+    }), encoding="utf-8")
+    monkeypatch.setenv("AI_MODEL_CATALOG_PATH", str(catalog))
+    monkeypatch.setenv("AI_CONFIG_PATH", str(tmp_path / "config.json"))
+    monkeypatch.setattr(module.settings, "MODEL_PATH", str(tmp_path / "models"))
+    manager = module.UnifiedModelManager()
+    calls = []
+    original = module._file_digest
+    monkeypatch.setattr(module, "_file_digest", lambda *a: calls.append(a) or original(*a))
+    assert manager.is_ready("m") is True and not calls
+    assert manager.verify_model("face") is True and len(calls) == 1
+    model.write_bytes(b"bad!")
+    assert manager.is_ready("m") is True
+    assert manager.verify_model("face") is False
+    assert manager.get_download_state("m")["status"] == "pending"
 
 
 def test_initial_download_and_manual_override(tmp_path, monkeypatch):

@@ -196,9 +196,17 @@ class Photo(Base):
     albums = relationship("Album", secondary="album_photos", back_populates="photos")
     metadata_info = relationship("PhotoMetadata", uselist=False, back_populates="photo", cascade="all, delete-orphan")
     faces = relationship("Face", back_populates="photo", cascade="all, delete-orphan")
-    image_description = relationship("ImageDescription", uselist=False, back_populates="photo", cascade="all, delete-orphan")
+    image_description_record = relationship("ImageDescription", uselist=False, back_populates="photo", cascade="all, delete-orphan")
     color_info = relationship("PhotoColor", uselist=False, back_populates="photo", cascade="all, delete-orphan")
     tags = relationship("PhotoTag", secondary="photo_tag_relations", backref="photos")
+
+    @property
+    def image_description(self):
+        """Coalesced description and score projection shared by all readers."""
+        analysis = getattr(self, "analysis", None)
+        if analysis is not None:
+            return analysis
+        return None
 
     @property
     def album_ids(self):
