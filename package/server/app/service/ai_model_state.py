@@ -88,8 +88,13 @@ def model_wait_reason(snapshot, task_type):
     ):
         return f"{WAIT_PREFIX}AI 服务暂不可达，恢复后自动继续"
     models = {m["id"]: m for m in snapshot.get("models", [])}
-    for dependency in DEPENDENCIES.get(task_type, ()):
+    dependencies = DEPENDENCIES.get(task_type, ())
+    if task_type == TaskType.VISUAL_DESCRIPTION and "photo_vlm" in snapshot.get("tasks", {}):
+        dependencies = ("photo_vlm", "photo_score", "embedding-chinese-clip-vit-b16")
+    for dependency in dependencies:
         selection = snapshot.get("tasks", {}).get(dependency, {}).get("selected")
+        if dependency == "embedding-chinese-clip-vit-b16":
+            selection = dependency
         model = models.get(selection)
         # Older services without the catalog keep their existing API behaviour.
         if not model or model.get("status") == "ready":

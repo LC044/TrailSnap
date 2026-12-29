@@ -5,42 +5,17 @@ import sys
 import os
 import subprocess
 import shutil
+import socket
 import re
 from pathlib import Path
 import httpx
 from app.config import settings
+from app.services.photo_device import _available_cpu_count
 from app.services.desktop_device import record_session
 from app.services.onnx_providers import desktop_npu_device
 from app.services.unified_model_manager import ai_model_manager
 
 logger = logging.getLogger(__name__)
-
-
-def _available_cpu_count(cgroup_root: Path = Path("/sys/fs/cgroup")) -> int:
-    """Count CPUs available to this container, including a cgroup quota."""
-    counts = [max(1, os.cpu_count() or 1)]
-    if hasattr(os, "sched_getaffinity"):
-        try:
-            counts.append(max(1, len(os.sched_getaffinity(0))))
-        except OSError:
-            pass
-
-    quota_files = (
-        (cgroup_root / "cpu.max", None),
-        (cgroup_root / "cpu/cpu.cfs_quota_us", cgroup_root / "cpu/cpu.cfs_period_us"),
-    )
-    for quota_path, period_path in quota_files:
-        try:
-            if period_path is None:
-                quota, period = quota_path.read_text().split()[:2]
-            else:
-                quota, period = quota_path.read_text().strip(), period_path.read_text().strip()
-            if quota != "max" and int(quota) > 0 and int(period) > 0:
-                counts.append(max(1, int(quota) // int(period)))
-                break
-        except (OSError, ValueError, IndexError):
-            continue
-    return max(1, min(counts))
 
 
 def _llama_thread_count() -> int:
@@ -67,7 +42,8 @@ class LLMModelNotReadyError(ValueError):
 
 
 class LLMProcessManager:
-    def __init__(self):
+    def __init__(self, task="llm"):
+        self.task = task
         self.process = None
         self.last_access_time = time.time()
         self.port = settings.LLM_SERVER_PORT
@@ -85,11 +61,11 @@ class LLMProcessManager:
 
     def _get_resolved_model_path(self) -> tuple[str, str]:
         # If user explicitly set LLM_MODEL_PATH in env, use it directly
-        if settings.LLM_MODEL_PATH and os.path.exists(settings.LLM_MODEL_PATH):
+        if self.task == "llm" and settings.LLM_MODEL_PATH and os.path.exists(settings.LLM_MODEL_PATH):
             return settings.LLM_MODEL_PATH, ""
             
-        spec = ai_model_manager.get_selected_spec("llm")
-        base = ai_model_manager.get_model_dir("llm", task=True)
+        spec = ai_model_manager.get_selected_spec(self.task)
+        base = ai_model_manager.get_model_dir(self.task, task=True)
         gguf_files = [base / item for item in spec.get("requiredFiles", []) if item.endswith(".gguf")]
         model_path = next((item for item in gguf_files if "mmproj" not in item.name.lower()), None)
         mmproj = next((item for item in gguf_files if "mmproj" in item.name.lower()), None)
@@ -99,8 +75,9 @@ class LLMProcessManager:
         self.last_access_time = time.time()
         
         # Ensure model is downloaded and ready
-        if not settings.LLM_MODEL_PATH and not ai_model_manager.is_ready("llm"):
-            state = ai_model_manager.get_download_state("llm", task=True)
+        external = self.task == "llm" and bool(settings.LLM_MODEL_PATH)
+        if not external and not ai_model_manager.is_ready(self.task):
+            state = ai_model_manager.get_download_state(self.task, task=True)
             if state["status"] == "pending":
                 ai_model_manager.trigger_download(state["model_id"])
                 state = {**state, "status": "downloading"}
@@ -111,7 +88,7 @@ class LLMProcessManager:
             raise ValueError("LLM model file (.gguf) not found in the downloaded directory.")
             
         async with self.lock:
-            selected_model_id = "external" if settings.LLM_MODEL_PATH else ai_model_manager.get_selected_id("llm")
+            selected_model_id = "external" if external else ai_model_manager.get_selected_id(self.task)
             # Check if process is already running
             if self.process is not None and self.process.poll() is None:
                 if self.active_model_id == selected_model_id:
@@ -123,6 +100,10 @@ class LLMProcessManager:
                 )
                 await self._stop_unlocked()
             
+            if self.task == "photo_vlm":
+                with socket.socket() as sock:
+                    sock.bind(("127.0.0.1", 0))
+                    self.port = sock.getsockname()[1]
             logger.info(f"Starting llama.cpp server subprocess on port {self.port} with model {resolved_path}...")
             # Docker resolves llama-server from PATH; desktop passes the path
             # detected or installed by the Tauri shell.
@@ -153,12 +134,15 @@ class LLMProcessManager:
             command.extend([
                 "--host", "127.0.0.1",
                 "--port", str(self.port),
-                "--image-min-tokens", "1024",
-                "--image-max-tokens", "2048",
-                "-c", "8192",
-                "-n", "1024",
                 "--no-webui",
             ])
+            if self.task == "photo_vlm":
+                command.extend(["--jinja", "-rea", "off", "-c", "2048", "--cache-ram", "0"])
+                if settings.LLM_BACKEND != "vulkan":
+                    command.extend(["--parallel", "1"])
+            else:
+                command.extend(["--image-min-tokens", "1024", "--image-max-tokens", "2048",
+                                "-c", "8192", "-n", "1024"])
             if not npu and settings.LLM_BACKEND == "vulkan":
                 try:
                     vulkan = self._llama_vulkan_executable()
@@ -369,3 +353,4 @@ class LLMProcessManager:
                     await self.stop()
 
 llm_manager = LLMProcessManager()
+photo_manager = LLMProcessManager("photo_vlm")

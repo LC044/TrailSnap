@@ -18,6 +18,7 @@ def test_desktop_sidecar_exposes_complete_ai_routes():
         "/classification/",
         "/embedding/text",
         "/embedding/image",
+        "/photo/analyze",
         "/v1/{path}",
         "/ai/models",
         "/emotion/",

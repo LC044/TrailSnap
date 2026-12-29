@@ -8,6 +8,8 @@ live in ``app/model_catalog.json``.
 from __future__ import annotations
 
 import copy
+import hashlib
+from functools import lru_cache
 import json
 import logging
 import os
@@ -17,10 +19,25 @@ from pathlib import Path
 from typing import Any
 
 from app.config import settings
+from app.services.photo_device import recommended_vision
 from app.services.model_manager import model_manager as runtime_model_manager
 
 
 logger = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=32)
+def _file_digest(path, size, mtime_ns):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verified(path, digest):
+    try:
+        stat = path.stat()
+        return _file_digest(path, stat.st_size, stat.st_mtime_ns) == digest
+    except OSError:
+        return False
 
 
 class UnifiedModelManager:
@@ -43,6 +60,10 @@ class UnifiedModelManager:
         self._catalog = self._load_json(self.catalog_path)
         self._models = {item["id"]: item for item in self._catalog.get("models", [])}
         self._validate_catalog()
+        if "photo_vlm" in self._catalog["tasks"]:
+            choice = recommended_vision(settings.LLM_BACKEND)
+            if choice in self._models:
+                self._catalog["tasks"]["photo_vlm"]["default"] = choice
         self._selections = self._load_selections()
         self.refresh_statuses()
 
@@ -70,6 +91,8 @@ class UnifiedModelManager:
                 relative_path = Path(relative)
                 if relative_path.is_absolute() or ".." in relative_path.parts:
                     raise ValueError(f"模型 {model_id} 的 requiredFiles 路径非法")
+            if not set(spec.get("sha256", {})).issubset(spec["requiredFiles"]):
+                raise ValueError(f"模型 {model_id} 包含未声明的校验文件")
             for source in spec.get("sources", []):
                 subdir = Path(source.get("localSubdir", ""))
                 if not source.get("repoId") or subdir.is_absolute() or ".." in subdir.parts:
@@ -221,7 +244,9 @@ class UnifiedModelManager:
         spec = self.get_spec(model_id)
         base = self.get_model_dir(model_id)
         required = spec.get("requiredFiles", [])
-        return base.is_dir() and bool(required) and all((base / item).is_file() for item in required)
+        return (base.is_dir() and bool(required)
+                and all((base / item).is_file() for item in required)
+                and all(verified(base / item, sha) for item, sha in spec.get("sha256", {}).items()))
 
     def require_ready(self, task: str) -> dict[str, Any]:
         model_id = self.get_selected_id(task)
@@ -288,11 +313,13 @@ class UnifiedModelManager:
     def get_download_state(self, model_or_task: str, *, task: bool = False) -> dict[str, str | None]:
         """Return a stable readiness state for API and lifecycle decisions."""
         model_id = self.get_selected_id(model_or_task) if task else self._resolve_model_id(model_or_task)
-        if self.is_ready(model_id):
-            with self._lock:
+        ready = self.is_ready(model_id)
+        with self._lock:
+            if ready:
                 self._status[model_id] = "ready"
                 self._errors[model_id] = None
-        with self._lock:
+            elif self._status.get(model_id) == "ready":
+                self._status[model_id] = "pending"
             return {
                 "model_id": model_id,
                 "status": self._status.get(model_id, "pending"),
@@ -346,6 +373,11 @@ class UnifiedModelManager:
                 with self._lock:
                     self._status[model_id] = "downloading"
                     self._errors[model_id] = None
+                for filename, sha in spec.get("sha256", {}).items():
+                    path = base / filename
+                    if path.is_file() and not verified(path, sha):
+                        # Preserve a corrupt copy and force the SDK to fetch fresh bytes.
+                        path.replace(path.with_suffix(path.suffix + ".invalid"))
                 sources = spec.get("sources") or [spec]
                 for source in sources:
                     repo_id = source.get("repoId")
@@ -358,6 +390,8 @@ class UnifiedModelManager:
                     self._download_snapshot(repo_id, target, merged)
                 if not self.is_ready(model_id):
                     missing = [item for item in spec.get("requiredFiles", []) if not (base / item).is_file()]
+                    if not missing:
+                        raise RuntimeError("模型文件 SHA-256 校验失败，请重新下载")
                     raise RuntimeError(f"下载完成但缺少必要文件：{', '.join(missing)}")
                 with self._lock:
                     self._status[model_id] = "ready"
@@ -412,6 +446,10 @@ class UnifiedModelManager:
             and self.get_spec(model_id).get("autoDownload", True)
             and not self.is_ready(model_id)
         ]
+        if "photo_score" in self._selections:
+            encoder = "embedding-chinese-clip-vit-b16"
+            if not self.is_ready(encoder):
+                selected_ids.append(encoder)
         pending_ids = [
             model_id
             for model_id in dict.fromkeys(self._pending_selections.values())

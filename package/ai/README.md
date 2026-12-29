@@ -99,7 +99,7 @@ python scripts/prepare_chinese_clip.py --checkpoint <上游checkpoint目录> --o
 
 ## LLM 模型安装
 
-TrailSnap 内置 AI 连接使用 MiniCPM-V-4_7-Q4_K_M 多模态模型，需要安装 llama.cpp。
+内置照片分析使用 TrailSnap Vision 生成描述和旁白，PhotoScore 单独评分。聊天默认使用 MiniCPM-V-4_7-Q4_K_M。两个生成任务均需安装 llama.cpp。
 
 TrailSnap 桌面版在首次下载或使用本地大模型时自动准备 llama-server，Docker 镜像内置
 CPU 版 llama-server。两处托管版本均为 llama.cpp b12651。以下安装步骤适用于独立部署。
@@ -174,7 +174,30 @@ brew install ffmpeg
 
 ### 模型下载
 
-llama.cpp 安装完成后，启动 AI 服务时会自动下载 MiniCPM-V-4_7-Q4_K_M 模型（含视觉投影文件约 1.8GB）。
+首次启动 AI 服务时，若尚未保存照片模型选择，服务会根据自身可用资源选择一个版本，另行下载评分头和中文 CLIP 编码器。聊天模型独立下载。可在设置中的“大模型与文案”切换照片模型，选择会保存在 AI 配置文件中。已保存的选择在重启后继续生效。
+
+| 用途 | ModelScope 仓库 | 固定版本 | 权重下载量 |
+| --- | --- | --- | --- |
+| 低功耗设备、普通 NAS | [Vision 0.8B](https://modelscope.cn/models/SiYuan044/TrailSnap-Vision-0.8B-GGUF) | v2.1.0 | 786 MB |
+| 高性能设备 | [Vision 2B](https://modelscope.cn/models/SiYuan044/TrailSnap-Vision-2B-GGUF) | v2.1.0 | 2.09 GB |
+| 质量与回忆评分 | [PhotoScore](https://modelscope.cn/models/SiYuan044/TrailSnap-PhotoScore-ONNX) | v1.0.0 | 0.93 MB |
+
+默认选择 2B 需至少 8 GiB 内存，并满足以下任一条件。
+
+- 可用逻辑 CPU 至少 8 个。
+- 使用默认或 CUDA 后端，且 nvidia-smi 检测到至少一张显存不低于 4096 MiB 的显卡。
+
+Linux 会计入 cgroup 内存和 CPU 配额。上述条件是选型经验值。核显、Vulkan 设备按 CPU 和内存判断。多数 6 线程 CPU NAS 会选用 0.8B。
+
+`POST /photo/analyze` 接收 `{"image":"<base64>"}`，将图片长边限制在 448 像素。模型只生成 description 和 narrative。接口另返回 quality_score、memory_score 和两项模型版本。质量分是训练分布中的百分位（0–100），回忆分使用 P0 双输出头的第二列。重跑内置分析会保留已有回忆分和标签，更新质量分并清除旧评分原因。已有照片不会自动重算。外部分析连接继续使用六字段协议。
+
+PhotoScore 只接受指定 Chinese-CLIP ViT-B/16 视觉权重生成的 512 维 L2 归一化向量。搜索切换为 B/32 时，评分仍需保留中文 CLIP 文件。评分包大小不含此依赖。
+
+### 发布与回滚
+
+每个仓库使用独立的版本标签，`manifest.json` 记录仓库、版本和权重 SHA-256。发布新版本时只上传推理文件、配置、许可和模型说明，核对远端权重后打新标签，保留历史标签。同步更新 `app/model_catalog.json` 的 revision、localDir、sha256、文件清单、展示名称和大小。升级后按版本目录下载，读取前校验权重。回滚时恢复旧目录条目并重启 AI 服务。调整提示词、图像预处理或评分输出顺序时，需同时更新 `app/routers/photo.py` 与对应测试。
+
+### 手动下载聊天模型
 
 如需手动下载：
 ```bash
