@@ -59,25 +59,25 @@ def test_two_fields_and_resize():
     assert photo.Caption(description="画面", narrative="旁白").description == "画面"
 
 
-def test_scoring_with_other_search_encoder(monkeypatch):
-    class Encoder:
-        def encode_image(self, images):
-            return np.eye(1, 512)
+def test_scoring_reuses_vectors_and_preserves_failed_positions(monkeypatch):
+    from app.services import photo_score as scoring
 
     class Head:
         def __init__(self, row):
             self.row = row
 
         def run(self, names, inputs):
-            assert names == ["scores"] and inputs["embedding"].dtype == np.float32
+            assert names == ["scores"] and inputs["embedding"].shape == (1, 512)
             return [np.array([self.row])]
 
-    monkeypatch.setattr(photo, "verified", lambda *_: True)
-    monkeypatch.setattr(photo.catalog, "get_selected_id", lambda _: "embedding-clip-vit-b32")
-    models = {"photo_encoder": Encoder(), "photo_score": [Head([93, .9, .01, 1]), Head([12, 67])]}
-    monkeypatch.setattr(photo.model_manager, "get_model", models.__getitem__)
-    assert photo.score(None) == (93, 67)
-
+    monkeypatch.setattr(scoring.catalog, "require_ready", lambda _: {"revision": "v1.0.0"})
+    monkeypatch.setattr(scoring.model_manager, "get_model", lambda _: [Head([93, .9, .01, 1]), Head([12, 67])])
+    vectors = [[], np.eye(1, 512)[0], [0] * 512]
+    with pytest.raises(ValueError):
+        scoring.score_vectors("clip-ViT-B-32", vectors)
+    a, b, c = scoring.score_vectors(scoring.ENCODER, vectors)
+    assert a is None and c is None
+    assert (b.quality_score, b.memory_score, b.rank_score) == (93, 67, 1)
 
 
 def test_initial_download_and_manual_override(tmp_path, monkeypatch):

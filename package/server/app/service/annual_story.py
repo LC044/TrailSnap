@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session, joinedload, load_only
 from app.core.config_manager import config_manager
 from app.crud.face import group_album_identities
 from app.db.models.face import Face, FaceIdentity
-from app.db.models.image_description import ImageDescription
+from app.db.models.image_score import PhotoAnalysis
 from app.db.models.photo import FileType, ImageType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.photo_color import PhotoColor
@@ -391,9 +391,9 @@ def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, A
                 PhotoMetadata.city, PhotoMetadata.province, PhotoMetadata.latitude, PhotoMetadata.longitude,
                 PhotoMetadata.make, PhotoMetadata.model, PhotoMetadata.shooting_params,
             ),
-            joinedload(Photo.image_description).load_only(
-                ImageDescription.tags, ImageDescription.description, ImageDescription.narrative,
-                ImageDescription.quality_score, ImageDescription.memory_score,
+            joinedload(Photo.analysis).load_only(
+                PhotoAnalysis.tags, PhotoAnalysis.description, PhotoAnalysis.narrative,
+                PhotoAnalysis.quality_score, PhotoAnalysis.memory_score,
             ),
             joinedload(Photo.color_info).load_only(PhotoColor.dominant_colors),
         )
@@ -414,7 +414,7 @@ def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, A
     photos: List[Dict[str, Any]] = []
     for photo in image_rows:
         meta = photo.metadata_info
-        desc_row = photo.image_description
+        desc_row = photo.analysis
         color_row = photo.color_info
         dt = photo.photo_time or start
         city = (getattr(meta, "city", None) or "").strip()
@@ -1036,18 +1036,18 @@ def build_annual_wall(db: Session, user_id: Any, year: int) -> Optional[Dict[str
     if total_images <= 0:
         return None
 
-    quality = ImageDescription.quality_score
-    memory = ImageDescription.memory_score
+    quality = PhotoAnalysis.quality_score
+    memory = PhotoAnalysis.memory_score
     score_expr = func.coalesce(quality, 0.0) * 0.45 + func.coalesce(memory, 0.0) * 0.55
     columns = [
         Photo.id, Photo.photo_time, Photo.width, Photo.height,
-        PhotoMetadata.city, ImageDescription.description, ImageDescription.narrative,
-        ImageDescription.tags, quality, memory, Photo.image_type,
+        PhotoMetadata.city, PhotoAnalysis.description, PhotoAnalysis.narrative,
+        PhotoAnalysis.tags, quality, memory, Photo.image_type,
     ]
     base = (
         db.query(*columns)
         .outerjoin(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
-        .outerjoin(ImageDescription, ImageDescription.photo_id == Photo.id)
+        .outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
         .filter(*base_filters)
     )
     preferred = and_(
@@ -1813,7 +1813,7 @@ def _year_brief(db: Session, user_id: Any, year: int) -> Dict[str, Any]:
 
 def _day_frames(db: Session, user_id: Any, year: int, *, diversify: bool = False, locations: Optional[list] = None) -> Dict[str, Dict[str, Any]]:
     """One ranked thumbnail per month/day. Do not decode a whole wall for a five-frame strip."""
-    score = func.coalesce(ImageDescription.memory_score, 0) + func.coalesce(ImageDescription.quality_score, 0)
+    score = func.coalesce(PhotoAnalysis.memory_score, 0) + func.coalesce(PhotoAnalysis.quality_score, 0)
     camera = case((Photo.image_type == ImageType.CAMERA, 1), else_=0)
     day = func.date(Photo.photo_time)
     rank = func.row_number().over(
@@ -1824,7 +1824,7 @@ def _day_frames(db: Session, user_id: Any, year: int, *, diversify: bool = False
             Photo.id, Photo.photo_time, Photo.width, Photo.height, score.label("score"),
             camera.label("camera"), rank.label("position"), func.count().over(partition_by=day).label("volume"),
         )
-        .outerjoin(ImageDescription, ImageDescription.photo_id == Photo.id)
+        .outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
         .filter(
             Photo.owner_id == user_id, Photo.is_deleted.is_(False), Photo.is_public.is_(True),
             Photo.photo_time >= datetime(year, 1, 1), Photo.photo_time < datetime(year + 1, 1, 1),
@@ -1833,8 +1833,8 @@ def _day_frames(db: Session, user_id: Any, year: int, *, diversify: bool = False
         ).subquery()
     )
     rows = (
-        db.query(candidates, ImageDescription.description, ImageDescription.tags, ImageDescription.narrative)
-        .outerjoin(ImageDescription, ImageDescription.photo_id == candidates.c.id)
+        db.query(candidates, PhotoAnalysis.description, PhotoAnalysis.tags, PhotoAnalysis.narrative)
+        .outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == candidates.c.id)
         .filter(candidates.c.position <= 4)
         .order_by(
             (candidates.c.volume > BURST_DAY_THRESHOLD), candidates.c.camera.desc(),

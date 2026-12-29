@@ -620,8 +620,8 @@
               <p v-if="imageDescription.description" class="text-sm leading-7 text-gray-600 dark:text-gray-300">{{ imageDescription.description }}</p>
             </section>
             <div class="grid grid-cols-2 gap-3">
-              <div v-if="imageDescription.memory_score != null" class="ts-surface p-4"><p class="text-xs text-gray-500 dark:text-gray-400">回忆值</p><p class="mt-2 text-xl font-semibold">{{ imageDescription.memory_score }}</p></div>
-              <div v-if="imageDescription.quality_score != null" class="ts-surface p-4"><p class="text-xs text-gray-500 dark:text-gray-400">质量分</p><p class="mt-2 text-xl font-semibold">{{ imageDescription.quality_score }}</p></div>
+              <div v-if="imageDescription.memory_score != null" class="ts-surface p-4"><p class="text-xs text-gray-500 dark:text-gray-400">回忆值</p><p class="mt-2 text-xl font-semibold">{{ Number(imageDescription.memory_score).toFixed(1) }}</p></div>
+              <div v-if="imageDescription.quality_score != null" class="ts-surface p-4"><p class="text-xs text-gray-500 dark:text-gray-400">质量分</p><p class="mt-2 text-xl font-semibold">{{ Number(imageDescription.quality_score).toFixed(1) }}</p></div>
             </div>
             <section v-if="imageDescription.tags?.length" class="ts-surface p-4"><h3 class="mb-3 text-sm font-semibold">画面标签</h3><div class="flex flex-wrap gap-2"><span v-for="tag in imageDescription.tags" :key="tag" class="analysis-tag">{{ tag }}</span></div></section>
             <section v-if="imageDescription.reason" class="ts-surface p-4"><h3 class="mb-2 text-sm font-semibold">评分理由</h3><p class="text-sm leading-7 text-gray-600 dark:text-gray-300">{{ imageDescription.reason }}</p></section>

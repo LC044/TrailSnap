@@ -268,7 +268,7 @@ def cleanup_candidates(db, user, photos, config):
     candidates = {}
     if config.cleanup_mode == "quality":
         for photo in photos:
-            description = photo.image_description
+            description = getattr(photo, "analysis", None) or photo.image_description
             if description is None:
                 continue
             score = (description.memory_score or 0) + (description.quality_score or 0)

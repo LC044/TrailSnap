@@ -21,7 +21,7 @@ from app.schemas import photo as schemas
 from app.crud import task as crud_task
 from app.schemas.task import TaskResponse
 from app.db.models.cluster import ImageCluster, PhotoCluster
-from app.db.models.image_description import ImageDescription as ImageDescriptionModel
+from app.db.models.image_score import PhotoAnalysis
 from app.schemas.image_description import ImageDescription as ImageDescriptionSchema
 
 class DuplicatePhotoGroup(BaseModel):
@@ -288,8 +288,8 @@ def get_similar_task_result(
             if not photo_ids:
                 should_delete = True
             else:
-                photos_query = db.query(Photo, ImageDescriptionModel).outerjoin(
-                    ImageDescriptionModel, Photo.id == ImageDescriptionModel.photo_id
+                photos_query = db.query(Photo, PhotoAnalysis).outerjoin(
+                    PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id
                 ).filter(
                     Photo.id.in_(photo_ids),
                     Photo.owner_id == current_user.id
@@ -374,12 +374,11 @@ def get_photos_for_cleanup(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    # Join with ImageDescription to access scores
-    query = db.query(Photo).join(ImageDescriptionModel, Photo.id == ImageDescriptionModel.photo_id).filter(Photo.owner_id == current_user.id, Photo.is_deleted == False)
+    query = db.query(Photo).join(PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id).filter(Photo.owner_id == current_user.id, Photo.is_deleted == False)
 
     # Calculate score: memory_score + quality_score
     # We use coalesce to treat nulls as 0
-    score_expr = func.coalesce(ImageDescriptionModel.memory_score, 0) + func.coalesce(ImageDescriptionModel.quality_score, 0)
+    score_expr = func.coalesce(PhotoAnalysis.memory_score, 0) + func.coalesce(PhotoAnalysis.quality_score, 0)
 
     if sort_by == "desc":
         query = query.order_by(score_expr.desc())

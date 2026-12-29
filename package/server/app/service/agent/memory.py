@@ -16,7 +16,7 @@ from app.db.session import SessionLocal
 from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import Photo
 from app.db.models.photo_metadata import PhotoMetadata
-from app.db.models.image_description import ImageDescription
+from app.db.models.image_score import PhotoAnalysis
 from app.db.models.image_vector import ImageVector
 from app.crud import agent as agent_crud
 
@@ -177,9 +177,9 @@ def build_memory_prompt(db: Session, user_id: str, user_input: Optional[str] = N
 def _fetch_photo_snapshot(db: Session, user_id: str, photo_id: str) -> Optional[Dict[str, Any]]:
     """校验并抓取一张照片的元数据快照。"""
     row = (
-        db.query(Photo, PhotoMetadata, ImageDescription)
+        db.query(Photo, PhotoMetadata, PhotoAnalysis)
         .outerjoin(PhotoMetadata, Photo.id == PhotoMetadata.photo_id)
-        .outerjoin(ImageDescription, Photo.id == ImageDescription.photo_id)
+        .outerjoin(PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id)
         .filter(
             Photo.id == photo_id,
             Photo.owner_id == user_id,

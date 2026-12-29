@@ -446,10 +446,6 @@ class UnifiedModelManager:
             and self.get_spec(model_id).get("autoDownload", True)
             and not self.is_ready(model_id)
         ]
-        if "photo_score" in self._selections:
-            encoder = "embedding-chinese-clip-vit-b16"
-            if not self.is_ready(encoder):
-                selected_ids.append(encoder)
         pending_ids = [
             model_id
             for model_id in dict.fromkeys(self._pending_selections.values())

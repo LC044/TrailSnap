@@ -14,7 +14,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models.image_description import ImageDescription
+from app.db.models.image_score import PhotoAnalysis
 from app.db.models.image_vector import ImageVector
 from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import Photo
@@ -55,11 +55,11 @@ def _fetch_day_candidates(
             Photo.id,
             Photo.photo_time,
             ImageVector.embedding,
-            ImageDescription.memory_score,
-            ImageDescription.quality_score,
+            PhotoAnalysis.memory_score,
+            PhotoAnalysis.quality_score,
         )
         .join(ImageVector, ImageVector.photo_id == Photo.id)
-        .outerjoin(ImageDescription, ImageDescription.photo_id == Photo.id)
+        .outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
         .where(
             Photo.owner_id == user_id,
             Photo.is_deleted.is_(False), visible_photo(),

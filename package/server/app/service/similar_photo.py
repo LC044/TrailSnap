@@ -7,7 +7,7 @@ from typing import List, Dict, Any
 from sklearn.cluster import AgglomerativeClustering
 from app.db.models.image_vector import ImageVector
 from app.db.models.photo import Photo
-from app.db.models.image_description import ImageDescription
+from app.db.models.image_score import PhotoAnalysis
 from app.service.media_urls import thumbnail_url
 
 class SimilarPhotoService:
@@ -77,8 +77,8 @@ class SimilarPhotoService:
         for p_ids in similar_groups:
             # Fetch photo details
             photos_stmt = (
-                select(Photo, ImageDescription)
-                .outerjoin(ImageDescription, Photo.id == ImageDescription.photo_id)
+                select(Photo, PhotoAnalysis)
+                .outerjoin(PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id)
                 .where(Photo.id.in_(p_ids))
             )
             photos = self.db.execute(photos_stmt).all()

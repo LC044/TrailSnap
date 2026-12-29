@@ -101,8 +101,8 @@ class ModelManager:
     def release_except(self, family):
         """Called only after the request coordinator drains the previous family."""
         def keep(name):
-            if family == 'photo':
-                return name in ('photo_score', 'photo_encoder', 'clip_image')
+            if name == 'photo_score':
+                return family == 'embedding'
             if family == 'classification':
                 return name.startswith('yolo_photo_cls_')
             if family == 'embedding':

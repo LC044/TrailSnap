@@ -1,4 +1,8 @@
+import asyncio
 import logging
+from app.desktop_response import BaseResponse, success
+from app.services.photo_score import score_vectors, Score, ENCODER
+from app.services.unified_model_manager import verified
 import traceback
 
 from fastapi import APIRouter, HTTPException, Response
@@ -17,6 +21,7 @@ class TextEmbeddingRequest(BaseModel):
 
 class ImageEmbeddingRequest(BaseModel):
     images: List[str]
+    include_scores: bool = False
     model: str | None = None
 
 @router.post("/text", response_model=List[List[float]])
@@ -52,7 +57,27 @@ async def embed_texts(request: TextEmbeddingRequest, response: Response = None):
     finally:
         embedding_admission.release()
 
-@router.post("/image", response_model=List[List[float]])
+class ScoredBatch(BaseModel):
+    embeddings: list[list[float]]
+    scores: list[Score | None]
+
+
+class ScoreRequest(BaseModel):
+    model: str
+    vectors: list[list[float]]
+
+
+@router.post("/score")
+async def score_embeddings(request: ScoreRequest) -> BaseResponse[list[Score | None]]:
+    if request.model != ENCODER or not 1 <= len(request.vectors) <= 256:
+        raise HTTPException(422, "评分需要 1 到 256 个中文 CLIP 向量")
+    try:
+        return success(await asyncio.to_thread(score_vectors, request.model, request.vectors))
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@router.post("/image", response_model=List[List[float]] | BaseResponse[ScoredBatch])
 async def embed_images(request: ImageEmbeddingRequest, response: Response = None):
     """
     Generate embeddings for multiple images using the loaded CLIP model.
@@ -71,6 +96,17 @@ async def embed_images(request: ImageEmbeddingRequest, response: Response = None
             raise HTTPException(status_code=409, detail="等待 AI 模型：编码期间模型已切换，请重试")
         if response is not None:
             response.headers["X-Embedding-Model"] = selected
+        if request.include_scores:
+            scores = [None] * len(embeddings)
+            if selected == ENCODER:
+                try:
+                    visual = ai_model_manager.get_model_dir("embedding", task=True) / "image/visual.onnx"
+                    if not verified(visual, "6eb434881e93d3e2ccc828f61c4ba78c6e3992f31b136715b56912a2f4d109e0"):
+                        raise ValueError("中文 CLIP 权重不匹配")
+                    scores = await asyncio.to_thread(score_vectors, selected, embeddings)
+                except Exception:
+                    logging.exception("PhotoScore failed, returning original embeddings")
+            return success(ScoredBatch(embeddings=embeddings, scores=scores))
         return embeddings
     except HTTPException:
         raise

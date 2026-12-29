@@ -264,7 +264,7 @@ def materialize(db, plan, user, config):
             query = query.filter(Photo.id > UUID(cursor))
         from app.db.models.face import Face
         rows = query.options(selectinload(Photo.metadata_info), selectinload(Photo.tags),
-            selectinload(Photo.faces).selectinload(Face.identity), selectinload(Photo.image_description)).order_by(Photo.id).limit(BATCH).all()
+            selectinload(Photo.faces).selectinload(Face.identity), selectinload(Photo.analysis)).order_by(Photo.id).limit(BATCH).all()
         if not rows:
             break
         for photo, group_id, key in rows:
@@ -272,11 +272,11 @@ def materialize(db, plan, user, config):
             if group_id and not photo.is_deleted:
                 candidates[photo.id] = {"group": str(group_id), "group_id": group_id,
                     "md5": key if config.cleanup_mode == "duplicate" else None, "label": "重复照片" if config.cleanup_mode == "duplicate" else "与代表图相似"}
-            elif config.cleanup_mode == "quality" and not photo.is_deleted and photo.image_description:
-                score = (photo.image_description.memory_score or 0) + (photo.image_description.quality_score or 0)
+            elif config.cleanup_mode == "quality" and not photo.is_deleted and photo.analysis:
+                score = (photo.analysis.memory_score or 0) + (photo.analysis.quality_score or 0)
                 if score <= config.quality_max:
                     candidates[photo.id] = {"group": "quality", "label": f"评分 {score:g}",
-                        "quality_score": photo.image_description.quality_score or 0, "memory_score": photo.image_description.memory_score or 0}
+                        "quality_score": photo.analysis.quality_score or 0, "memory_score": photo.analysis.memory_score or 0}
             if candidates:
                 item = item_for_photo(db, user, photo, config, 0, set(), candidates, None)
                 item.plan_id = plan.id

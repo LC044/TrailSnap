@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.crud.photo_visibility import visible_photo
 from app.db.models.face import Face, FaceIdentity
+from app.db.models.image_score import PhotoAnalysis
 from app.db.models.image_description import ImageDescription
 from app.db.models.memory import (
     Memory,
@@ -554,8 +555,8 @@ def _fingerprint(photo_ids: list[UUID]) -> str:
 
 def _choose_cover(db: Session, photo_ids: list[UUID]) -> UUID:
     scored = (
-        db.query(ImageDescription.photo_id, ImageDescription.memory_score, ImageDescription.quality_score)
-        .filter(ImageDescription.photo_id.in_(photo_ids)).all()
+        db.query(PhotoAnalysis.photo_id, PhotoAnalysis.memory_score, PhotoAnalysis.quality_score)
+        .filter(PhotoAnalysis.photo_id.in_(photo_ids)).all()
     )
     if not scored:
         return photo_ids[0]

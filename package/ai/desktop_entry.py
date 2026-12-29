@@ -55,6 +55,7 @@ def main() -> None:
             "/classification/",
             "/embedding/text",
             "/embedding/image",
+            "/embedding/score",
             "/photo/analyze",
             "/v1/{path}",
             "/ai/models",

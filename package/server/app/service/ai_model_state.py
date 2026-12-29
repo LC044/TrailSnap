@@ -33,6 +33,7 @@ DEPENDENCIES = {
     TaskType.RECOGNIZE_FACE: ("face",),
     TaskType.OCR: ("ocr",),
     TaskType.IMAGE_EMBEDDING: ("embedding",),
+    TaskType.IMAGE_SCORE: ("photo_score",),
     TaskType.CLASSIFY_IMAGE_CLIP: ("embedding",),
     TaskType.RECOGNIZE_TICKET: ("ticket", "ocr"),
     TaskType.VISUAL_DESCRIPTION: ("llm",),
@@ -90,11 +91,9 @@ def model_wait_reason(snapshot, task_type):
     models = {m["id"]: m for m in snapshot.get("models", [])}
     dependencies = DEPENDENCIES.get(task_type, ())
     if task_type == TaskType.VISUAL_DESCRIPTION and "photo_vlm" in snapshot.get("tasks", {}):
-        dependencies = ("photo_vlm", "photo_score", "embedding-chinese-clip-vit-b16")
+        dependencies = ("photo_vlm",)
     for dependency in dependencies:
         selection = snapshot.get("tasks", {}).get(dependency, {}).get("selected")
-        if dependency == "embedding-chinese-clip-vit-b16":
-            selection = dependency
         model = models.get(selection)
         # Older services without the catalog keep their existing API behaviour.
         if not model or model.get("status") == "ready":

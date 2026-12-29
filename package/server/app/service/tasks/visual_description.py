@@ -29,8 +29,6 @@ class BuiltinAnalysis(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, strict=True)
     description: str = Field(min_length=1)
     narrative: str = Field(min_length=1)
-    quality_score: float = Field(ge=0, le=100)
-    memory_score: float = Field(ge=0, le=100)
 
 
 async def analyze_builtin(settings, image):
@@ -536,17 +534,14 @@ class VisualDescriptionStrategy(BaseTaskStrategy):
                 db.rollback()
                 return {'status': 'skipped', 'reason': 'already processed'}
 
-        if existing is not None and "quality_score" not in result:
+        if existing is not None and "beauty_score" in result:
             db.delete(existing)
             db.flush()
             existing = None
         desc = existing or ImageDescription(photo_id=photo.id)
         desc.description = result["description"]
         desc.narrative = result["narrative"].strip()
-        if "quality_score" in result:
-            desc.quality_score = result["quality_score"]
-            if desc.memory_score is None:
-                desc.memory_score = result["memory_score"]
+        if "beauty_score" not in result:
             # CLIP owns classification. Keep historical tags, clear stale score explanations.
             if desc.tags is None:
                 desc.tags = []

@@ -179,8 +179,10 @@ brew install ffmpeg
 | 用途 | ModelScope 仓库 | 固定版本 | 权重下载量 |
 | --- | --- | --- | --- |
 | 低功耗设备、普通 NAS | [Vision 0.8B](https://modelscope.cn/models/SiYuan044/TrailSnap-Vision-0.8B-GGUF) | v2.1.0 | 786 MB |
-| 高性能设备 | [Vision 2B](https://modelscope.cn/models/SiYuan044/TrailSnap-Vision-2B-GGUF) | v2.1.0 | 2.09 GB |
+| 高性能设备 | [Vision 2B](https://modelscope.cn/models/SiYuan044/TrailSnap-Vision-2B-GGUF) | v2.1.1 | 1.70 GB |
 | 质量与回忆评分 | [PhotoScore](https://modelscope.cn/models/SiYuan044/TrailSnap-PhotoScore-ONNX) | v1.0.0 | 0.93 MB |
+
+2B v2.1.1 使用 Q5_K_M 语言权重与 Q6_K 视觉权重。需要 F16 视觉权重时可回滚至 v2.1.0。0.8B 仍使用 F16 视觉权重。
 
 默认选择 2B 需至少 8 GiB 内存，并满足以下任一条件。
 
@@ -189,9 +191,13 @@ brew install ffmpeg
 
 Linux 会计入 cgroup 内存和 CPU 配额。上述条件是选型经验值。核显、Vulkan 设备按 CPU 和内存判断。多数 6 线程 CPU NAS 会选用 0.8B。
 
-`POST /photo/analyze` 接收 `{"image":"<base64>"}`，将图片长边限制在 448 像素。模型只生成 description 和 narrative。接口另返回 quality_score、memory_score 和两项模型版本。质量分是训练分布中的百分位（0–100），回忆分使用 P0 双输出头的第二列。重跑内置分析会保留已有回忆分和标签，更新质量分并清除旧评分原因。已有照片不会自动重算。外部分析连接继续使用六字段协议。
+`POST /photo/analyze` 接收 `{"image":"<base64>"}`，将图片长边限制在 448 像素。模型只生成 description 和 narrative。接口还返回视觉模型名称。内置分析与评分互不等待。外部分析连接继续使用六字段协议。
 
-PhotoScore 只接受指定 Chinese-CLIP ViT-B/16 视觉权重生成的 512 维 L2 归一化向量。搜索切换为 B/32 时，评分仍需保留中文 CLIP 文件。评分包大小不含此依赖。
+`POST /embedding/image` 默认返回向量列表。传入 `include_scores: true` 时，返回 `data.embeddings` 和按输入位置对齐的 `data.scores`。新照片在 IMAGE_EMBEDDING 中直接复用本批向量，评分失败时保留向量并排队补算。质量分是训练分布中的百分位（0–100），回忆分来自 P0 双输出头的第二列。评分表还保存入选概率、淘汰概率、排序分、模型版本及向量修订号。查询优先使用新评分，缺失时回退到原描述表。
+
+升级数据库后自动为已有中文 CLIP 向量安排一次 IMAGE_SCORE。也可通过任务管理发起 IMAGE_SCORE，默认补齐缺失和过期记录，`force=true` 可重新评分。补算只向 `POST /embedding/score` 提交原向量和模型名，每批最多 256 条，无需读取照片或启动 VLM。模型升级时同步修改服务端 image_score.py 的 VERSION 并发起补算。
+
+PhotoScore 仅支持 Chinese-CLIP ViT-B/16 的 512 维 L2 归一化向量。B/32 用户需切换至中文 CLIP 并重建向量后才会产生新评分。评分包大小不含编码器。
 
 ### 发布与回滚
 

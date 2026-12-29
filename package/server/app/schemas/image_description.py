@@ -12,7 +12,7 @@ class ImageDescriptionBase(BaseModel):
     narrative: Optional[str] = None
 
 class ImageDescription(ImageDescriptionBase):
-    id: int
+    id: Optional[int] = None
     photo_id: UUID
     created_at: datetime
 
