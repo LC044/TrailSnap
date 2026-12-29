@@ -246,6 +246,7 @@ test('AC-04: PeopleList group album filter supports include intersection, exclud
     nextTick: async () => {},
     onMounted() {},
     onActivated() {},
+    onBeforeUnmount() {},
     onBeforeRouteLeave() {},
     useRoute: () => ({ query: { view: 'group' } }),
     useRouter: () => ({ push() {} }),
