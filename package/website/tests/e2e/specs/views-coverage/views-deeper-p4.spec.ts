@@ -74,8 +74,8 @@ const fakeStory = {
   },
   months,
   calendar: {
-    activeDays: 3,
-    days: ["2026-05-20", "2026-07-18", "2026-10-01"],
+    activeDays: 5,
+    days: ["2026-05-20", "2026-05-21", "2026-05-22", "2026-07-18", "2026-10-01"],
     bestDay: "05.20",
     bestDayCount: 18,
   },
@@ -343,11 +343,11 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     await page.locator("#rhythm .bar-col").nth(6).click({ force: true })
     await expect(page.locator("#rhythm .chart-readout")).toContainText("12 张")
 
-    // 03 时光日历：点亮 3 天，最亮的一天 05.20
+    // 03 时光日历：点亮 5 天（影像人格页需要 activeDays >= 5 才出现），最亮的一天 05.20
     await next.click()
     await expect(page.locator("#calendar")).toHaveClass(/is-active/)
     await expect(page.locator("#calendar")).toContainText("天留下了照片")
-    await expect(page.locator("#calendar .cal-cells .is-lit")).toHaveCount(3)
+    await expect(page.locator("#calendar .cal-cells .is-lit")).toHaveCount(5)
     await expect(page.locator("#calendar .cal-cells .is-best")).toHaveCount(1)
     await expect(page.locator("#calendar .cal-foot")).toContainText("05.20")
     await expect(page.locator("#calendar .cal-foot")).toContainText("18")
@@ -395,7 +395,7 @@ test.describe("AnnualReport 年度相册报告 @views-coverage", () => {
     expect(styleCount).toBeGreaterThanOrEqual(4)
     await page.locator(".poster-styles").hover()
     await page.mouse.wheel(0, 120)
-    await expect(page.locator(".poster-style.is-active")).toContainText("风格票根")
+    await expect(page.locator(".poster-style.is-active")).toContainText("年度票根")
     await page.keyboard.press("ArrowLeft")
     await expect(page.locator(".poster-style.is-active")).toContainText("经典海报")
     await page.locator('.poster-style .poster-thumb[data-thumb="midnight"]').click({ force: true })

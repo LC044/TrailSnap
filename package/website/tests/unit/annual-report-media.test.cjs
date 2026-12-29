@@ -217,6 +217,8 @@ test('annual report skips comparisons with no variation and sparse habit summari
   }) })
   assert.deepEqual(sections(1, [500, 0]), { rhythm: false, calendar: false, persona: false })
   assert.deepEqual(sections(2, [1, 1]), { rhythm: true, calendar: true, persona: false })
+  assert.deepEqual(sections(4, [1, 1]), { rhythm: true, calendar: true, persona: false })
+  assert.deepEqual(sections(5, [1, 1]), { rhythm: true, calendar: true, persona: true })
   assert.deepEqual(sections(8, [0, 12]), { rhythm: false, calendar: true, persona: true })
   assert.deepEqual(sections(36, [8, 30]), { rhythm: true, calendar: true, persona: true })
 })
