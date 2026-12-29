@@ -2282,3 +2282,47 @@ em{font-style:normal}
   .album-sheet .sheet-actions select {max-width:20vw}
   .album-sheet figcaption small {display:none}
 }
+
+.report-player .revisit {
+  background:radial-gradient(ellipse at 50% 75%,#263942,#0b1922 80%);
+  color:var(--paper);
+}
+.revisit-content {
+  display:flex;flex:1;min-height:0;width:100%;flex-direction:column;
+  align-items:center;justify-content:center;gap:clamp(14px,3.2dvh,38px);
+}
+.revisit-heading {text-align:center}
+.revisit-heading p {margin-top:10px;color:var(--paper-2);text-wrap:balance}
+.revisit-pair {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(10px,1.6vw,24px);
+  width:min(100%,145dvh);min-height:0;height:min(48dvh,41vw);
+}
+.revisit-pair button {
+  display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;padding:8px 8px 0;
+  background:var(--paper-3);color:var(--ink);box-shadow:0 12px 28px #0004;cursor:zoom-in;
+}
+.revisit-pair button:is(:hover,:focus-visible) {outline:2px solid var(--orange);outline-offset:3px}
+.revisit-pair img {width:100%;height:100%;object-fit:cover}
+.revisit-pair span {display:flex;align-items:center;justify-content:space-between;padding:9px 6px;font:700 clamp(16px,2vw,26px) var(--font-serif)}
+.revisit-pair small {font:11px var(--font-mono);letter-spacing:.16em}
+@media (max-aspect-ratio: 1/1) {
+  .revisit-pair {
+    grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(0,1fr));
+    width:min(100%,48dvh);height:58dvh;
+  }
+  .revisit-pair button {padding:5px 5px 0}
+  .revisit-pair span {padding:5px 6px}
+  .revisit-heading p {font-size:13px}
+}
+.hour-bars {display:none}
+@media (max-width:680px) {
+  .report-player .overview-collage {max-width:min(100%,38dvh)}
+  .report-player .overview-body {gap:22px}
+  .report-player .ticket-right .radar-wrap {display:none}
+  .hour-bars {display:grid;gap:7px;width:100%;padding:8px 6px}
+  .hour-bars div {display:grid;grid-template-columns:32px 1fr 34px;align-items:center;gap:8px;font:13px var(--font-mono)}
+  .hour-bars i {height:6px;border-radius:4px;background:linear-gradient(to right,var(--orange) var(--share),#18151015 var(--share))}
+}
+.cal-foot .day-link {margin-left:12px;text-decoration:underline;text-underline-offset:4px;padding:6px 0}
+.history-toggle {color:var(--cream);font:14px var(--font-serif);padding:10px 4px;text-decoration:underline;text-underline-offset:4px}
+.persona .ticket-name,.persona .ticket-desc,.persona .ticket-tags span,.persona .persona-keywords span {max-width:100%;overflow-wrap:anywhere}

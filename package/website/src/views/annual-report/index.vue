@@ -178,7 +178,7 @@
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta">
-                <span class="sec-no">01</span><span class="sec-line"></span>
+                <span class="sec-no">{{ chapterNo('overview') }}</span><span class="sec-line"></span>
                 <span class="sec-en">The Year in Numbers</span><span class="cn">年度总览</span>
                 <span class="meta-right">JAN — DEC / {{ year }}</span>
               </div>
@@ -241,12 +241,35 @@
           </div>
         </section>
 
+        <section v-if="revisit" id="revisit" class="player-page album-sheet revisit"
+          :class="{ 'is-active': currentPageId === 'revisit', 'is-leaving': leavingPageId === 'revisit' }" data-header="dark">
+          <div class="sheet-body">
+            <header class="sheet-head"><b>{{ chapterNo('revisit') }}</b><i></i>故地重访<span>THEN　/　NOW</span></header>
+            <div class="revisit-content">
+              <div class="revisit-heading">
+                <h2>相隔 <em>{{ fmt(revisit.days) }}</em> 天</h2>
+                <p>{{ revisit.city ? revisit.city + '　·　' : '' }}两个拍摄点相距 {{ revisit.withinMeters }} 米以内</p>
+              </div>
+              <div class="revisit-pair">
+                <button v-for="(frame, i) in revisit.frames" :key="frame.src" type="button"
+                  :aria-label="'放大 ' + frame.dateDot + ' 的照片'" @click="openLightbox(i, 'revisit')">
+                  <img :src="media(frame.src)" :alt="frame.alt" @error="markMissing(frame)" />
+                  <span><time>{{ frame.dateDot }}</time><small>{{ i ? 'NOW' : 'THEN' }}</small></span>
+                </button>
+              </div>
+              <footer class="sheet-actions">
+                <button type="button" @click="openCard('duet')">保存这组对照 ↗</button>
+              </footer>
+            </div>
+          </div>
+        </section>
+
         <!-- 02 Rhythm -->
-        <section class="section rhythm player-page" :class="{ 'is-active': currentPageId === 'rhythm', 'is-leaving': leavingPageId === 'rhythm' }" id="rhythm" data-header="dark">
+        <section v-if="sections.rhythm" class="section rhythm player-page" :class="{ 'is-active': currentPageId === 'rhythm', 'is-leaving': leavingPageId === 'rhythm' }" id="rhythm" data-header="dark">
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta light">
-                <span class="sec-no">02</span><span class="sec-line"></span>
+                <span class="sec-no">{{ chapterNo('rhythm') }}</span><span class="sec-line"></span>
                 <span class="sec-en">Rhythm of the Year</span><span class="cn">每月照片</span>
                 <span class="meta-right">12 MONTHS / {{ fmt(story.totals.photos) }} FRAMES</span>
               </div>
@@ -309,7 +332,7 @@
         </section>
 
         <!-- 03 Time Calendar -->
-        <section class="section calendar player-page" :class="{ 'is-active': currentPageId === 'calendar', 'is-leaving': leavingPageId === 'calendar' }" id="calendar" data-header="dark">
+        <section v-if="sections.calendar" class="section calendar player-page" :class="{ 'is-active': currentPageId === 'calendar', 'is-leaving': leavingPageId === 'calendar' }" id="calendar" data-header="dark">
           <div class="cal-bg" aria-hidden="true">
             <img :src="media(story.photos.feature.src)" alt="" decoding="async" />
           </div>
@@ -317,7 +340,7 @@
           <div class="wrap cal-inner">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta light">
-                <span class="sec-no">03</span><span class="sec-line"></span>
+                <span class="sec-no">{{ chapterNo('calendar') }}</span><span class="sec-line"></span>
                 <span class="sec-en">Time Calendar</span><span class="cn">时光日历</span>
                 <span class="meta-right">{{ calendarLength }} DAYS / {{ story.calendar.activeDays }} LIT</span>
               </div>
@@ -341,7 +364,9 @@
             </div>
             <p class="cal-foot" data-reveal v-reveal="0.24">
               <span v-if="streak.days > 1"><b>{{ streak.start }} — {{ streak.end }}</b>　连续 <b>{{ streak.days }}</b> 天有照片</span>
-              <span><b>{{ story.calendar.bestDay }}</b>　这天的照片最多，共 <b>{{ fmt(story.calendar.bestDayCount) }}</b> 张</span>
+              <span><b>{{ story.calendar.bestDay }}</b>　共 <b>{{ fmt(story.calendar.bestDayCount) }}</b> 张
+                <button v-if="story.calendar.frames?.length" class="day-link" @click="openLightbox(0, 'day')">回到这一天 ↗</button>
+              </span>
             </p>
           </div>
         </section>
@@ -351,7 +376,7 @@
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta">
-                <span class="sec-no">04</span><span class="sec-line"></span>
+                <span class="sec-no">{{ chapterNo('palette') }}</span><span class="sec-line"></span>
                 <span class="sec-en">Color Memory</span><span class="cn">年度色彩</span>
                 <span class="meta-right">{{ story.palette.metaRight }}</span>
               </div>
@@ -368,8 +393,8 @@
               </div>
             </div>
             <div class="swatch-wrap" data-reveal v-reveal>
-              <div class="swatch-top"><span>THE {{ year }} PALETTE</span><span>点一个颜色，看看它出现在哪些照片里</span></div>
-              <div class="swatches" role="group" aria-label="年度色彩色板，点击查看颜色故事">
+              <div class="swatch-top"><span>THE {{ year }} PALETTE</span><span>每张照片权重相同，按相近色合并</span></div>
+              <div class="swatches" :style="{ gridTemplateColumns: `repeat(${story.palette.colors.length}, minmax(0, 1fr))` }" role="group" aria-label="年度色彩色板，点击查看颜色故事">
                 <button
                   v-for="(c, i) in story.palette.colors"
                   :key="c.key"
@@ -411,16 +436,24 @@
                 class="map-svg"
                 :viewBox="`0 0 ${mapSize.w} ${mapSize.h}`"
                 role="img"
-                :aria-label="`${year} 年走过的 ${story.cities.list.length} 座城市路线示意图`"
+                :aria-label="`${year} 年照片中的 ${story.cities.list.length} 座城市位置示意图`"
               >
                 <defs>
+                  <pattern id="annual-land-dots" width="7" height="7" patternUnits="userSpaceOnUse">
+                    <circle cx="3.5" cy="3.5" r="1.1" fill="#87b9bd" />
+                  </pattern>
+                  <path id="annual-land" :d="landPath" />
+                  <clipPath id="annual-shore">
+                    <use v-for="shift in [-360, 0, 360, 720]" :key="shift" href="#annual-land"
+                      :transform="`${projected.transform} translate(${shift} 0)`" />
+                  </clipPath>
                   <linearGradient id="routeGrad" gradientUnits="userSpaceOnUse" x1="120" y1="120" x2="900" y2="500">
                     <stop offset="0" stop-color="#F6EEDF" stop-opacity="0.2" />
                     <stop offset="0.45" stop-color="#FF7A45" />
                     <stop offset="1" stop-color="#F2C36B" />
                   </linearGradient>
                 </defs>
-                <path :d="projected.land" stroke="#87b9bd" opacity=".3" :stroke-width="projected.radius * 2" stroke-linecap="round" />
+                <rect v-if="projected.geo" width="100%" height="100%" clip-path="url(#annual-shore)" fill="url(#annual-land-dots)" opacity=".42" />
                 <template v-if="routePath">
                   <path class="route-glow" :d="routePath" />
                   <path id="routeLine" class="route-line" :d="routePath" />
@@ -456,8 +489,8 @@
         <section v-if="ticket" id="rail" class="player-page album-sheet rail" :class="{ 'is-active': currentPageId === 'rail', 'is-leaving': leavingPageId === 'rail' }" data-header="light">
           <div class="sheet-body">
             <header class="sheet-head"><b>{{ chapterNo('rail') }}</b><i></i>在路上<span>ON THE ROAD　/　{{ year }}</span></header>
-            <h2>这一年，坐了 <em>{{ story.cities.tickets.length }}</em> 趟火车</h2>
-            <p>车票里程共 {{ fmt(story.totals.distanceKm) }} 公里</p>
+            <h2>相册里的 <em>{{ story.cities.tickets.length }}</em> 条铁路行程</h2>
+            <p>按车票去重合计 {{ fmt(story.totals.distanceKm) }} 公里</p>
             <div class="rail-pass">
               <TrainTicket :from-station="ticket.from.replace(/站$/, '') || '出发'" :to-station="ticket.to.replace(/站$/, '') || '到达'" :train-code="ticket.code">
                 <template #heading>
@@ -514,26 +547,26 @@
         </section>
 
         <!-- Persona -->
-        <section class="section persona player-page" :class="{ 'is-active': currentPageId === 'persona', 'is-leaving': leavingPageId === 'persona' }" id="persona" data-header="light">
+        <section v-if="sections.persona" class="section persona player-page" :class="{ 'is-active': currentPageId === 'persona', 'is-leaving': leavingPageId === 'persona' }" id="persona" data-header="light">
           <div class="wrap">
             <header class="sec-head" data-reveal v-reveal>
               <div class="sec-meta">
                 <span class="sec-no">{{ chapterNo('persona') }}</span><span class="sec-line"></span>
-                <span class="sec-en">Your Photo Persona</span><span class="cn">拍照风格</span>
+                <span class="sec-en">Album Notes</span><span class="cn">相册印记</span>
                 <span class="meta-right">{{ year }} 年度记录</span>
               </div>
             </header>
             <div class="persona-head">
-              <h2 class="display" data-reveal v-reveal>你的拍照风格</h2>
+              <h2 class="display" data-reveal v-reveal>你的相册印记</h2>
 
             </div>
             <div class="persona-ticket" data-reveal v-reveal>
               <div class="ticket-left">
                 <div class="ticket-kicker"><i aria-hidden="true"></i> TRAILSNAP · {{ year }}</div>
-                <h3 class="ticket-name" v-html="story.persona.nameHtml"></h3>
+                <h3 class="ticket-name"><span class="hl">{{ story.persona.flatName }}</span></h3>
                 <p class="ticket-en">{{ story.persona.en }}</p>
                 <p class="ticket-desc">{{ personaLine(story) }}</p>
-                <div class="ticket-tags"><span v-for="t in story.persona.tags" :key="t">{{ t }}</span></div>
+                <div v-if="story.persona.tags.length" class="ticket-tags"><span v-for="t in story.persona.tags" :key="t">{{ t }}</span></div>
                 <div class="ticket-bottom">
                   <div class="barcode-box">
                     <div class="barcode" aria-hidden="true"></div>
@@ -555,13 +588,18 @@
                     </template>
                   </svg>
                 </div>
+                <div class="hour-bars">
+                  <div v-for="slot in story.persona.radar" :key="slot.label">
+                    {{ slot.label }}<i :style="{ '--share': slot.value + '%' }"></i>{{ slot.value }}%
+                  </div>
+                </div>
                 <div class="ticket-facts">
                   <div v-for="(x, i) in story.persona.facts" :key="i"><strong>{{ x.value }}</strong><span>{{ x.label }}</span></div>
                 </div>
               </div>
             </div>
             <div class="persona-foot" data-reveal v-reveal>
-              <div class="persona-keywords">
+              <div v-if="story.persona.keywords.length" class="persona-keywords">
                 <b>年度关键词</b><span v-for="k in story.persona.keywords" :key="k">{{ k }}</span>
               </div>
 
@@ -660,11 +698,11 @@
                 <span class="meta-right">{{ timeline.yearCount }} YEARS / {{ fmt(timeline.totalPhotos) }} FRAMES</span>
               </div>
             </header>
-            <div class="years-head">
+            <div v-show="!showTimeline" class="years-head">
               <h2 class="display" data-reveal v-reveal>这些年的照片</h2>
-              <p data-reveal v-reveal="0.1">从 {{ timelineYears[0].year }} 到 {{ timelineYears[timelineYears.length - 1].year }}，每一行，都是那一年的一小部分</p>
+              <button class="history-toggle" @click="showTimeline = true">{{ timelineYears[0].year }} — {{ timeline.latestYear }}　查看时光轴 →</button>
             </div>
-            <div class="years-wall">
+            <div v-show="!showTimeline" class="years-wall">
               <div v-for="(y, i) in timelineYears" :key="y.year" class="year-row" data-reveal :style="{ '--d': `${i * 0.08}s` }" v-reveal>
                 <div class="year-tag" :style="{ '--yc': yearColor(i) }">
                   <b>{{ y.year }}</b>
@@ -679,36 +717,26 @@
               </div>
             </div>
 
-          </div>
-        </section>
-
-        <!-- 时光轴 -->
-        <section v-if="timeline && timeline.yearCount >= 2" class="section timeline player-page" :class="{ 'is-active': currentPageId === 'timeline', 'is-leaving': leavingPageId === 'timeline' }" id="timeline" data-header="dark">
-          <div class="wrap">
-            <header class="sec-head" data-reveal v-reveal>
-              <div class="sec-meta light">
-                <span class="sec-no">{{ chapterNo('timeline') }}</span><span class="sec-line"></span>
-                <span class="sec-en">Timeline</span><span class="cn">时光轴</span>
-                <span class="meta-right">{{ timeline.yearCount }} YEARS</span>
+            <div v-show="showTimeline">
+              <button class="history-toggle" @click="showTimeline = false">← 返回照片墙</button>
+              <div class="archive-head" data-reveal v-reveal>
+                <h2 class="display">从 {{ timelineYears[0].year }} 到 {{ timeline.latestYear }}，<br />有 <em>{{ fmt(timeline.totalActiveDays) }}</em> 天留下了照片</h2>
+                <p>这段日子，一共 {{ fmt(timeline.totalPhotos) }} 张照片</p>
               </div>
-            </header>
-            <div class="archive-head" data-reveal v-reveal>
-              <h2 class="display">从 {{ timelineYears[0].year }} 到 {{ timeline.latestYear }}，<br />有 <em>{{ fmt(timeline.totalActiveDays) }}</em> 天留下了照片</h2>
-              <p>这段日子，一共 {{ fmt(timeline.totalPhotos) }} 张照片</p>
-            </div>
-            <div class="archive-track" data-reveal v-reveal="0.1">
-              <div v-for="(y, i) in timelineYears" :key="y.year" class="archive-year" :style="{ '--yc': yearColor(i), '--pct': dayRatio(y), '--i': i }">
-                <b>{{ y.year }}</b>
-                <div class="archive-meter"><i></i></div>
-                <strong>{{ y.activeDays }} 天</strong>
-                <small>{{ fmt(y.photos) }} 张</small>
-                <img v-if="y.topPhotos[0]" :key="y.topPhotos[0].src" :src="media(y.topPhotos[0].src)" :alt="y.topPhotos[0].alt" @error="markMissing(y.topPhotos[0])" />
-                <span v-else class="archive-empty" aria-hidden="true">✦</span>
+              <div class="archive-track" data-reveal v-reveal="0.1">
+                <div v-for="(y, i) in timelineYears" :key="y.year" class="archive-year" :style="{ '--yc': yearColor(i), '--pct': dayRatio(y), '--i': i }">
+                  <b>{{ y.year }}</b>
+                  <div class="archive-meter"><i></i></div>
+                  <strong>{{ y.activeDays }} 天</strong>
+                  <small>{{ fmt(y.photos) }} 张</small>
+                  <img v-if="y.topPhotos[0]" :key="y.topPhotos[0].src" :src="media(y.topPhotos[0].src)" :alt="y.topPhotos[0].alt" @error="markMissing(y.topPhotos[0])" />
+                  <span v-else class="archive-empty" aria-hidden="true">✦</span>
+                </div>
               </div>
-            </div>
-            <div class="archive-end">
-              <p>{{ peakYear.year }} 年，有 {{ peakYear.activeDays }} 天留下了照片。</p>
-              <button type="button" class="keepsake" @click="openCard('years')">制作时光轴海报 <span>↗</span></button>
+              <div class="archive-end">
+                <p>{{ peakYear.year }} 年记录得最勤，{{ peakYear.activeDays }} 天有照片。</p>
+                <button type="button" class="keepsake" @click="openCard('years')">制作时光轴海报 <span>↗</span></button>
+              </div>
             </div>
           </div>
         </section>
@@ -830,18 +858,18 @@
           <button ref="lbCloseRef" class="lb-close" type="button" aria-label="关闭照片查看器" @click="closeLightbox">×</button>
         </div>
         <div class="lb-inner">
-          <button class="lb-nav lb-prev" type="button" aria-label="上一张照片" @click="stepLightbox(-1)">←</button>
+          <button v-show="allPhotos.length > 1" class="lb-nav lb-prev" type="button" aria-label="上一张照片" @click="stepLightbox(-1)">←</button>
           <div class="lb-stage">
             <img v-if="currentLightbox" :src="media(currentLightbox.src)" :alt="currentLightbox.alt || currentLightbox.title" />
           </div>
           <div v-if="currentLightbox" class="lb-caption">
             <div class="lb-meta">{{ currentLightbox.meta }}</div>
             <h3>{{ currentLightbox.title }}</h3>
-            <button v-if="viewingPrints && activePrint && printOptions(activePrint).length > 1" class="swap-print" @click="swapPrint(activePrint.id)">换一张照片 ⇄</button>
-            <small v-if="!viewingPrints && !lightboxIndex">{{ story.photos.feature.exif.join(' · ') }}</small>
+            <button v-if="gallerySource === 'prints' && activePrint && printOptions(activePrint).length > 1" class="swap-print" @click="swapPrint(activePrint.id)">换一张照片 ⇄</button>
+            <small v-if="gallerySource === 'annual' && !lightboxIndex">{{ story.photos.feature.exif.join(' · ') }}</small>
             <p v-if="currentLightbox.desc && currentLightbox.desc !== currentLightbox.title">{{ currentLightbox.desc }}</p>
           </div>
-          <button class="lb-nav lb-next" type="button" aria-label="下一张照片" @click="stepLightbox(1)">→</button>
+          <button v-show="allPhotos.length > 1" class="lb-nav lb-next" type="button" aria-label="下一张照片" @click="stepLightbox(1)">→</button>
         </div>
       </div>
 
@@ -979,11 +1007,11 @@ import {
   getAnnualStoryWall,
   getAnnualStoryYears,
 } from '@/api/annualReport';
-import { cityMap } from './cityMap';
-import { longestPhotoStreak, personaLine, selectAnnualPhotos } from '@/utils/annualMemories';
+import { cityMap, landPath } from './cityMap';
+import { longestPhotoStreak, personaLine, reportSections, selectAnnualPhotos } from '@/utils/annualMemories';
 import type { AnnualStoryAsset, AnnualStoryCompare, AnnualStoryData, AnnualStoryTimeline, AnnualStoryWallPayload } from '@/types/annualStory';
 import TrainTicket from '@/components/TrainTicket.vue';
-import { useElementSize } from '@vueuse/core';
+import { useElementSize, useMediaQuery } from '@vueuse/core';
 import { toServerUrl } from '@/config/server';
 import {
   POSTER_STYLES,
@@ -1014,24 +1042,25 @@ const OUTRO_ICONS = [
   '<path d="M18 4.5l3.4 10.1L31.5 18l-10.1 3.4L18 31.5l-3.4-10.1L4.5 18l10.1-3.4z"/>',
 ];
 
+const sections = computed(() => reportSections(story.value));
 const chapters = computed(() => {
   const base: { id: string; label: string }[] = [
     { id: 'overview', label: '年度总览' },
-    { id: 'rhythm', label: '每月照片' },
-    { id: 'calendar', label: '时光日历' },
+    ...(revisit.value ? [{ id: 'revisit', label: '故地重访' }] : []),
+    ...(sections.value.rhythm ? [{ id: 'rhythm', label: '每月照片' }] : []),
+    ...(sections.value.calendar ? [{ id: 'calendar', label: '时光日历' }] : []),
     ...(story.value?.palette.colors.length ? [{ id: 'palette', label: '年度色彩' }] : []),
     ...(story.value?.totals.cities ? [{ id: 'cities', label: '城市足迹' }] : []),
     ...(ticket.value ? [{ id: 'rail', label: '在路上' }] : []),
     ...(polaroidCities.value.length ? [{ id: 'prints', label: '城市明信片' }] : []),
     { id: 'photo', label: '年度照片' },
-    { id: 'persona', label: '拍照风格' },
+    ...(sections.value.persona ? [{ id: 'persona', label: '相册印记' }] : []),
   ];
   if (compare.value?.previous) base.push({ id: 'timemachine', label: '时光机' });
   if (story.value?.person && !hidePerson.value) base.push({ id: 'person', label: '这一年的你' });
   if (companion.value && !hidePerson.value) base.push({ id: 'together', label: '我们' });
   if (timeline.value && timeline.value.yearCount >= 2) {
     base.push({ id: 'years', label: '历年照片墙' });
-    base.push({ id: 'timeline', label: '时光轴' });
   }
   base.push({ id: 'outro', label: '写在最后' });
   return base.map((c, i) => ({ ...c, no: pad2(i + 1) }));
@@ -1056,6 +1085,7 @@ const year = computed(() => story.value?.meta.year || reportYear.value || new Da
 const wall = computed(() => wallPreview.value?.wall || story.value?.wall || null);
 const compare = ref<AnnualStoryCompare | null>(null);
 const timeline = ref<AnnualStoryTimeline | null>(null);
+const showTimeline = ref(false);
 const featurePickerOpen = ref(false);
 const pickerMode = ref<'cover' | 'feature'>('feature');
 const pickerDialog = ref<HTMLDialogElement>();
@@ -1108,6 +1138,7 @@ const loadReport = async (retry = false) => {
   posterOpen.value = false;
   compare.value = null;
   timeline.value = null;
+  showTimeline.value = false;
   playerStarted = false;
   currentPageId.value = 'top';
   playerPlaying.value = true;
@@ -1203,7 +1234,7 @@ const applyStoryLocals = (data: AnnualStoryData) => {
   showLedger.value = false;
   ticketIndex.value = batchIndex.value = 0;
   printChoices.value = {};
-  viewingPrints.value = false;
+  gallerySource.value = 'annual';
   featurePickerOpen.value = false;
   lightboxIndex.value = 0;
   posterStyle.value = 'classic';
@@ -1418,6 +1449,7 @@ const currentPageIndex = computed(() => {
 const PAGE_DWELL: Record<string, number> = {
   top: 6500,
   overview: 9000,
+  revisit: 12000,
   rhythm: 9000,
   calendar: 9500,
   palette: 9000,
@@ -1430,7 +1462,6 @@ const PAGE_DWELL: Record<string, number> = {
   timemachine: 10000,
   person: 11000,
   years: 12000,
-  timeline: 10000,
   outro: 0,
 };
 const currentDwell = computed(() => PAGE_DWELL[currentPageId.value] ?? 9000);
@@ -1578,7 +1609,7 @@ const openChapters = () => {
   chapterDialog.value?.showModal();
 };
 const updatePersonVisibility = () => {
-  if (hidePerson.value && ['person', 'together'].includes(currentPageId.value)) goToPage('persona');
+  if (hidePerson.value && ['person', 'together'].includes(currentPageId.value)) goToPage(sections.value.persona ? 'persona' : 'photo');
   posterThumbsDone.value = false;
   remember();
 };
@@ -1821,7 +1852,7 @@ const longestTicket = computed(() => {
   const list = story.value?.cities.tickets || [];
   return list.reduce((best, t, i) => t.km > list[best].km ? i : best, 0);
 });
-const ticketBadge = computed(() => ticketIndex.value === 0 ? '第一趟出发'
+const ticketBadge = computed(() => ticketIndex.value === 0 ? '首张车票'
   : ticketIndex.value === longestTicket.value ? '最远的一趟'
   : ticketIndex.value === (story.value?.cities.tickets.length || 0) - 1 ? '年末一程' : '年度纪念');
 const turnTicket = (step: number) => {
@@ -1839,10 +1870,11 @@ const polaroidCities = computed(() => stations.value.flatMap(c => {
 const swapPrint = (id: string) => {
   printChoices.value[id] = (printChoices.value[id] || 0) + 1;
 };
-const batchSize = 30;
+const compactAlbum = useMediaQuery('(max-width: 680px)');
+const batchSize = computed(() => compactAlbum.value ? 9 : 24);
 const batchIndex = ref(0);
-const batchCount = computed(() => Math.max(1, Math.ceil(polaroidCities.value.length / batchSize)));
-const printBatch = computed(() => polaroidCities.value.slice(batchIndex.value * batchSize, (batchIndex.value + 1) * batchSize));
+const batchCount = computed(() => Math.max(1, Math.ceil(polaroidCities.value.length / batchSize.value)));
+const printBatch = computed(() => polaroidCities.value.slice(batchIndex.value * batchSize.value, (batchIndex.value + 1) * batchSize.value));
 const turnBatch = (step: number) => {
   batchIndex.value = (batchIndex.value + step + batchCount.value) % batchCount.value;
 };
@@ -1857,6 +1889,13 @@ const canShow = (frame: { src: string }) => Boolean(frame.src) && !missing.value
 const markMissing = (frame?: { src: string } | null) => {
   if (frame) missing.value.add(frame.src);
 };
+const revisit = computed(() => {
+  const item = timeline.value?.revisit;
+  return item?.frames.length === 2 && item.frames.every(canShow) ? item : null;
+});
+watch(revisit, item => {
+  if (!item && currentPageId.value === 'revisit') goToPage(sections.value.rhythm ? 'rhythm' : 'overview');
+});
 const timelineYears = computed(() => (timeline.value?.years || []).map(y => ({
   ...y, topPhotos: y.topPhotos.filter(canShow).slice(0, 5),
 })));
@@ -1939,11 +1978,21 @@ const lightboxOpen = ref(false);
 const lightboxIndex = ref(0);
 const activePrint = computed(() => printBatch.value[lightboxIndex.value]);
 const lbCloseRef = ref<HTMLButtonElement | null>(null);
-const viewingPrints = ref(false);
-const allPhotos = computed(() => viewingPrints.value
-  ? printBatch.value.map(c => ({ ...c.cover!, title: c.name, meta: c.cover!.dateDot, desc: '' }))
-  : story.value?.photos.lightbox || []);
-const openPrint = (index: number) => openLightbox(index, true);
+type GallerySource = 'annual' | 'prints' | 'revisit' | 'day';
+const gallerySource = ref<GallerySource>('annual');
+const allPhotos = computed(() => {
+  if (gallerySource.value === 'day') {
+    return (story.value?.calendar.frames || []).map(f => ({ ...f, title: '这一天', meta: f.dateFull || f.dateDot, desc: '' }));
+  }
+  if (gallerySource.value === 'revisit') {
+    return (revisit.value?.frames || []).map(f => ({ ...f, title: '故地重访', meta: f.dateDot, desc: '' }));
+  }
+  if (gallerySource.value === 'prints') {
+    return printBatch.value.map(c => ({ ...c.cover, title: c.name, meta: c.cover.dateDot, desc: '' }));
+  }
+  return story.value?.photos.lightbox || [];
+});
+const openPrint = (index: number) => openLightbox(index, 'prints');
 const setFrame = (src: string) => {
   const selected = originalPhotos.candidates.find(c => c.src === src);
   if (selected && story.value?.photos.feature.src !== src) pickFeature(selected.id);
@@ -1951,15 +2000,15 @@ const setFrame = (src: string) => {
 const currentLightbox = computed(() => allPhotos.value[lightboxIndex.value]);
 let lbTouchX: number | null = null;
 
-const openLightbox = (index: number, prints = false) => {
-  viewingPrints.value = prints;
+const openLightbox = (index: number, source: GallerySource = 'annual') => {
+  gallerySource.value = source;
   if (!allPhotos.value.length) return;
   lightboxIndex.value = Math.max(0, Math.min(index, allPhotos.value.length - 1));
   lightboxOpen.value = true;
   nextTick(() => lbCloseRef.value?.focus());
 };
 const closeLightbox = () => {
-  viewingPrints.value = false;
+  gallerySource.value = 'annual';
   lightboxOpen.value = false;
 };
 const stepLightbox = (dir: number) => {
@@ -2016,11 +2065,12 @@ const currentMessage = computed(() => {
 const posterStyleList = computed(() => (Object.keys(POSTER_STYLES) as PosterStyleId[])
   .filter(id => {
     if (id === 'palette' || id === 'wallpaper') return !!story.value?.palette.colors.length;
+    if (id === 'persona') return sections.value.persona;
     if (id === 'person') return !hidePerson.value && !!personFrames.value.length;
     if (id === 'together') return !hidePerson.value && !!sharedCover.value;
     if (id === 'rail') return !!ticket.value;
     if (id === 'prints') return !!printBatch.value.length;
-    if (id === 'duet') return pair.value.length === 2;
+    if (id === 'duet') return posterPair.value.length === 2;
     if (id === 'years') return timelineYears.value.length >= 2;
     if (id === 'cities') return !!story.value?.totals.cities;
     return true;
@@ -2063,7 +2113,8 @@ const showLedger = ref(false);
 const pairIndex = ref(0);
 const pairs = computed(() => (compare.value?.pairs || []).filter(p => p.length === 2 && p.every(canShow)));
 const pair = computed(() => pairs.value[pairIndex.value] || pairs.value[0] || []);
-watch([sharedCover, pair, printBatch, ticket, personFrames], () => { posterThumbsDone.value = false; });
+const posterPair = computed(() => currentPageId.value === 'revisit' && revisit.value ? revisit.value.frames : pair.value);
+watch([sharedCover, posterPair, printBatch, ticket, personFrames], () => { posterThumbsDone.value = false; });
 watch(pairs, (items) => { if (pairIndex.value >= items.length) pairIndex.value = 0; });
 const sameDate = computed(() => pair.value.length === 2 && pair.value[0].dateShort === pair.value[1].dateShort);
 const posterImageCache = new Map<string, Promise<HTMLImageElement | null>>();
@@ -2105,7 +2156,7 @@ const kickPoster = (styleId: PosterStyleId) => {
   posterDrawn.value = false;
   posterBusy.value = true;
   mainDraw = renderAnnualStoryPoster(buffer, styleId, st, loadPosterImage, 1, {
-    timeline: timeline.value, portraits: personFrames.value, companion: companion.value, shared: sharedCover.value, ticket: ticket.value, prints: printBatch.value, pair: pair.value,
+    timeline: timeline.value, portraits: personFrames.value, companion: companion.value, shared: sharedCover.value, ticket: ticket.value, prints: printBatch.value, pair: posterPair.value,
     showName: showName.value, showDetails: showDetails.value, message: currentMessage.value,
   }).then(async () => {
     await nextTick();
@@ -2147,7 +2198,7 @@ const drawPosterThumbs = async () => {
     if (!POSTER_STYLES[id]) continue;
     try {
       await renderAnnualStoryPoster(canvas, id, st, loadPosterImage, 1 / 4, {
-        timeline: timeline.value, portraits: personFrames.value, companion: companion.value, shared: sharedCover.value, ticket: ticket.value, prints: printBatch.value, pair: pair.value,
+        timeline: timeline.value, portraits: personFrames.value, companion: companion.value, shared: sharedCover.value, ticket: ticket.value, prints: printBatch.value, pair: posterPair.value,
       });
     } catch {
       // One unavailable image should not prevent independent templates from rendering.
@@ -2298,10 +2349,10 @@ const copyPosterText = async () => {
     rail: `${year.value}，在路上。`,
     prints: `${year.value}，照片里的城市。`,
     palette: `${year.value} 年的颜色 · ${st.palette.colors.filter(c => c.pct).map(c => c.name).join('、')}`,
-    persona: `我的 ${year.value} 拍照风格 · ${st.persona.flatName} ${st.persona.tags.join(' ')}`,
+    persona: `我的 ${year.value} 相册印记 · ${st.persona.flatName} ${st.persona.tags.join(' ')}`,
     cities: `${year.value} 年，我在 ${st.totals.cities} 座城市留下了照片。`,
     years: `有 ${timeline.value?.totalActiveDays} 天，留下了照片。`,
-    duet: pair.value.map(p => showDetails.value ? p.dateDot : p.dateDot.slice(0, 4)).join(' → ') + (sameDate.value ? '，同一天，不同年。' : '，那一年，这一年。'),
+    duet: posterPair.value.map(p => showDetails.value ? p.dateDot : p.dateDot.slice(0, 4)).join(' → ') + (currentPageId.value === 'revisit' ? '，故地重访。' : sameDate.value ? '，同一天，不同年。' : '，那一年，这一年。'),
     frame: showDetails.value ? st.photos.feature.title : `我的 ${year.value}`,
   };
   const text = [captions[posterStyle.value] || st.outro.shareText, currentMessage.value].filter(Boolean).join('\n');
@@ -2508,7 +2559,7 @@ watch([currentPageId, playerPlaying, scrollLocked], ([id, playing, locked], _, c
   const timer = window.setInterval(() => { if (!document.hidden) step(); }, 4200);
   cleanup(() => window.clearInterval(timer));
 });
-watch([playerRef, story, timeline, compare, showLedger, pair, companion, sharedFrames, personFrames, activeColor, closingFrames, () => chapters.value.length], () => nextTick(fitActivePage));
+watch([playerRef, story, timeline, showTimeline, compare, showLedger, pair, companion, sharedFrames, personFrames, activeColor, closingFrames, () => chapters.value.length], () => nextTick(fitActivePage));
 
 onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown, true);

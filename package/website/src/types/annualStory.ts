@@ -230,6 +230,7 @@ export interface AnnualStoryPhotosChapter {
 }
 
 export interface AnnualStoryPersona {
+  subject?: string;
   nameHtml: string;
   flatName: string;
   en: string;
@@ -272,7 +273,7 @@ export interface AnnualStoryData {
   hero: AnnualStoryHero;
   overview: AnnualStoryOverview;
   months: AnnualStoryMonth[];
-  calendar: { activeDays: number; days: string[]; bestDay: string; bestDayCount: number };
+  calendar: { activeDays: number; days: string[]; bestDay: string; bestDayCount: number; frames?: AnnualStoryAsset[] };
   rhythm: AnnualStoryRhythm;
   palette: AnnualStoryPalette;
   cities: AnnualStoryCities;
@@ -327,6 +328,7 @@ export interface AnnualStoryTimelineYear {
 }
 
 export interface AnnualStoryTimeline {
+  revisit?: { days: number; withinMeters: number; city: string; frames: AnnualStoryAsset[] } | null;
   years: AnnualStoryTimelineYear[];
   yearCount: number;
   totalPhotos: number;

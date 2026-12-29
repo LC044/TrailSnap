@@ -92,6 +92,8 @@ test('annual captions avoid duplicated titles and missing description placeholde
   assert.equal(photoCaption('雪', '松树变白了'), '松树变白了')
   const report = { calendar: { activeDays: 31 }, rhythm: { insights: [{ b: '23:00' }] } }
   assert.match(personaLine(report), /晚上 11 点/)
+  const persona = { subject: '', desc: '从 03.01 到 05.12，有 31 天留下了照片。' }
+  assert.equal(personaLine({ ...report, persona }), persona.desc)
   report.rhythm.insights = []
   assert.equal(personaLine(report), '这一年，有 31 天留下了照片。')
 })
@@ -114,10 +116,15 @@ test('time machine poster keeps exact dates opt-in and uses both selected frames
   assert.ok(!labels.includes('02.13'))
   await paint(true)
   assert.equal(labels.filter(text => text === '02.13').length, 2)
+  labels.length = 0
+  const timeline = { revisit: { frames: pair, days: 365, city: '示例城市' } }
+  await renderAnnualStoryPoster({ getContext: () => ctx }, 'duet', data, loader, 1, { pair, timeline })
+  assert.ok(labels.includes('相隔 365 天'))
+  assert.doesNotMatch(labels.join(''), /示例城市|02\.13/)
 })
 
 test('map keeps nearby cities at their projected locations and gives the selected label priority', () => {
-  const { cityMap } = load('views/annual-report/cityMap.ts', { './china-dots.json': { default: { dots: [] } } })
+  const { cityMap } = loadCityMap()
   const cities = [{ id: 'a', name: '甲', lat: 31, lng: 121 }, { id: 'b', name: '乙', lat: 31, lng: 121.01 }]
   const { nodes } = cityMap(cities, 360, 210, 'b')
   assert.ok(nodes[0].x < nodes[1].x && nodes[1].x - nodes[0].x < 1)
@@ -200,4 +207,43 @@ test('postcards keep route order and fit the phone, desktop and exported wall', 
   const wall = postcardLayout(cards, 390, 612)
   assert.ok(wall[0].y > wall[2].y && wall[2].y < wall[4].y)
   assert.equal(wall[0].x, wall[5].x)
+})
+
+
+test('annual report skips comparisons with no variation and sparse habit summaries', () => {
+  const { reportSections } = load('utils/annualMemories.ts', {})
+  const sections = (activeDays, counts) => ({ ...reportSections({
+    calendar: { activeDays }, months: counts.map(count => ({ count }))
+  }) })
+  assert.deepEqual(sections(1, [500, 0]), { rhythm: false, calendar: false, persona: false })
+  assert.deepEqual(sections(2, [1, 1]), { rhythm: true, calendar: true, persona: false })
+  assert.deepEqual(sections(8, [0, 12]), { rhythm: false, calendar: true, persona: true })
+  assert.deepEqual(sections(36, [8, 30]), { rhythm: true, calendar: true, persona: true })
+})
+
+
+function loadCityMap() {
+  return load('views/annual-report/cityMap.ts', {
+    '@/utils/lifeOdysseyWorldGeo': load('utils/lifeOdysseyWorldGeo.ts', {})
+  })
+}
+
+test('annual map supports overseas locations, the date line and empty data', () => {
+  const { cityMap, landPath } = loadCityMap()
+  assert.ok(landPath.length > 1000)
+  const cities = [170, 179, -175].map((lng, i) => ({ id: String(i), name: 'Port ' + i, lat: -16, lng }))
+  const { nodes, transform } = cityMap(cities, 390, 240, '0')
+  assert.ok(nodes[0].x < nodes[1].x && nodes[1].x < nodes[2].x)
+  assert.ok(nodes.every(p => p.x > 0 && p.x < 390 && p.y === 120))
+  assert.doesNotMatch(transform, /NaN|Infinity/)
+  assert.equal(cityMap([], 390, 240, '').geo, false)
+})
+
+test('annual posters fill unused ticket fields with existing album metrics', () => {
+  const { annualExtraStat } = load('utils/annualStoryPoster.ts', {})
+  const stat = totals => annualExtraStat({ totals, calendar: { activeDays: 9 }, months: [{ count: 2 }, { count: 0 }, { count: 10 }] })
+  assert.deepEqual([...stat({})], ['2', '个月有照片 · MONTHS'])
+  assert.equal(stat({ cities: 3 })[0], '9')
+  assert.equal(stat({ videos: 8 })[0], '8')
+  assert.equal(stat({ tickets: 12, videos: 8 })[0], '12')
 })

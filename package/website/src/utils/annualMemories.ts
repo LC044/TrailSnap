@@ -1,5 +1,15 @@
 import type { AnnualStoryData } from '@/types/annualStory';
 
+export function reportSections(story: AnnualStoryData | null) {
+  const days = story?.calendar.activeDays ?? 0;
+  const months = story?.months.filter(month => month.count > 0).length ?? 0;
+  return {
+    rhythm: months >= 2,
+    calendar: days >= 2,
+    persona: days >= 5,
+  };
+}
+
 export function longestPhotoStreak(days: string[]) {
   const sorted = Array.from(new Set(days)).sort();
   let longest = 0;
@@ -20,6 +30,7 @@ export function longestPhotoStreak(days: string[]) {
 }
 
 export function personaLine(story: AnnualStoryData) {
+  if (story.persona?.desc) return story.persona.desc;
   const hourText = story.rhythm.insights[0]?.b || '';
   const lead = `这一年，有 ${story.calendar.activeDays} 天留下了照片。`;
   if (!/^([01]\d|2[0-3]):00$/.test(hourText)) return lead;
