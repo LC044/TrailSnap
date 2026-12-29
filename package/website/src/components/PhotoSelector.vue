@@ -17,7 +17,7 @@
               <h3 class="truncate font-bold text-lg text-gray-900 dark:text-white">{{ title || '选择照片' }}</h3>
             </div>
             <div class="picker-actions ml-auto flex shrink-0 items-center gap-1 md:gap-2">
-              <button type="button" aria-label="搜索照片" title="搜索照片" :disabled="busy"
+              <button v-if="!albumId" type="button" aria-label="搜索照片" title="搜索照片" :disabled="busy"
                 class="picker-tool ts-button ts-button-secondary ts-button-sm" @click="showSearchDialog = true">
                 <Search class="h-4 w-4" /><span class="hidden md:inline">搜索</span>
               </button>
@@ -235,6 +235,8 @@ const props = defineProps<{
   enableFilters?: boolean
   allowedFileTypes?: string[]
   initialSelectedIds?: string[]
+  /** 限定只在该相册内选择（如选择相册封面）：只加载相册照片，并隐藏全库搜索 */
+  albumId?: string
 }>()
 
 const emit = defineEmits<{
@@ -251,6 +253,10 @@ searchStore.resetAll()
 const showSearchDialog = ref(false)
 const showFilterDialog = ref(false)
 const displayStore = computed(() => searchStore.query ? searchStore : store.value)
+// 相册内选择时始终按相册上下文加载（loadPhotos 会把上下文重置为全部照片）
+const reloadStore = (reset: boolean) => props.albumId
+  ? store.value.loadAlbumPhotos(props.albumId, reset)
+  : store.value.loadPhotos(reset)
 const constrainMediaTypes = () => {
   if (!props.allowedFileTypes?.length) return
   const selected = store.value.selectedFilters.file_types.filter((type: string) => props.allowedFileTypes!.includes(type))
@@ -267,7 +273,7 @@ const refreshFilters = async () => {
   constrainMediaTypes()
   if (scrollContainer.value) scrollContainer.value.scrollTop = 0
   if (searchStore.query) await searchStore.refreshFilters(store.value.getPickerSearchFilters?.() ?? {})
-  else await store.value.loadPhotos(true)
+  else await reloadStore(true)
 }
 // Adapt the shared panel to the currently displayed gallery or search results.
 const filterStore = computed(() => ({
@@ -289,7 +295,7 @@ const clearFilters = async () => {
 const clearSearch = () => {
   searchStore.resetAll()
   if (scrollContainer.value) scrollContainer.value.scrollTop = 0
-  if (props.enableFilters) void store.value.loadPhotos(true)
+  if (props.enableFilters) void reloadStore(true)
 }
 const submitSearch = async (criteria: { query: string; type?: string }) => {
   if (props.busy) return
@@ -297,8 +303,8 @@ const submitSearch = async (criteria: { query: string; type?: string }) => {
   showSearchDialog.value = false
   await searchStore.search(criteria.query, criteria.type || '', store.value.getPickerSearchFilters?.() ?? {})
 }
-const loadMore = () => displayStore.value.loadPhotos()
-const retryLoad = () => searchStore.query ? searchStore.loadPhotos() : store.value.loadPhotos(true)
+const loadMore = () => (searchStore.query ? searchStore.loadPhotos() : reloadStore(false))
+const retryLoad = () => searchStore.query ? searchStore.loadPhotos() : reloadStore(true)
 
 // UI State
 const images = computed(() => displayStore.value.images)
@@ -391,8 +397,12 @@ onMounted(async () => {
       constrainMediaTypes()
       await store.value.fetchAvailableFilters()
     }
-    await store.value.fetchTimelineStats()
-    await store.value.loadPhotos(true)
+    if (props.albumId) {
+      await reloadStore(true)
+    } else {
+      await store.value.fetchTimelineStats()
+      await store.value.loadPhotos(true)
+    }
   } finally {
     initialLoading.value = false
   }
