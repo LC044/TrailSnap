@@ -78,16 +78,20 @@ export interface TopPersonPlaces extends PersonPlacesResponse {
   cover_photo_id: string | null;
 }
 
+// 统计接口只接受 city/province/district/scene；位置页的「地点」(photo-map) 与「国家」(country)
+// 视图没有对应的统计级别，统一按城市统计，避免 422。
+const statsLevel = (level: string) => (['city', 'province', 'district', 'scene'].includes(level) ? level : 'city')
+
 export const locationService = {
   async getTopPersonPlaces(level: string, startDate?: string, endDate?: string, parentRegion?: string) {
     const response = await request.get<TopPersonPlaces[]>('/api/location-stats/top-person-places', {
-      params: { level, start_date: startDate || undefined, end_date: endDate || undefined, parent_region: parentRegion || undefined },
+      params: { level: statsLevel(level), start_date: startDate || undefined, end_date: endDate || undefined, parent_region: parentRegion || undefined },
     });
     return response.data;
   },
   async getPersonPlaces(personId: string, level: string, startDate?: string, endDate?: string, parentRegion?: string) {
     const response = await request.get<PersonPlacesResponse>('/api/location-stats/person-places', {
-      params: { person_id: personId, level, start_date: startDate || undefined, end_date: endDate || undefined, parent_region: parentRegion || undefined },
+      params: { person_id: personId, level: statsLevel(level), start_date: startDate || undefined, end_date: endDate || undefined, parent_region: parentRegion || undefined },
     });
     return response.data;
   },
@@ -237,7 +241,7 @@ export const locationService = {
 
   async getPlaces(level: string = 'city', startDate?: string, endDate?: string, parentRegion?: string, limit: number = 10) {
     const data = await request.get<PlacesResponse>('/api/location-stats/places', {
-      params: { level, start_date: startDate || undefined, end_date: endDate || undefined, parent_region: parentRegion || undefined, limit }
+      params: { level: statsLevel(level), start_date: startDate || undefined, end_date: endDate || undefined, parent_region: parentRegion || undefined, limit }
     });
     return data.data;
   },
