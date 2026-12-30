@@ -20,7 +20,7 @@ def test_base_agent_photo_search_query_builds_safe_projection():
 
     assert result is query.filter.return_value
     db.query.assert_called_once_with(Photo.id, Photo.photo_time)
-    assert query.outerjoin.call_count == 2
+    query.outerjoin.assert_called_once_with(agent_tools.PhotoMetadata)
     query.filter.assert_called_once()
 
 

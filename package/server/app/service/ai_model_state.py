@@ -89,6 +89,8 @@ def model_wait_reason(snapshot, task_type):
     ):
         return f"{WAIT_PREFIX}AI 服务暂不可达，恢复后自动继续"
     models = {m["id"]: m for m in snapshot.get("models", [])}
+    if task_type == TaskType.IMAGE_SCORE and snapshot.get("tasks") and "photo_score" not in snapshot["tasks"]:
+        return f"{WAIT_PREFIX}当前 AI 服务不支持照片评分，请升级 AI 服务"
     dependencies = DEPENDENCIES.get(task_type, ())
     if task_type == TaskType.VISUAL_DESCRIPTION and "photo_vlm" in snapshot.get("tasks", {}):
         dependencies = ("photo_vlm",)

@@ -185,7 +185,6 @@ def search_photos(
         query = (
             db.query(Photo.id, Photo.photo_time)
             .outerjoin(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
-            .outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
             .filter(Photo.owner_id == user_id, Photo.is_deleted.is_(False))
         )
         if start:
@@ -215,6 +214,8 @@ def search_photos(
             query = query.filter(Photo.faces.any(Face.is_deleted.is_(False)))
         elif has_people is False:
             query = query.filter(~Photo.faces.any(Face.is_deleted.is_(False)))
+        if min_quality_score is not None or min_memory_score is not None:
+            query = query.join(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
         if min_quality_score is not None:
             query = query.filter(PhotoAnalysis.quality_score >= min_quality_score)
         if min_memory_score is not None:

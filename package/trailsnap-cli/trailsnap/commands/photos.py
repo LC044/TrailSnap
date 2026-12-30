@@ -179,8 +179,8 @@ def execute_list(args):
                 "description": {
                     "description": image_description.get("description", ""),
                     "tags": image_description.get("tags", []),
-                    "memory_score": image_description.get("memory_score", 0),
-                    "quality_score": image_description.get("quality_score", 0),
+                    "memory_score": image_description.get("memory_score"),
+                    "quality_score": image_description.get("quality_score"),
                     "narrative": image_description.get("narrative", "")
                 }
             })

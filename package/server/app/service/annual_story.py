@@ -25,6 +25,7 @@ from app.core.config_manager import config_manager
 from app.crud.face import group_album_identities
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.image_score import PhotoAnalysis
+from app.service import score_policy
 from app.db.models.photo import FileType, ImageType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.photo_color import PhotoColor
@@ -393,7 +394,7 @@ def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, A
             ),
             joinedload(Photo.analysis).load_only(
                 PhotoAnalysis.tags, PhotoAnalysis.description, PhotoAnalysis.narrative,
-                PhotoAnalysis.quality_score, PhotoAnalysis.memory_score,
+                PhotoAnalysis.quality_score, PhotoAnalysis.memory_score, PhotoAnalysis.pass_prob, PhotoAnalysis.reject_prob,
             ),
             joinedload(Photo.color_info).load_only(PhotoColor.dominant_colors),
         )
@@ -479,6 +480,8 @@ def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, A
             "shootingParams": shooting_params,
             "description": (getattr(desc_row, "description", None) or "").strip(),
             "narrative": (getattr(desc_row, "narrative", None) or "").strip(),
+            "pass_prob": getattr(desc_row, "pass_prob", None),
+            "reject_prob": getattr(desc_row, "reject_prob", None),
             "quality": float(getattr(desc_row, "quality_score", None) or 0),
             "memory": float(getattr(desc_row, "memory_score", None) or 0),
             "tags": tags,
@@ -797,7 +800,7 @@ def _pick_wall(photos: List[Dict[str, Any]], fp: _WallFingerprint) -> List[Dict[
             continue
         if p["width"] < 600 or p["height"] < 400:
             continue
-        if (p["quality"] >= 75 and p["memory"] >= 60) or (p["quality"] >= 90 and p["memory"] >= 50):
+        if score_policy.preferred(p["quality"], p["memory"], p.get("pass_prob"), p.get("reject_prob")):
             pool.append(p)
         else:
             backups.setdefault(p["month"], []).append(p)
@@ -990,7 +993,7 @@ def _wall_payload(
 
 def _wall_row_to_photo(row: Any, start: datetime) -> Dict[str, Any]:
     """Convert a lightweight wall query row into the dict shape ``_pick_wall`` expects."""
-    pid, photo_time, width, height, city, description, narrative, tags_raw, quality, memory, image_type = row
+    pid, photo_time, width, height, city, description, narrative, tags_raw, quality, memory, image_type, *probabilities = row
     dt = photo_time or start
     tags: List[str] = []
     for t in _parse_maybe_json(tags_raw, []):
@@ -1014,6 +1017,8 @@ def _wall_row_to_photo(row: Any, start: datetime) -> Dict[str, Any]:
         "province": "",
         "description": (description or "").strip(),
         "narrative": (narrative or "").strip(),
+        "pass_prob": probabilities[0] if probabilities else None,
+        "reject_prob": probabilities[1] if probabilities else None,
         "quality": float(quality or 0),
         "memory": float(memory or 0),
         "tags": tags,
@@ -1042,7 +1047,7 @@ def build_annual_wall(db: Session, user_id: Any, year: int) -> Optional[Dict[str
     columns = [
         Photo.id, Photo.photo_time, Photo.width, Photo.height,
         PhotoMetadata.city, PhotoAnalysis.description, PhotoAnalysis.narrative,
-        PhotoAnalysis.tags, quality, memory, Photo.image_type,
+        PhotoAnalysis.tags, quality, memory, Photo.image_type, PhotoAnalysis.pass_prob, PhotoAnalysis.reject_prob,
     ]
     base = (
         db.query(*columns)
@@ -1052,7 +1057,7 @@ def build_annual_wall(db: Session, user_id: Any, year: int) -> Optional[Dict[str
     )
     preferred = and_(
         Photo.width >= 600, Photo.height >= 400,
-        or_(and_(quality >= 75, memory >= 60), and_(quality >= 90, memory >= 50)),
+        score_policy.preferred_sql(PhotoAnalysis),
     )
     month_rank = func.row_number().over(
         partition_by=func.extract("month", Photo.photo_time),

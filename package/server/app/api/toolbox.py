@@ -22,6 +22,7 @@ from app.crud import task as crud_task
 from app.schemas.task import TaskResponse
 from app.db.models.cluster import ImageCluster, PhotoCluster
 from app.db.models.image_score import PhotoAnalysis
+from app.service.score_policy import similar_key, REJECT_LIKELY
 from app.schemas.image_description import ImageDescription as ImageDescriptionSchema
 
 class DuplicatePhotoGroup(BaseModel):
@@ -271,6 +272,17 @@ def get_similar_task_result(
         processed_count = 0
         deleted_count = 0
         
+        # Fetch memberships and their photos once per page, not once per cluster.
+        grouped = {}
+        for cluster_id, photo, analysis in db.query(PhotoCluster.cluster_id, Photo, PhotoAnalysis).select_from(
+            PhotoCluster
+        ).join(Photo, Photo.id == PhotoCluster.photo_id).outerjoin(
+            PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id
+        ).filter(
+            PhotoCluster.cluster_id.in_([c.cluster_id for c in clusters]), Photo.owner_id == current_user.id
+        ).all():
+            grouped.setdefault(cluster_id, []).append((photo, similar_key(analysis)))
+
         for cluster in clusters:
             # If we have enough results, we stop adding to result,
             # but we simply break and let the offset calculation handle the next page start.
@@ -279,35 +291,10 @@ def get_similar_task_result(
                 
             processed_count += 1
             
-            photo_clusters = db.query(PhotoCluster).filter(PhotoCluster.cluster_id == cluster.cluster_id).all()
-            photo_ids = [pc.photo_id for pc in photo_clusters]
+            cluster_photos = grouped.get(cluster.cluster_id, [])
+            cluster_photos.sort(key=lambda x: (x[1], x[0].photo_time or datetime.min, str(x[0].id)), reverse=True)
+            should_delete = len(cluster_photos) < 2
 
-            should_delete = False
-            cluster_photos = []
-            
-            if not photo_ids:
-                should_delete = True
-            else:
-                photos_query = db.query(Photo, PhotoAnalysis).outerjoin(
-                    PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id
-                ).filter(
-                    Photo.id.in_(photo_ids),
-                    Photo.owner_id == current_user.id
-                ).all()
-
-                for photo, desc in photos_query:
-                    score = 0
-                    if desc:
-                        score = (desc.memory_score or 0) + (desc.quality_score or 0)
-                    
-                    cluster_photos.append((photo, score))
-                
-                # Sort by score desc, then photo_time desc
-                cluster_photos.sort(key=lambda x: (x[1], x[0].photo_time or datetime.min), reverse=True)
-                
-                if len(cluster_photos) < 2:
-                    should_delete = True
-            
             if should_delete:
                 # Delete invalid cluster
                 db.delete(cluster)
@@ -374,16 +361,17 @@ def get_photos_for_cleanup(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    query = db.query(Photo).join(PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id).filter(Photo.owner_id == current_user.id, Photo.is_deleted == False)
-
-    # Calculate score: memory_score + quality_score
-    # We use coalesce to treat nulls as 0
+    query = db.query(Photo).join(PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id).filter(
+        Photo.owner_id == current_user.id, Photo.is_deleted.is_(False),
+        PhotoAnalysis.quality_score.isnot(None), PhotoAnalysis.memory_score.isnot(None),
+        PhotoAnalysis.reject_prob.is_(None) | (PhotoAnalysis.reject_prob >= REJECT_LIKELY),
+    )
     score_expr = func.coalesce(PhotoAnalysis.memory_score, 0) + func.coalesce(PhotoAnalysis.quality_score, 0)
 
     if sort_by == "desc":
-        query = query.order_by(score_expr.desc())
+        query = query.order_by(score_expr.desc(), Photo.id.desc())
     else:
-        query = query.order_by(score_expr.asc())
+        query = query.order_by(score_expr.asc(), Photo.id.desc())
 
     photos = query.offset(skip).limit(limit).all()
     return BaseResponse(data=photos)

@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db.models.photo import Photo, FileType
 from app.db.models.image_vector import ImageVector
+from app.db.models.image_score import PhotoAnalysis
+from app.service.score_policy import cleanup_detail, similar_key
 from app.db.models.task import Task, TaskType
 from app.db.models.user import User
 from app.db.models.toolbox import (ToolboxPlan, ToolboxPlanItem, CleanupScope,
@@ -164,22 +166,39 @@ def add_group(db, plan, key, representative, ids, batch_ids=None, assigned=None)
     count = 0
     pending = []
     batch = []
+    best = None
+
     def consume(values):
-        nonlocal group, count, pending
+        nonlocal group, count, pending, best
         taken = exists().where(CleanupMember.plan_id == plan.id, CleanupMember.photo_id == CleanupScope.photo_id)
-        rows = db.query(CleanupScope.photo_id, CleanupScope.in_scope).join(Photo, Photo.id == CleanupScope.photo_id).filter(
+        query = db.query(CleanupScope.photo_id, CleanupScope.in_scope).join(Photo, Photo.id == CleanupScope.photo_id).filter(
             CleanupScope.plan_id == plan.id, CleanupScope.photo_id.in_(values), ~taken,
-            Photo.owner_id == plan.owner_id, Photo.is_deleted.is_(False)).all()
-        pending.extend(rows)
+            Photo.owner_id == plan.owner_id, Photo.is_deleted.is_(False))
+        if key == "similar":
+            query = query.outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id).add_columns(
+                PhotoAnalysis.quality_score, PhotoAnalysis.memory_score, PhotoAnalysis.pass_prob,
+                PhotoAnalysis.reject_prob, PhotoAnalysis.rank_score,
+            )
+        pending.extend(query.all())
         if group is None and len(pending) < 2:
             return
         if group is None:
             group = CleanupGroup(plan_id=plan.id, representative_id=representative, key=key, count=0)
             db.add(group)
             db.flush()
-        db.add_all([CleanupMember(plan_id=plan.id, photo_id=pid, group_id=group.id, in_scope=inside) for pid, inside in pending])
+        if key == "similar":
+            # Keep the best across bounded batches, without changing membership or selection.
+            for analysis in pending:
+                if analysis.quality_score is None:
+                    continue
+                candidate = (similar_key(analysis), str(analysis.photo_id))
+                if best is None or candidate > best:
+                    best = candidate
+                    group.representative_id = analysis.photo_id
+        db.add_all([CleanupMember(plan_id=plan.id, photo_id=row.photo_id, group_id=group.id,
+                                  in_scope=row.in_scope) for row in pending])
         if assigned is not None:
-            assigned.update(pid for pid, _ in pending if pid in batch_ids)
+            assigned.update(row.photo_id for row in pending if row.photo_id in batch_ids)
         count += len(pending)
         pending = []
         db.flush()
@@ -263,8 +282,10 @@ def materialize(db, plan, user, config):
         if cursor:
             query = query.filter(Photo.id > UUID(cursor))
         from app.db.models.face import Face
+        if config.cleanup_mode == "quality":
+            query = query.options(selectinload(Photo.analysis))
         rows = query.options(selectinload(Photo.metadata_info), selectinload(Photo.tags),
-            selectinload(Photo.faces).selectinload(Face.identity), selectinload(Photo.analysis)).order_by(Photo.id).limit(BATCH).all()
+            selectinload(Photo.faces).selectinload(Face.identity)).order_by(Photo.id).limit(BATCH).all()
         if not rows:
             break
         for photo, group_id, key in rows:
@@ -273,10 +294,9 @@ def materialize(db, plan, user, config):
                 candidates[photo.id] = {"group": str(group_id), "group_id": group_id,
                     "md5": key if config.cleanup_mode == "duplicate" else None, "label": "重复照片" if config.cleanup_mode == "duplicate" else "与代表图相似"}
             elif config.cleanup_mode == "quality" and not photo.is_deleted and photo.analysis:
-                score = (photo.analysis.memory_score or 0) + (photo.analysis.quality_score or 0)
-                if score <= config.quality_max:
-                    candidates[photo.id] = {"group": "quality", "label": f"评分 {score:g}",
-                        "quality_score": photo.analysis.quality_score or 0, "memory_score": photo.analysis.memory_score or 0}
+                detail = cleanup_detail(photo.analysis, config.quality_max)
+                if detail is not None:
+                    candidates[photo.id] = detail
             if candidates:
                 item = item_for_photo(db, user, photo, config, 0, set(), candidates, None)
                 item.plan_id = plan.id

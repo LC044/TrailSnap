@@ -3,18 +3,18 @@ import logging
 from collections import defaultdict
 
 import httpx
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import or_
 
 from app.core.config_manager import config_manager
+from app.db.models.image_score import ENCODER, VERSION
 from app.db.models import ImageScore, ImageVector, Photo
 from app.db.models.task import Task, TaskType, TaskStatus, DEFAULT_PRIORITIES
 from app.service.task_strategy import BaseTaskStrategy, TaskStrategyFactory
 from app.service.tasks.ai_runtime import AIBatchSession
 
 logger = logging.getLogger(__name__)
-ENCODER = "chinese-clip-ViT-B-16"
-VERSION = "v1.0.0"
 
 
 class Score(BaseModel):
@@ -24,7 +24,7 @@ class Score(BaseModel):
     pass_prob: float = Field(ge=0, le=1)
     reject_prob: float = Field(ge=0, le=1)
     rank_score: float
-    model_version: str = Field(min_length=1, max_length=64)
+    model_version: Literal[VERSION]
 
 
 def unpack(data):
@@ -134,13 +134,20 @@ class ImageScoreStrategy(BaseTaskStrategy):
                     ImageVector.photo_id.in_(ids), Photo.owner_id == owner, Photo.is_deleted.is_(False),
                     ImageVector.model_name == ENCODER, ImageVector.embedding.is_not(None))
                 snapshot = {v.photo_id: (v.content_revision, list(map(float, v.embedding))) for v in query}
+                available = {str(pid) for pid in snapshot}
+                for pid, item in group:
+                    if str(pid) not in available:
+                        item["result"] = {"status": "skipped", "reason": "照片不存在或缺少可用的中文 CLIP 向量"}
                 if not snapshot:
+                    db.rollback()
                     continue
                 url = config_manager.get_user_config(owner, db).ai.ai_api_url.rstrip("/")
                 db.rollback()
                 async with httpx.AsyncClient(timeout=60) as client:
                     response = await client.post(url + "/embedding/score", json={
                         "model": ENCODER, "vectors": [row[1] for row in snapshot.values()]})
+                    if response.status_code in (404, 503):
+                        raise RuntimeError("等待 AI 模型：照片评分服务不可用，请检查模型或升级 AI 服务")
                     response.raise_for_status()
                     scores = dict(zip(snapshot, response.json()["data"], strict=True))
                 if isinstance(db, AIBatchSession):
@@ -157,9 +164,12 @@ class ImageScoreStrategy(BaseTaskStrategy):
                         invalid.add(str(pid))
                         continue
                     rows.append((owner, vector, score))
+                saved = {str(v.photo_id) for _, v, _ in rows}
                 for pid, item in group:
+                    if str(pid) in available and str(pid) not in saved and str(pid) not in invalid:
+                        item["result"] = {"status": "skipped", "reason": "补算期间向量发生变化"}
                     if str(pid) in invalid:
-                        item.update(status="failed", error="无效的向量或评分结果")
+                        item.update(status="failed", error="无效的向量、评分结果或模型版本")
                 if rows:
                     save_scores(db, rows)
                 db.commit()
@@ -167,7 +177,8 @@ class ImageScoreStrategy(BaseTaskStrategy):
                 db.rollback()
                 logger.exception("PhotoScore replay failed")
                 for _, item in group:
-                    item.update(status="failed", error=str(exc))
+                    if "result" not in item:
+                        item.update(status="failed", error=str(exc))
         return results
 
     def release_resources(self):

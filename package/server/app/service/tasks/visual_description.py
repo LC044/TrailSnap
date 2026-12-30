@@ -17,6 +17,7 @@ from app.db.models import PhotoMetadata
 from app.db.models.task import Task, TaskType
 from app.db.models.photo import Photo, ImageType
 from app.db.models.image_description import ImageDescription
+from app.db.models.image_score import ImageScore, valid_score
 from app.core.config_manager import config_manager
 from app.service import storage
 from app.utils.path import get_user_roots, compute_browse_path
@@ -556,13 +557,11 @@ class VisualDescriptionStrategy(BaseTaskStrategy):
         tasks_status = dict(photo.processed_tasks or {})
         tasks_status['visual_description'] = True
         photo.processed_tasks = tasks_status
+        scored = db.query(ImageScore).filter(ImageScore.photo_id == photo.id, valid_score(ImageScore)).first()
+        quality = scored.quality_score if scored is not None else desc.quality_score
+        output = dict(status="completed", description=desc.description, quality=quality, narrative=desc.narrative)
         db.commit()
-        return {
-            'status': 'completed',
-            'description': desc.description,
-            'quality': desc.quality_score,
-            'narrative': desc.narrative,
-        }
+        return output
 
     async def process_single_photo(self, worker, photo: Photo, db: Session, settings, payload=None) -> Dict[str, Any]:
         if photo.image_type == ImageType.SCREENSHOT:

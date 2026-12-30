@@ -9,6 +9,7 @@ from app.db.models.image_vector import ImageVector
 from app.db.models.photo import Photo
 from app.db.models.image_score import PhotoAnalysis
 from app.service.media_urls import thumbnail_url
+from app.service.score_policy import similar_key
 
 class SimilarPhotoService:
     def __init__(self, db: Session, user_id: str):
@@ -74,15 +75,18 @@ class SimilarPhotoService:
 
         # 4. Fetch details and sort
         result_groups = []
+        ids = [pid for group in similar_groups for pid in group]
+        details = {}
+        for start in range(0, len(ids), 500):
+            stmt = select(Photo, PhotoAnalysis).outerjoin(
+                PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id
+            ).where(Photo.id.in_(ids[start:start + 500]), Photo.owner_id == self.user_id)
+            for photo, analysis in self.db.execute(stmt).all():
+                details[str(photo.id)] = (photo, analysis)
         for p_ids in similar_groups:
-            # Fetch photo details
-            photos_stmt = (
-                select(Photo, PhotoAnalysis)
-                .outerjoin(PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id)
-                .where(Photo.id.in_(p_ids))
-            )
-            photos = self.db.execute(photos_stmt).all()
-            
+            photos = [details[pid] for pid in p_ids if pid in details]
+            photos.sort(key=lambda pair: (similar_key(pair[1]), pair[0].photo_time or datetime.min,
+                                         str(pair[0].id)), reverse=True)
             group_items = []
             for photo, desc in photos:
                 score = 0
@@ -98,8 +102,6 @@ class SimilarPhotoService:
                     "src": f"/api/medias/{photo.id}/preview" # Helper for frontend
                 })
 
-            # Sort: Score desc, then Photo Time desc
-            group_items.sort(key=lambda x: (x['score'], x['photo_time'] or datetime.min), reverse=True)
             result_groups.append(group_items)
 
         return result_groups

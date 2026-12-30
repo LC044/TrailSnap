@@ -466,7 +466,7 @@ class TaskWorker:
         else:
             chunk_size = max((get_chunk_size(t) for t in TaskStrategyFactory.get_tasks_by_category(category)), default=1)
         # Two batches per admission slot, with a hard cap on queued row count.
-        return min(512 if task_type == TaskType.CLASSIFY_IMAGE_CLIP else 128, max(2, concurrency * chunk_size * 2))
+        return min(512 if task_type in (TaskType.CLASSIFY_IMAGE_CLIP, TaskType.IMAGE_SCORE) else 128, max(2, concurrency * chunk_size * 2))
 
     def start(self):
         if self.running:
@@ -790,7 +790,7 @@ class TaskWorker:
                     query = query.filter(Task.priority >= INTERACTIVE_TASK_PRIORITY)
                 if reserved_task_ids:
                     query = query.filter(Task.id.notin_(list(reserved_task_ids)))
-                fetch_limit = min(512 if chosen_type == TaskType.CLASSIFY_IMAGE_CLIP else FETCH_BATCH_SIZE,
+                fetch_limit = min(512 if chosen_type in (TaskType.CLASSIFY_IMAGE_CLIP, TaskType.IMAGE_SCORE) else FETCH_BATCH_SIZE,
                                   prefetch_limit - queued_items)
                 if chosen_type == TaskType.SCAN_FOLDER:
                     fetch_limit = 1

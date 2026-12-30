@@ -706,6 +706,7 @@ import { useResizeObserver } from '@vueuse/core'
 import { constrainPhotoPan, zoomPhotoAt } from '@/utils/photoZoom'
 import { useRouter } from 'vue-router'
 import { privacyApi } from '@/api/privacy'
+import { useDataRevisionStore } from '@/stores/dataRevisionStore'
 import { usePrivacyStore } from '@/stores/privacy'
 import { useUserStore } from '@/stores/user'
 
@@ -1808,6 +1809,8 @@ const refreshPhotoProcessingResult = async (tracker: PhotoProcessingTracker) => 
         await fetchOCR(tracker.photoId)
     } else if (tracker.operation === 'VISUAL_DESCRIPTION') {
         await fetchDescription(tracker.photoId)
+    } else if (tracker.operation === 'IMAGE_EMBEDDING' || tracker.operation === 'IMAGE_SCORE') {
+        if (showDescription.value) await fetchDescription(tracker.photoId, true)
     } else if (tracker.operation === 'EXTRACT_METADATA') {
         const [, photos] = await Promise.all([
             fetchMetadata(tracker.photoId),
@@ -1929,20 +1932,32 @@ const showDescription = ref(false)
 const descriptionLoading = ref(false)
 const imageDescription = ref<any>(null)
 
-const fetchDescription = async (photoId: string) => {
-    descriptionLoading.value = true
-    showDescription.value = true
-    imageDescription.value = null
+const revisions = useDataRevisionStore()
+let descriptionRequest = 0
+const fetchDescription = async (photoId: string, background = false) => {
+    const request = ++descriptionRequest
+    if (!background) {
+        descriptionLoading.value = true
+        showDescription.value = true
+        imageDescription.value = null
+    }
     try {
         const res = await albumService.getImageDescription(photoId)
-        imageDescription.value = res
+        if (request === descriptionRequest && props.image?.id === photoId && showDescription.value) {
+            imageDescription.value = res
+        }
     } catch (e) {
         console.error(e)
-        // ElMessage.error('获取描述失败') // Fail silently or show empty state
     } finally {
-        descriptionLoading.value = false
+        if (request === descriptionRequest) descriptionLoading.value = false
     }
 }
+
+// Background re-scoring should never open the dialog or reload the gallery.
+watch(() => showDescription.value && revisions.analysisUpdates, (ids, previous) => {
+    const id = props.image?.id
+    if (previous && ids && id && ids.includes(id)) void fetchDescription(id, true)
+}, { flush: 'sync' })
 
 // Person Selector State
 const showPersonSelector = ref(false)

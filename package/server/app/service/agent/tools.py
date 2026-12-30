@@ -46,7 +46,7 @@ SUMMARY_TOP_N = 8
 
 def _base_agent_photo_search_query(db: Session, user_id: str):
     """Build the PostgreSQL-safe projection used by search_photos_v2."""
-    return db.query(Photo.id, Photo.photo_time).outerjoin(PhotoMetadata).outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id).filter(
+    return db.query(Photo.id, Photo.photo_time).outerjoin(PhotoMetadata).filter(
         Photo.owner_id == user_id, Photo.is_deleted.is_(False)
     )
 
@@ -253,9 +253,9 @@ def get_agent_tools(user_id: str, session_id: str | None = None) -> List[Structu
             summary = _build_search_summary(db, query, distance)
 
             if sort_by == "quality_score":
-                query = query.order_by(PhotoAnalysis.quality_score.desc().nulls_last())
+                query = query.order_by(PhotoAnalysis.quality_score.desc().nulls_last(), Photo.id.desc())
             elif sort_by == "memory_score":
-                query = query.order_by(PhotoAnalysis.memory_score.desc().nulls_last())
+                query = query.order_by(PhotoAnalysis.memory_score.desc().nulls_last(), Photo.id.desc())
             elif sort_by == "photo_time" and distance is not None:
                 query = query.order_by(distance.asc())
             else:
@@ -576,6 +576,8 @@ def get_agent_tools(user_id: str, session_id: str | None = None) -> List[Structu
             elif orientation == "square": query = query.filter(Photo.height == Photo.width)
             if has_people is True: query = query.filter(Photo.faces.any())
             elif has_people is False: query = query.filter(~Photo.faces.any())
+            if min_quality_score is not None or min_memory_score is not None:
+                query = query.join(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
             if min_quality_score is not None: query = query.filter(PhotoAnalysis.quality_score >= min_quality_score)
             if min_memory_score is not None: query = query.filter(PhotoAnalysis.memory_score >= min_memory_score)
             total = query.order_by(None).distinct().count()

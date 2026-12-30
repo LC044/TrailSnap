@@ -130,17 +130,11 @@ def test_materialize_skips_a_photo_without_any_description(cleanup_db, plan, own
     assert plan.summary["candidate"] == 0
 
 
-def test_materialize_treats_a_missing_score_as_zero(cleanup_db, plan, owner, make_photo):
-    photo = make_photo(quality=None, memory=None, described=True)
-
+@pytest.mark.parametrize("quality,memory", [(None, None), (12, None), (None, 12)])
+def test_materialize_skips_incomplete_scores(cleanup_db, plan, owner, make_photo, quality, memory):
+    make_photo(quality=quality, memory=memory, described=True)
     cleanup_scan.materialize(cleanup_db, plan, owner, _config())
-
-    items = cleanup_db.query(ToolboxPlanItem).filter_by(plan_id=plan.id).all()
-    assert len(items) == 1
-    assert items[0].detail["label"] == "评分 0"
-    assert items[0].detail["quality_score"] == 0
-    assert items[0].detail["memory_score"] == 0
-    assert photo.id == items[0].photo_id
+    assert cleanup_db.query(ToolboxPlanItem).filter_by(plan_id=plan.id).count() == 0
 
 
 def test_materialize_never_promotes_a_photo_outside_the_frozen_scope(cleanup_db, plan, owner, make_photo):
@@ -149,3 +143,12 @@ def test_materialize_never_promotes_a_photo_outside_the_frozen_scope(cleanup_db,
     cleanup_scan.materialize(cleanup_db, plan, owner, _config())
 
     assert cleanup_db.query(ToolboxPlanItem).filter_by(plan_id=plan.id).count() == 0
+
+
+def test_similar_representative_across_batches(cleanup_db, plan, make_photo, monkeypatch):
+    from app.db.models.toolbox import CleanupGroup
+    photos = [make_photo(quality=q, memory=12, described=True) for q in (10, 30, 80)]
+    monkeypatch.setattr(cleanup_scan, "BATCH", 2)
+    cleanup_scan.add_group(cleanup_db, plan, "similar", photos[0].id, [p.id for p in photos])
+    group = cleanup_db.query(CleanupGroup).one()
+    assert group.representative_id == photos[2].id and group.count == 3
