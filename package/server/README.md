@@ -91,8 +91,8 @@ python -m uv run start.py
 如果你是在开发环境中需要热重载，可以手动运行：
 
 ```bash
-# 确保先运行一次 start.py 完成数据库初始化
-python -m uv run uvicorn main:app --host 0.0.0.0 --port 8000 --reload --timeout-graceful-shutdown 15
+# 每次热重载都会先执行数据库迁移，避免拉取新代码后仍使用旧表结构
+python -m uv run start.py --reload --reload-dir app --reload-dir alembic --reload-dir alembic_sqlite
 ```
 
 关闭或热重载时最多等待现有请求 15 秒，随后取消未结束的请求，避免长连接使旧进程一直等待、阻止新进程接收请求。`start.py` 和桌面启动入口也使用此上限。

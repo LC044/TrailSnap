@@ -567,10 +567,15 @@ async fn proxy_inner(
             .expect("valid model status response"));
     }
     let guard = gateway.begin_request()?;
-    if method == Method::POST && (uri.path().starts_with("/v1/") || (uri.path().starts_with("/ai/models/llm-") && uri.path().ends_with("/download"))) {
+    let photo_request = uri.path() == "/photo/analyze";
+    let model_download = uri.path().ends_with("/download")
+        && (uri.path().starts_with("/ai/models/llm-") || uri.path().starts_with("/ai/models/vision-"));
+    if method == Method::POST && (photo_request || uri.path().starts_with("/v1/") || model_download) {
         let _lock = gateway.start_lock.lock().await;
         let selection = ai_runtime::load(&gateway.app_root)?;
-        let text_model = if uri.path().starts_with("/ai/models/") {
+        let text_model = if photo_request {
+            false
+        } else if model_download {
             uri.path() == "/ai/models/llm-minicpm-1b-q4/download"
         } else {
             fs::read(gateway.app_root.join("ai-config.json")).ok()

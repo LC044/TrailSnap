@@ -11,6 +11,7 @@ from app.db.models.agent import AgentSession
 from app.db.models.agent_action import AgentActionPlan
 from app.db.models.ai_artifact import AIArtifact
 from app.db.models.album import Album, AlbumPhoto, AlbumSharedUser
+from app.db.models.image_score import PhotoAnalysis
 from app.db.models.image_description import ImageDescription
 from app.db.models.photo import FileType, ImageType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
@@ -266,15 +267,15 @@ def find_album_repair_candidates(db: Session, user_id, album_id=None) -> list[di
             recommended = (
                 db.query(Photo)
                 .join(AlbumPhoto, AlbumPhoto.photo_id == Photo.id)
-                .outerjoin(ImageDescription, ImageDescription.photo_id == Photo.id)
+                .outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
                 .filter(
                     AlbumPhoto.album_id == album.id,
                     Photo.owner_id == owner_id,
                     Photo.is_deleted.is_(False),
                 )
                 .order_by(
-                    func.coalesce(ImageDescription.quality_score, 0).desc(),
-                    func.coalesce(ImageDescription.memory_score, 0).desc(),
+                    func.coalesce(PhotoAnalysis.quality_score, 0).desc(),
+                    func.coalesce(PhotoAnalysis.memory_score, 0).desc(),
                     Photo.photo_time.desc(),
                     Photo.id,
                 )
@@ -610,8 +611,8 @@ def find_album_cleanup_candidates(db: Session, user_id, album_id=None) -> list[d
         "reason": "相册中没有任何照片关系；只移除相册记录，不删除照片文件",
     } for album in albums if int(relation_counts.get(album.id, 0)) == 0]
 
-    photo_query = db.query(Photo, ImageDescription).outerjoin(
-        ImageDescription, ImageDescription.photo_id == Photo.id
+    photo_query = db.query(Photo, PhotoAnalysis).outerjoin(
+        PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id
     ).filter(
         Photo.owner_id == owner_id, Photo.is_deleted.is_(False),
         Photo.md5.isnot(None), Photo.md5 != "",
@@ -627,7 +628,7 @@ def find_album_cleanup_candidates(db: Session, user_id, album_id=None) -> list[d
         .filter(AlbumPhoto.photo_id.in_(photo_ids))
         .group_by(AlbumPhoto.photo_id).all()
     ) if photo_ids else {}
-    by_hash: dict[str, list[tuple[Photo, ImageDescription | None]]] = {}
+    by_hash: dict[str, list[tuple[Photo, PhotoAnalysis | None]]] = {}
     for photo, description in rows:
         by_hash.setdefault(photo.md5, []).append((photo, description))
 

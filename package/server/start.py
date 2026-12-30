@@ -60,6 +60,15 @@ def run_migrations(database_url):
     command.extend(["upgrade", "head"])
     subprocess.run(command, check=True)
 
+
+def create_reload_app():
+    """Uvicorn replaces the worker on reload without re-running main()."""
+    database_url = os.environ.get("TS_DB_URL") or os.environ["DB_URL"]
+    run_migrations(database_url)
+    from main import app
+    return app
+
+
 def main():
     parser = argparse.ArgumentParser(description="Start the TrailSnap server")
     parser.add_argument("--port", type=int, default=8000, help="Port to run the server on")
@@ -85,11 +94,10 @@ def main():
         print("Ensure the database server is running and reachable.")
         sys.exit(1)
 
-    # 4. 使用alembic迁移数据库（alembic upgrade head）
-    print("Running Alembic migrations...")
+    # In reload mode the worker factory migrates before importing the API.
     try:
-        run_migrations(database_url)
-        print("Alembic migrations completed successfully.")
+        if not args.reload:
+            run_migrations(database_url)
     except subprocess.CalledProcessError as e:
         print(f"Alembic migration failed with exit code {e.returncode}")
         sys.exit(1)
@@ -110,9 +118,10 @@ def main():
     try:
         sys.stdout.flush()
         # Using python -m uvicorn to ensure it uses the same python environment
-        command = [sys.executable, "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", str(args.port), "--timeout-graceful-shutdown", "15"]
+        target = "start:create_reload_app" if args.reload else "main:app"
+        command = [sys.executable, "-m", "uvicorn", target, "--host", "0.0.0.0", "--port", str(args.port), "--timeout-graceful-shutdown", "15"]
         if args.reload:
-            command.append("--reload")
+            command.extend(["--factory", "--reload"])
             for reload_dir in args.reload_dirs:
                 command.extend(["--reload-dir", reload_dir])
             for reload_exclude in args.reload_excludes:

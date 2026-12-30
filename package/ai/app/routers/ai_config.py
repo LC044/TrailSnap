@@ -4,7 +4,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.services.llm_manager import llm_manager
+from app.services.llm_manager import llm_manager, photo_manager
 from app.services.unified_model_manager import ai_model_manager
 
 
@@ -48,6 +48,8 @@ async def download_managed_model(model_id: str):
 @router.delete("/models/{model_id}", response_model=Dict[str, Any])
 async def delete_managed_model(model_id: str):
     try:
+        if photo_manager.active_model_id == model_id:
+            await photo_manager.stop()
         if "llm" in ai_model_manager.get_spec(model_id).get("tasks", []):
             await llm_manager.stop()
         switched = ai_model_manager.delete_model(model_id)

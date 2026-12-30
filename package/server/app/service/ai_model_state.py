@@ -33,6 +33,7 @@ DEPENDENCIES = {
     TaskType.RECOGNIZE_FACE: ("face",),
     TaskType.OCR: ("ocr",),
     TaskType.IMAGE_EMBEDDING: ("embedding",),
+    TaskType.IMAGE_SCORE: ("photo_score",),
     TaskType.CLASSIFY_IMAGE_CLIP: ("embedding",),
     TaskType.RECOGNIZE_TICKET: ("ticket", "ocr"),
     TaskType.VISUAL_DESCRIPTION: ("llm",),
@@ -84,11 +85,16 @@ def _refresh_snapshot(url, pending):
 
 def model_wait_reason(snapshot, task_type):
     if snapshot.get("_unavailable") and task_type in (
-        TaskType.IMAGE_EMBEDDING, TaskType.CLASSIFY_IMAGE_CLIP
+        TaskType.IMAGE_EMBEDDING, TaskType.CLASSIFY_IMAGE_CLIP, TaskType.IMAGE_SCORE
     ):
         return f"{WAIT_PREFIX}AI 服务暂不可达，恢复后自动继续"
     models = {m["id"]: m for m in snapshot.get("models", [])}
-    for dependency in DEPENDENCIES.get(task_type, ()):
+    if task_type == TaskType.IMAGE_SCORE and snapshot.get("tasks") and "photo_score" not in snapshot["tasks"]:
+        return f"{WAIT_PREFIX}当前 AI 服务不支持照片评分，请升级 AI 服务"
+    dependencies = DEPENDENCIES.get(task_type, ())
+    if task_type == TaskType.VISUAL_DESCRIPTION and "photo_vlm" in snapshot.get("tasks", {}):
+        dependencies = ("photo_vlm",)
+    for dependency in dependencies:
         selection = snapshot.get("tasks", {}).get(dependency, {}).get("selected")
         model = models.get(selection)
         # Older services without the catalog keep their existing API behaviour.

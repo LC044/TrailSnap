@@ -17,4 +17,4 @@ class ImageDescription(Base):
     narrative = Column(Text, nullable=True) # 一句话文案
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    photo = relationship("Photo", back_populates="image_description")
+    photo = relationship("Photo", back_populates="image_description_record")

@@ -865,8 +865,9 @@ def get_photo_description(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    desc = db.query(ImageDescriptionModel).filter(
-        ImageDescriptionModel.photo_id == photo_id
+    from app.db.models.image_score import PhotoAnalysis
+    desc = db.query(PhotoAnalysis).filter(
+        PhotoAnalysis.photo_id == photo_id
     ).first()
     
     # Check ownership via photo

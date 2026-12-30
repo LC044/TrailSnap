@@ -27,7 +27,8 @@ from app.crud.album import (
 from app.crud.cluster import remove_photo_from_clusters, remove_photos_from_clusters
 from app.crud.search_vector import get_search_vectors
 from app.crud.photo_paths import build_indexed_folder_filter, escape_like, normalized_file_path
-from app.db.models import Photo, PhotoMetadata, ImageVector, Album, Face, PhotoTag, ImageDescription, Scene, PhotoDeclutterRecord
+from app.db.models.image_score import join_scores, ImageScore, ImageDescription
+from app.db.models import Photo, PhotoMetadata, ImageVector, Album, Face, PhotoTag, PhotoAnalysis, Scene, PhotoDeclutterRecord
 from app.db.models.tag import PhotoTagRelation
 from app.db.models.album import AlbumPhoto
 from app.db.models.photo import FileType, ImageType
@@ -889,6 +890,7 @@ def _build_photo_filter_query(
     center_lng: Optional[float] = None,
     ids: Optional[List[UUID]] = None,
     order_by: Optional[str] = None,
+    order_dir: Optional[str] = None,
     folder: Optional[str] = None,
     folder_direct: bool = False,
     folder_roots: Optional[List[str]] = None,
@@ -1132,12 +1134,10 @@ def _build_photo_filter_query(
             distance_expr = 6371 * func.acos(func.min(1.0, func.max(-1.0, cos_val)) if is_sqlite_dialect(db) else func.least(1.0, func.greatest(-1.0, cos_val)))
             query = query.filter(distance_expr <= radius)
 
-    if order_by == 'quality_score':
-        score_order = ImageDescription.quality_score.desc() if is_sqlite_dialect(db) else ImageDescription.quality_score.desc().nulls_last()
-        query = query.outerjoin(ImageDescription, Photo.id == ImageDescription.photo_id).order_by(score_order)
-    elif order_by == 'memory_score':
-        score_order = ImageDescription.memory_score.desc() if is_sqlite_dialect(db) else ImageDescription.memory_score.desc().nulls_last()
-        query = query.outerjoin(ImageDescription, Photo.id == ImageDescription.photo_id).order_by(score_order)
+    if order_by in ("quality_score", "memory_score"):
+        score = func.coalesce(getattr(ImageScore, order_by), getattr(ImageDescription, order_by))
+        direction = score.asc() if order_dir == "asc" else score.desc()
+        query = join_scores(query).order_by(direction.nulls_last(), Photo.id.desc())
     return query
 
 
@@ -1237,7 +1237,7 @@ def get_all_photos(
         center_lat=center_lat,
         center_lng=center_lng,
         ids=ids,
-        order_by=order_by,
+        order_by=order_by, order_dir=order_dir,
         folder=folder,
         folder_direct=folder_direct,
         folder_roots=folder_roots,
@@ -1263,7 +1263,7 @@ def get_all_photos(
             query = query.options(
                 selectinload(Photo.albums),
                 selectinload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
-                selectinload(Photo.image_description),
+                selectinload(Photo.analysis),
             )
         else:
             query = query.options(
@@ -2081,7 +2081,7 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
     import numpy as np
 
     # 排序 1: AI 评分 (memory_score + quality_score)
-    ai_score = func.coalesce(ImageDescription.memory_score, 0) + func.coalesce(ImageDescription.quality_score, 0)
+    ai_score = func.coalesce(PhotoAnalysis.memory_score, 0) + func.coalesce(PhotoAnalysis.quality_score, 0)
     
     # 在 SQLAlchemy 中查询多列并且包含 list/numpy.ndarray 类型时，.all() 会尝试对结果去重（如果是 tuple 的话）
     # 但如果包含 numpy.ndarray 就会报 unhashable type 错误，所以不能直接 select 两列
@@ -2156,6 +2156,7 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
             func.extract('year', Photo.photo_time) != year,
         ]
 
+    from sqlalchemy.orm import contains_eager
     is_sqlite_matched = isinstance(db, Session) and db.bind is not None and db.bind.dialect.name == "sqlite"
     if is_sqlite_matched:
         # Phase 1 already filtered owner_id, is_deleted, visibility, and media types;
@@ -2164,20 +2165,20 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
             db.query(Photo)
             .options(
                 joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
-                joinedload(Photo.image_description),
+                contains_eager(Photo.analysis),
             )
-            .outerjoin(ImageDescription)
+            .outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
             .filter(*date_filter)
         )
     else:
         photo_query = db.query(Photo).options(
             joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
-            joinedload(Photo.image_description),
+            contains_eager(Photo.analysis),
             # 不能用 joinedload ImageVector，因为我们只想要 embedding 并且上面外连接了，
             # 为了避免 hash 问题，我们直接用外连接然后在后面查询中只选 Photo。
             # 实际上在 Photo 对象上没有直接映射 image_vector，如果有，可以直接加载。
             # 我们修改查询：只选择 Photo 对象，但是保留 outerjoin 以便排序
-        ).outerjoin(ImageDescription).outerjoin(ImageVector).filter(
+        ).outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id).outerjoin(ImageVector).filter(
             Photo.owner_id == user_id,
             Photo.is_deleted == False, visible_photo(),
             *date_filter,
@@ -2225,9 +2226,9 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
         candidates.sort(
             key=lambda photo: (
                 -float(
-                    (photo.image_description.memory_score or 0)
-                    + (photo.image_description.quality_score or 0)
-                ) if photo.image_description else 0.0,
+                    (photo.analysis.memory_score or 0)
+                    + (photo.analysis.quality_score or 0)
+                ) if photo.analysis else 0.0,
                 1.0 - cosine_similarity(embeddings_map.get(photo.id), target)
                 if embeddings_map.get(photo.id) is not None else 1.0,
                 -(photo.photo_time.timestamp() if photo.photo_time else 0.0),
@@ -2261,7 +2262,7 @@ def get_on_this_day_photos(db: Session, user_id: UUID, month: int, day: int, yea
 def get_random_photos(db: Session, user_id: UUID, limit: int = 10):
     query = db.query(Photo).options(
         joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
-        joinedload(Photo.image_description)
+        joinedload(Photo.analysis)
     ).filter(Photo.owner_id == user_id, Photo.is_deleted == False, visible_photo())
     query = query.order_by(func.random())
     return query.limit(limit).all()

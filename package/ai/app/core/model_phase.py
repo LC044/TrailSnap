@@ -39,7 +39,9 @@ class ModelPhaseCoordinator:
 
 async def prepare_family(family):
     from app.services.model_manager import model_manager
-    from app.services.llm_manager import llm_manager
+    from app.services.llm_manager import llm_manager, photo_manager
+    if family != "photo":
+        await photo_manager.stop()
     if family != 'llm':
         await llm_manager.stop()
     await asyncio.to_thread(model_manager.release_except, family)
@@ -54,7 +56,7 @@ class ModelPhaseMiddleware:
         prefix = scope.get('path', '').strip('/').split('/')[0]
         family = {'classification': 'classification', 'face': 'face',
                   'embedding': 'embedding', 'ocr': 'ocr', 'tickets': 'tickets',
-                  'v1': 'llm'}.get(prefix)
+                  'v1': 'llm', 'photo': 'photo'}.get(prefix)
         if (scope['type'] != 'http' or scope.get('method') != 'POST'
                 or family is None or not settings.AI_SINGLE_MODEL_FAMILY):
             await self.app(scope, receive, send)

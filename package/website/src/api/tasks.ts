@@ -30,6 +30,7 @@ export type PhotoProcessingOperation =
   | 'CLASSIFY_IMAGE'
   | 'CLASSIFY_IMAGE_CLIP'
   | 'IMAGE_EMBEDDING'
+  | 'IMAGE_SCORE'
 
 export interface PhotoProcessingResponse {
   task: Task

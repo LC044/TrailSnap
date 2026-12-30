@@ -260,6 +260,7 @@ def unsupported_reason(photo):
 
 def cleanup_candidates(db, user, photos, config):
     """Only in-scope IDs can become candidates; outside photos are references."""
+    from app.service.score_policy import cleanup_detail
     selected = {photo.id for photo in photos}
     compare = db.query(Photo).filter(Photo.owner_id == user.id, Photo.is_deleted.is_(False),
                                     Photo.file_type == FileType.image)
@@ -268,13 +269,10 @@ def cleanup_candidates(db, user, photos, config):
     candidates = {}
     if config.cleanup_mode == "quality":
         for photo in photos:
-            description = photo.image_description
-            if description is None:
-                continue
-            score = (description.memory_score or 0) + (description.quality_score or 0)
-            if score <= config.quality_max:
-                candidates[photo.id] = {"group": "quality", "label": f"评分 {score:g}",
-                    "quality_score": description.quality_score or 0, "memory_score": description.memory_score or 0}
+            description = getattr(photo, "analysis", None) or photo.image_description
+            detail = cleanup_detail(description, config.quality_max)
+            if detail is not None:
+                candidates[photo.id] = detail
     elif config.cleanup_mode == "duplicate":
         grouped = {}
         for photo in compare.filter(Photo.md5.isnot(None), Photo.md5 != "").yield_per(250):

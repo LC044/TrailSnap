@@ -24,7 +24,8 @@ from sqlalchemy.orm import Session, joinedload, load_only
 from app.core.config_manager import config_manager
 from app.crud.face import group_album_identities
 from app.db.models.face import Face, FaceIdentity
-from app.db.models.image_description import ImageDescription
+from app.db.models.image_score import PhotoAnalysis
+from app.service import score_policy
 from app.db.models.photo import FileType, ImageType, Photo
 from app.db.models.photo_metadata import PhotoMetadata
 from app.db.models.photo_color import PhotoColor
@@ -391,9 +392,9 @@ def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, A
                 PhotoMetadata.city, PhotoMetadata.province, PhotoMetadata.latitude, PhotoMetadata.longitude,
                 PhotoMetadata.make, PhotoMetadata.model, PhotoMetadata.shooting_params,
             ),
-            joinedload(Photo.image_description).load_only(
-                ImageDescription.tags, ImageDescription.description, ImageDescription.narrative,
-                ImageDescription.quality_score, ImageDescription.memory_score,
+            joinedload(Photo.analysis).load_only(
+                PhotoAnalysis.tags, PhotoAnalysis.description, PhotoAnalysis.narrative,
+                PhotoAnalysis.quality_score, PhotoAnalysis.memory_score, PhotoAnalysis.pass_prob, PhotoAnalysis.reject_prob,
             ),
             joinedload(Photo.color_info).load_only(PhotoColor.dominant_colors),
         )
@@ -414,7 +415,7 @@ def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, A
     photos: List[Dict[str, Any]] = []
     for photo in image_rows:
         meta = photo.metadata_info
-        desc_row = photo.image_description
+        desc_row = photo.analysis
         color_row = photo.color_info
         dt = photo.photo_time or start
         city = (getattr(meta, "city", None) or "").strip()
@@ -479,6 +480,8 @@ def _load_photos(db: Session, user_id: Any, year: int) -> Tuple[List[Dict[str, A
             "shootingParams": shooting_params,
             "description": (getattr(desc_row, "description", None) or "").strip(),
             "narrative": (getattr(desc_row, "narrative", None) or "").strip(),
+            "pass_prob": getattr(desc_row, "pass_prob", None),
+            "reject_prob": getattr(desc_row, "reject_prob", None),
             "quality": float(getattr(desc_row, "quality_score", None) or 0),
             "memory": float(getattr(desc_row, "memory_score", None) or 0),
             "tags": tags,
@@ -797,7 +800,7 @@ def _pick_wall(photos: List[Dict[str, Any]], fp: _WallFingerprint) -> List[Dict[
             continue
         if p["width"] < 600 or p["height"] < 400:
             continue
-        if (p["quality"] >= 75 and p["memory"] >= 60) or (p["quality"] >= 90 and p["memory"] >= 50):
+        if score_policy.preferred(p["quality"], p["memory"], p.get("pass_prob"), p.get("reject_prob")):
             pool.append(p)
         else:
             backups.setdefault(p["month"], []).append(p)
@@ -990,7 +993,7 @@ def _wall_payload(
 
 def _wall_row_to_photo(row: Any, start: datetime) -> Dict[str, Any]:
     """Convert a lightweight wall query row into the dict shape ``_pick_wall`` expects."""
-    pid, photo_time, width, height, city, description, narrative, tags_raw, quality, memory, image_type = row
+    pid, photo_time, width, height, city, description, narrative, tags_raw, quality, memory, image_type, *probabilities = row
     dt = photo_time or start
     tags: List[str] = []
     for t in _parse_maybe_json(tags_raw, []):
@@ -1014,6 +1017,8 @@ def _wall_row_to_photo(row: Any, start: datetime) -> Dict[str, Any]:
         "province": "",
         "description": (description or "").strip(),
         "narrative": (narrative or "").strip(),
+        "pass_prob": probabilities[0] if probabilities else None,
+        "reject_prob": probabilities[1] if probabilities else None,
         "quality": float(quality or 0),
         "memory": float(memory or 0),
         "tags": tags,
@@ -1036,23 +1041,23 @@ def build_annual_wall(db: Session, user_id: Any, year: int) -> Optional[Dict[str
     if total_images <= 0:
         return None
 
-    quality = ImageDescription.quality_score
-    memory = ImageDescription.memory_score
+    quality = PhotoAnalysis.quality_score
+    memory = PhotoAnalysis.memory_score
     score_expr = func.coalesce(quality, 0.0) * 0.45 + func.coalesce(memory, 0.0) * 0.55
     columns = [
         Photo.id, Photo.photo_time, Photo.width, Photo.height,
-        PhotoMetadata.city, ImageDescription.description, ImageDescription.narrative,
-        ImageDescription.tags, quality, memory, Photo.image_type,
+        PhotoMetadata.city, PhotoAnalysis.description, PhotoAnalysis.narrative,
+        PhotoAnalysis.tags, quality, memory, Photo.image_type, PhotoAnalysis.pass_prob, PhotoAnalysis.reject_prob,
     ]
     base = (
         db.query(*columns)
         .outerjoin(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
-        .outerjoin(ImageDescription, ImageDescription.photo_id == Photo.id)
+        .outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
         .filter(*base_filters)
     )
     preferred = and_(
         Photo.width >= 600, Photo.height >= 400,
-        or_(and_(quality >= 75, memory >= 60), and_(quality >= 90, memory >= 50)),
+        score_policy.preferred_sql(PhotoAnalysis),
     )
     month_rank = func.row_number().over(
         partition_by=func.extract("month", Photo.photo_time),
@@ -1813,7 +1818,7 @@ def _year_brief(db: Session, user_id: Any, year: int) -> Dict[str, Any]:
 
 def _day_frames(db: Session, user_id: Any, year: int, *, diversify: bool = False, locations: Optional[list] = None) -> Dict[str, Dict[str, Any]]:
     """One ranked thumbnail per month/day. Do not decode a whole wall for a five-frame strip."""
-    score = func.coalesce(ImageDescription.memory_score, 0) + func.coalesce(ImageDescription.quality_score, 0)
+    score = func.coalesce(PhotoAnalysis.memory_score, 0) + func.coalesce(PhotoAnalysis.quality_score, 0)
     camera = case((Photo.image_type == ImageType.CAMERA, 1), else_=0)
     day = func.date(Photo.photo_time)
     rank = func.row_number().over(
@@ -1824,7 +1829,7 @@ def _day_frames(db: Session, user_id: Any, year: int, *, diversify: bool = False
             Photo.id, Photo.photo_time, Photo.width, Photo.height, score.label("score"),
             camera.label("camera"), rank.label("position"), func.count().over(partition_by=day).label("volume"),
         )
-        .outerjoin(ImageDescription, ImageDescription.photo_id == Photo.id)
+        .outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
         .filter(
             Photo.owner_id == user_id, Photo.is_deleted.is_(False), Photo.is_public.is_(True),
             Photo.photo_time >= datetime(year, 1, 1), Photo.photo_time < datetime(year + 1, 1, 1),
@@ -1833,8 +1838,8 @@ def _day_frames(db: Session, user_id: Any, year: int, *, diversify: bool = False
         ).subquery()
     )
     rows = (
-        db.query(candidates, ImageDescription.description, ImageDescription.tags, ImageDescription.narrative)
-        .outerjoin(ImageDescription, ImageDescription.photo_id == candidates.c.id)
+        db.query(candidates, PhotoAnalysis.description, PhotoAnalysis.tags, PhotoAnalysis.narrative)
+        .outerjoin(PhotoAnalysis, PhotoAnalysis.photo_id == candidates.c.id)
         .filter(candidates.c.position <= 4)
         .order_by(
             (candidates.c.volume > BURST_DAY_THRESHOLD), candidates.c.camera.desc(),

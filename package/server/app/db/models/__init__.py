@@ -12,6 +12,7 @@ from .image_vector import ImageVector
 from .ocr import OCR
 from .trip import TrainTicket, FlightTicket
 from .image_description import ImageDescription
+from .image_score import ImageScore, PhotoAnalysis
 from .scene import Scene
 from .cluster import ImageCluster, PhotoCluster
 from .agent import AgentSession, AgentMessage

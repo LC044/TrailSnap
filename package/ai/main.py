@@ -19,10 +19,10 @@ from app.core.runtime_limits import (
 # Must run before routers import NumPy, ONNX Runtime, OpenVINO or Paddle.
 configure_inference_runtime()
 
-from app.routers import system, face, ocr, object_detection, tickets, image_classification, ai_config, embedding, llm, emotion
+from app.routers import system, face, ocr, object_detection, tickets, image_classification, ai_config, embedding, llm, emotion, photo
 from app.core.logger import setup_logging
 from app.services.unified_model_manager import ai_model_manager
-from app.services.llm_manager import llm_manager
+from app.services.llm_manager import llm_manager, photo_manager
 
 # Memory management globals
 active_requests = 0
@@ -71,6 +71,7 @@ async def lifespan(app: FastAPI):
     ai_model_manager.start_selected_downloads()
     
     # Start LLM idle checker task
+    photo_idle_task = asyncio.create_task(photo_manager.idle_checker())
     llm_idle_task = asyncio.create_task(llm_manager.idle_checker())
 
     # 判断当前平台是否为Windows，Windows平台下不启动空闲检查任务
@@ -88,6 +89,9 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass
             
+    photo_idle_task.cancel()
+    await asyncio.gather(photo_idle_task, return_exceptions=True)
+    await photo_manager.stop()
     llm_idle_task.cancel()
     try:
         await llm_idle_task
@@ -168,6 +172,7 @@ app.include_router(ocr.router, prefix="/ocr", tags=["OCR"])
 app.include_router(object_detection.router, prefix="/object-detection", tags=["Object Detection"])
 app.include_router(tickets.router, prefix="/tickets", tags=["Ticket Recognition"])
 app.include_router(image_classification.router, prefix="/classification", tags=["Image Classification"])
+app.include_router(photo.router, prefix="/photo", tags=["Photo"])
 app.include_router(embedding.router, prefix="/embedding", tags=["Embedding"])
 app.include_router(llm.router, prefix="/v1", tags=["OpenAI LLM"])
 app.include_router(ai_config.router, prefix="/ai", tags=["AI Configuration"])

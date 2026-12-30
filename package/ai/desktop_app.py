@@ -19,6 +19,7 @@ from app.core.logger import setup_logging
 from app.routers import (
     ai_config,
     embedding,
+    photo,
     emotion,
     face,
     image_classification,
@@ -27,7 +28,7 @@ from app.routers import (
     ocr,
     tickets,
 )
-from app.services.llm_manager import llm_manager
+from app.services.llm_manager import llm_manager, photo_manager
 from app.services.unified_model_manager import ai_model_manager
 
 
@@ -38,10 +39,14 @@ async def lifespan(_: FastAPI):
     await asyncio.to_thread(desktop_device)
     if os.environ.get("TS_AI_SKIP_AUTO_DOWNLOAD") != "1":
         ai_model_manager.start_selected_downloads()
+    photo_idle_task = asyncio.create_task(photo_manager.idle_checker())
     llm_idle_task = asyncio.create_task(llm_manager.idle_checker())
     try:
         yield
     finally:
+        photo_idle_task.cancel()
+        await asyncio.gather(photo_idle_task, return_exceptions=True)
+        await photo_manager.stop()
         llm_idle_task.cancel()
         try:
             await llm_idle_task
@@ -74,6 +79,7 @@ app.include_router(ocr.router, prefix="/ocr", tags=["OCR"])
 app.include_router(object_detection.router, prefix="/object-detection", tags=["Object Detection"])
 app.include_router(tickets.router, prefix="/tickets", tags=["Ticket Recognition"])
 app.include_router(image_classification.router, prefix="/classification", tags=["Image Classification"])
+app.include_router(photo.router, prefix="/photo", tags=["Photo"])
 app.include_router(embedding.router, prefix="/embedding", tags=["Embedding"])
 app.include_router(llm.router, prefix="/v1", tags=["OpenAI LLM"])
 app.include_router(ai_config.router, prefix="/ai", tags=["AI Configuration"])
@@ -92,6 +98,7 @@ def health_check():
             "tickets",
             "classification",
             "embedding",
+            "photo",
             "llm",
             "emotion",
         ],

@@ -17,6 +17,7 @@ from app.db.models import ImageVector
 from app.db.session import SessionLocal
 from app.db.models.photo import Photo
 from app.db.models.photo_metadata import PhotoMetadata
+from app.db.models.image_score import PhotoAnalysis
 from app.db.models.image_description import ImageDescription
 from app.db.models.ocr import OCR
 from app.db.models.trip import TrainTicket, FlightTicket
@@ -45,7 +46,7 @@ SUMMARY_TOP_N = 8
 
 def _base_agent_photo_search_query(db: Session, user_id: str):
     """Build the PostgreSQL-safe projection used by search_photos_v2."""
-    return db.query(Photo.id, Photo.photo_time).outerjoin(PhotoMetadata).outerjoin(ImageDescription).filter(
+    return db.query(Photo.id, Photo.photo_time).outerjoin(PhotoMetadata).filter(
         Photo.owner_id == user_id, Photo.is_deleted.is_(False)
     )
 
@@ -175,10 +176,10 @@ def get_agent_tools(user_id: str, session_id: str | None = None) -> List[Structu
         """
         logging.info(f"search_photos_tool: {locals()}")
         with SessionLocal() as db:
-            query = db.query(Photo, PhotoMetadata, ImageDescription).outerjoin(
+            query = db.query(Photo, PhotoMetadata, PhotoAnalysis).outerjoin(
                 PhotoMetadata, Photo.id == PhotoMetadata.photo_id
             ).outerjoin(
-                ImageDescription, Photo.id == ImageDescription.photo_id
+                PhotoAnalysis, Photo.id == PhotoAnalysis.photo_id
             ).filter(Photo.owner_id == user_id, Photo.is_deleted.is_(False))
 
             if start_date:
@@ -215,7 +216,7 @@ def get_agent_tools(user_id: str, session_id: str | None = None) -> List[Structu
             if tags:
                 tag_conditions = [Photo.tags.any(PhotoTag.tag_name.in_(tags))]
                 for t in tags:
-                    tag_conditions.append(cast(ImageDescription.tags, String).ilike(f'%"{t}"%'))
+                    tag_conditions.append(cast(PhotoAnalysis.tags, String).ilike(f'%"{t}"%'))
                 query = query.filter(or_(*tag_conditions))
 
             if persons:
@@ -252,9 +253,9 @@ def get_agent_tools(user_id: str, session_id: str | None = None) -> List[Structu
             summary = _build_search_summary(db, query, distance)
 
             if sort_by == "quality_score":
-                query = query.order_by(ImageDescription.quality_score.desc().nulls_last())
+                query = query.order_by(PhotoAnalysis.quality_score.desc().nulls_last(), Photo.id.desc())
             elif sort_by == "memory_score":
-                query = query.order_by(ImageDescription.memory_score.desc().nulls_last())
+                query = query.order_by(PhotoAnalysis.memory_score.desc().nulls_last(), Photo.id.desc())
             elif sort_by == "photo_time" and distance is not None:
                 query = query.order_by(distance.asc())
             else:
@@ -575,8 +576,10 @@ def get_agent_tools(user_id: str, session_id: str | None = None) -> List[Structu
             elif orientation == "square": query = query.filter(Photo.height == Photo.width)
             if has_people is True: query = query.filter(Photo.faces.any())
             elif has_people is False: query = query.filter(~Photo.faces.any())
-            if min_quality_score is not None: query = query.filter(ImageDescription.quality_score >= min_quality_score)
-            if min_memory_score is not None: query = query.filter(ImageDescription.memory_score >= min_memory_score)
+            if min_quality_score is not None or min_memory_score is not None:
+                query = query.join(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
+            if min_quality_score is not None: query = query.filter(PhotoAnalysis.quality_score >= min_quality_score)
+            if min_memory_score is not None: query = query.filter(PhotoAnalysis.memory_score >= min_memory_score)
             total = query.order_by(None).distinct().count()
             offset = int(cursor or 0) if (cursor or "0").isdigit() else 0
             page_size = min(max(limit, 1), 30)

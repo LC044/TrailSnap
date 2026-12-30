@@ -338,3 +338,18 @@ test('canPrefetchOnIntent allows Safari/Firefox undefined navigator.connection w
   mod.prefetchRouteTarget('/album/people?view=solo')
   assert.equal(peoplePrefetches, 1)
 })
+
+test('analysis updates only include completed photos, once per SSE batch', () => {
+  pinia.setActivePinia(pinia.createPinia())
+  const store = loadTsModule('stores/dataRevisionStore.ts').useDataRevisionStore()
+  const item = (type, id, status = 'completed') => ({
+    event: 'task.updated', data: { type, status, payload: { photo_id: id } },
+  })
+  const rev = store.revisions.photos
+  store.observeTaskEvents([item('IMAGE_SCORE', 'one'), item('IMAGE_EMBEDDING', 'one'),
+    item('IMAGE_SCORE', 'two', 'processing'), item('OCR', 'three'), item('VISUAL_DESCRIPTION', 'four')])
+  assert.deepEqual([...store.analysisUpdates], ['one', 'four'])
+  assert.equal(store.revisions.photos, rev)
+  store.reset()
+  assert.equal(store.analysisUpdates.length, 0)
+})

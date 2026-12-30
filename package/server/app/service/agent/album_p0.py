@@ -116,7 +116,7 @@ def photo_contexts(db: Session, user_id: str, photo_ids: list[str]) -> list[dict
         db.query(Photo)
         .options(
             joinedload(Photo.metadata_info).joinedload(PhotoMetadata.scene),
-            joinedload(Photo.image_description), joinedload(Photo.color_info), joinedload(Photo.tags), joinedload(Photo.albums),
+            joinedload(Photo.analysis), joinedload(Photo.color_info), joinedload(Photo.tags), joinedload(Photo.albums),
             joinedload(Photo.faces).joinedload(Face.identity),
         )
         .filter(Photo.owner_id == user_id, Photo.is_deleted.is_(False), Photo.id.in_(ids))
@@ -133,7 +133,7 @@ def photo_contexts(db: Session, user_id: str, photo_ids: list[str]) -> list[dict
         photo = by_id.get(str(requested_id))
         if not photo:
             continue
-        meta, desc, color = photo.metadata_info, photo.image_description, photo.color_info
+        meta, desc, color = photo.metadata_info, photo.analysis, photo.color_info
         people = sorted({
             f.identity.identity_name for f in photo.faces
             if not f.is_deleted and f.identity and not f.identity.is_deleted and not f.identity.is_hidden and f.identity.identity_name
@@ -548,7 +548,7 @@ def investigate_memory_clues(
         db.query(Photo)
         .options(
             joinedload(Photo.metadata_info).joinedload(PhotoMetadata.scene),
-            joinedload(Photo.image_description),
+            joinedload(Photo.analysis),
             joinedload(Photo.faces).joinedload(Face.identity),
         )
         .outerjoin(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
@@ -601,7 +601,7 @@ def investigate_memory_clues(
     semantic_set = {str(item) for item in semantic_ids}
     evidence_rows = []
     for photo in photos:
-        meta, desc = photo.metadata_info, photo.image_description
+        meta, desc = photo.metadata_info, photo.analysis
         location_text = " ".join(filter(None, [
             meta.country if meta else None, meta.province if meta else None, meta.city if meta else None,
             meta.district if meta else None, meta.address if meta else None,
@@ -778,7 +778,7 @@ def build_person_timeline(
             db.query(Photo)
             .options(
                 joinedload(Photo.metadata_info).joinedload(PhotoMetadata.scene),
-                joinedload(Photo.image_description),
+                joinedload(Photo.analysis),
                 joinedload(Photo.faces).joinedload(Face.identity),
             )
             .filter(Photo.id.in_(selected_ids))
@@ -789,7 +789,7 @@ def build_person_timeline(
     rows = []
     co_travelers: Counter[str] = Counter()
     for photo in photos:
-        meta, desc = photo.metadata_info, photo.image_description
+        meta, desc = photo.metadata_info, photo.analysis
         location = " ".join(dict.fromkeys(filter(None, [
             meta.country if meta else None, meta.province if meta else None,
             meta.city if meta else None, meta.district if meta else None,

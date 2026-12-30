@@ -196,9 +196,9 @@ test.describe.serial('Nightly toolbox view coverage @views-coverage', () => {
     await expect(cards.locator('.el-image')).toHaveCount(0)
     await expect(cards.nth(0).getByText('质量分 12 / 综合评分 30', { exact: true })).toBeVisible()
     await expect(cards.nth(0).locator('[aria-label="质量分（0–100）12 / 综合评分（0–200）30"]')).toBeVisible()
-    for (const index of [1, 2]) {
-      await expect(cards.nth(index).getByText('质量分 0 / 综合评分 0', { exact: true })).toBeVisible()
-    }
+    await expect(cards.nth(1).getByText('质量分 0 / 综合评分 0', { exact: true })).toBeVisible()
+    await expect(cards.nth(2).getByText('评分信息不可用', { exact: true })).toBeVisible()
+    await expect(cards.nth(2).getByText('评分 0', { exact: true })).toHaveCount(0)
     await expect(cards.nth(3).getByText('评分 25', { exact: true })).toBeVisible()
     // All quality candidates share one responsive grid.
     await expect(page.locator('div.grid').filter({ has: cards })).toHaveCount(1)

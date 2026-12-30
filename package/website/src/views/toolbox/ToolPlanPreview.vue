@@ -148,9 +148,10 @@ const rows = ref<ToolPlanItem[]>([])
 const qualityScoreLabel = (item: ToolPlanItem, accessible = false) => {
   const { quality_score, memory_score, label } = item.detail
   // Older plans only have the combined score label; do not invent missing scores.
-  if (quality_score === undefined || memory_score === undefined) return label || '评分信息不可用'
-  const quality = quality_score ?? 0
-  const total = quality + (memory_score ?? 0)
+  if (quality_score === undefined && memory_score === undefined && label) return label
+  if (quality_score == null || memory_score == null) return '评分信息不可用'
+  const quality = quality_score
+  const total = quality + memory_score
   return accessible
     ? `质量分（0–100）${quality} / 综合评分（0–200）${total}`
     : `质量分 ${quality} / 综合评分 ${total}`
@@ -173,7 +174,8 @@ const photoGroups = computed(() => {
             target: '', status: 'skipped', reason: '此结果不支持选择，请重新查找', detail: {},
           })
         })
-        group.items = [...items.values()]
+        group.items = [...items.values()].sort((a, b) =>
+          Number(b.photo_id === members.representative_id) - Number(a.photo_id === members.representative_id))
       }
     }
   }

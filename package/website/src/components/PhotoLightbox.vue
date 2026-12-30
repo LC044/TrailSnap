@@ -620,8 +620,8 @@
               <p v-if="imageDescription.description" class="text-sm leading-7 text-gray-600 dark:text-gray-300">{{ imageDescription.description }}</p>
             </section>
             <div class="grid grid-cols-2 gap-3">
-              <div v-if="imageDescription.memory_score != null" class="ts-surface p-4"><p class="text-xs text-gray-500 dark:text-gray-400">回忆值</p><p class="mt-2 text-xl font-semibold">{{ imageDescription.memory_score }}</p></div>
-              <div v-if="imageDescription.quality_score != null" class="ts-surface p-4"><p class="text-xs text-gray-500 dark:text-gray-400">质量分</p><p class="mt-2 text-xl font-semibold">{{ imageDescription.quality_score }}</p></div>
+              <div v-if="imageDescription.memory_score != null" class="ts-surface p-4"><p class="text-xs text-gray-500 dark:text-gray-400">回忆值</p><p class="mt-2 text-xl font-semibold">{{ Number(imageDescription.memory_score).toFixed(1) }}</p></div>
+              <div v-if="imageDescription.quality_score != null" class="ts-surface p-4"><p class="text-xs text-gray-500 dark:text-gray-400">质量分</p><p class="mt-2 text-xl font-semibold">{{ Number(imageDescription.quality_score).toFixed(1) }}</p></div>
             </div>
             <section v-if="imageDescription.tags?.length" class="ts-surface p-4"><h3 class="mb-3 text-sm font-semibold">画面标签</h3><div class="flex flex-wrap gap-2"><span v-for="tag in imageDescription.tags" :key="tag" class="analysis-tag">{{ tag }}</span></div></section>
             <section v-if="imageDescription.reason" class="ts-surface p-4"><h3 class="mb-2 text-sm font-semibold">评分理由</h3><p class="text-sm leading-7 text-gray-600 dark:text-gray-300">{{ imageDescription.reason }}</p></section>
@@ -706,6 +706,7 @@ import { useResizeObserver } from '@vueuse/core'
 import { constrainPhotoPan, zoomPhotoAt } from '@/utils/photoZoom'
 import { useRouter } from 'vue-router'
 import { privacyApi } from '@/api/privacy'
+import { useDataRevisionStore } from '@/stores/dataRevisionStore'
 import { usePrivacyStore } from '@/stores/privacy'
 import { useUserStore } from '@/stores/user'
 
@@ -1808,6 +1809,8 @@ const refreshPhotoProcessingResult = async (tracker: PhotoProcessingTracker) => 
         await fetchOCR(tracker.photoId)
     } else if (tracker.operation === 'VISUAL_DESCRIPTION') {
         await fetchDescription(tracker.photoId)
+    } else if (tracker.operation === 'IMAGE_EMBEDDING' || tracker.operation === 'IMAGE_SCORE') {
+        if (showDescription.value) await fetchDescription(tracker.photoId, true)
     } else if (tracker.operation === 'EXTRACT_METADATA') {
         const [, photos] = await Promise.all([
             fetchMetadata(tracker.photoId),
@@ -1929,20 +1932,32 @@ const showDescription = ref(false)
 const descriptionLoading = ref(false)
 const imageDescription = ref<any>(null)
 
-const fetchDescription = async (photoId: string) => {
-    descriptionLoading.value = true
-    showDescription.value = true
-    imageDescription.value = null
+const revisions = useDataRevisionStore()
+let descriptionRequest = 0
+const fetchDescription = async (photoId: string, background = false) => {
+    const request = ++descriptionRequest
+    if (!background) {
+        descriptionLoading.value = true
+        showDescription.value = true
+        imageDescription.value = null
+    }
     try {
         const res = await albumService.getImageDescription(photoId)
-        imageDescription.value = res
+        if (request === descriptionRequest && props.image?.id === photoId && showDescription.value) {
+            imageDescription.value = res
+        }
     } catch (e) {
         console.error(e)
-        // ElMessage.error('获取描述失败') // Fail silently or show empty state
     } finally {
-        descriptionLoading.value = false
+        if (request === descriptionRequest) descriptionLoading.value = false
     }
 }
+
+// Background re-scoring should never open the dialog or reload the gallery.
+watch(() => showDescription.value && revisions.analysisUpdates, (ids, previous) => {
+    const id = props.image?.id
+    if (previous && ids && id && ids.includes(id)) void fetchDescription(id, true)
+}, { flush: 'sync' })
 
 // Person Selector State
 const showPersonSelector = ref(false)

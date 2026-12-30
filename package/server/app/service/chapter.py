@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models.chapter import LifeChapter
 from app.db.models.face import Face, FaceIdentity
-from app.db.models.image_description import ImageDescription
+from app.db.models.image_score import PhotoAnalysis
 from app.db.models.memory import Memory, MemoryPhoto, MemoryStatus
 from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import FileType, ImageType, Photo
@@ -196,10 +196,10 @@ def representative_photos(db: Session, row: LifeChapter, year: int | None = None
         sample_year, month = (int(value) for value in months[offset])
         next_month = datetime(sample_year + (month == 12), month % 12 + 1, 1)
         sample = preferred.filter(Photo.photo_time >= datetime(sample_year, month, 1), Photo.photo_time < next_month).outerjoin(
-            ImageDescription, ImageDescription.photo_id == Photo.id
+            PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id
         ).order_by(
             (Photo.file_type == FileType.image).desc(),
-            (func.coalesce(ImageDescription.memory_score, 0) + func.coalesce(ImageDescription.quality_score, 0)).desc(),
+            (func.coalesce(PhotoAnalysis.memory_score, 0) + func.coalesce(PhotoAnalysis.quality_score, 0)).desc(),
             Photo.photo_time.asc(), Photo.id.asc(),
         ).first()
         if sample:

@@ -50,7 +50,7 @@ PHOTO_PROCESSING_TYPES = {
     TaskType.RECOGNIZE_FACE,
     TaskType.OCR,
     TaskType.CLASSIFY_IMAGE,
-    TaskType.IMAGE_EMBEDDING,
+    TaskType.IMAGE_EMBEDDING, TaskType.IMAGE_SCORE,
 }
 
 

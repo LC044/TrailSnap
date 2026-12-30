@@ -34,6 +34,7 @@ class TaskType(str, enum.Enum):
     VISUAL_DESCRIPTION = "VISUAL_DESCRIPTION"
     SIMILAR_PHOTO_CLUSTERING = "SIMILAR_PHOTO_CLUSTERING"
     FIND_DUPLICATE_PHOTOS = "FIND_DUPLICATE_PHOTOS"
+    IMAGE_SCORE = "IMAGE_SCORE"
     IMAGE_EMBEDDING = "IMAGE_EMBEDDING"
     SCAN_ALBUM = "SCAN_ALBUM"
     ORGANIZE_PHOTOS = "ORGANIZE_PHOTOS"
@@ -65,6 +66,7 @@ DEFAULT_PRIORITIES = {
     TaskType.CLUSTER_FACES: 6,
     TaskType.CLASSIFY_IMAGE: 10,
     TaskType.CLASSIFY_IMAGE_CLIP: 8,
+    TaskType.IMAGE_SCORE: 8,
     TaskType.IMAGE_EMBEDDING: 9,
     TaskType.OCR: 5,
     TaskType.RECOGNIZE_TICKET: 4,
@@ -97,6 +99,7 @@ CATEGORY_DESCRIPTION_MAP = {
     TaskType.OCR: '用于识别图片中的文字',
     TaskType.SIMILAR_PHOTO_CLUSTERING: '用于相似照片聚类',
     TaskType.FIND_DUPLICATE_PHOTOS: '用于扫描重复照片',
+    TaskType.IMAGE_SCORE: '使用已有中文 CLIP 向量补算缺失或过期的照片评分',
     TaskType.IMAGE_EMBEDDING: '用于生成图片的特征向量',
     TaskType.ORGANIZE_PHOTOS: '用于图片文件整理',
     TaskType.BATCH_RENAME: '用于批量重命名文件',
@@ -123,6 +126,7 @@ CATEGORY_NAME_MAP = {
     TaskType.OCR: '文字识别',
     TaskType.SIMILAR_PHOTO_CLUSTERING: '相似照片清理',
     TaskType.FIND_DUPLICATE_PHOTOS: '重复照片清理',
+    TaskType.IMAGE_SCORE: '照片评分',
     TaskType.IMAGE_EMBEDDING: '图片特征提取',
     TaskType.ORGANIZE_PHOTOS: '图片文件整理',
     TaskType.BATCH_RENAME: '批量重命名',

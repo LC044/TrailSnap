@@ -291,7 +291,7 @@ def suggestions(db: Session, owner_id: UUID, start: date, end: date) -> dict:
                 DailyFrame.day >= start, DailyFrame.day <= end).all()}
     selected = {}
     # Iterate in chunks rather than loading a whole month's original metadata.
-    query = photo_query(db, owner_id, start, min(end, today(calendar))).options(joinedload(Photo.image_description))
+    query = photo_query(db, owner_id, start, min(end, today(calendar))).options(joinedload(Photo.analysis))
     for photo in query.order_by(Photo.photo_time, Photo.id).yield_per(250):
         day = photo_day(photo, calendar)
         if day in existing and not existing[day].removed:
@@ -301,7 +301,7 @@ def suggestions(db: Session, owner_id: UUID, start: date, end: date) -> dict:
             mode = "motion"
         if source_path(photo, mode)[1]:
             continue
-        score = photo.image_description.quality_score if photo.image_description else None
+        score = photo.analysis.quality_score if photo.analysis else None
         rank = ({FileType.image: 0, FileType.live_photo: 1, FileType.video: 2}[photo.file_type],
                 -(score if score is not None else -1), photo.photo_time, str(photo.id))
         if day not in selected or rank < selected[day][0]:
