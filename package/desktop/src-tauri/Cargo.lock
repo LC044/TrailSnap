@@ -4580,7 +4580,7 @@ dependencies = [
 
 [[package]]
 name = "trailsnap-desktop"
-version = "0.22.5"
+version = "0.23.0"
 dependencies = [
  "axum",
  "base64 0.22.1",

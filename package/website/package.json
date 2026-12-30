@@ -1,7 +1,7 @@
 {
   "name": "TrailSnap",
   "private": true,
-  "version": "0.22.5",
+  "version": "0.23.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
