@@ -19,7 +19,11 @@ const homeNav = [
   { id: 'install', label: '安装' },
 ]
 const links = computed(() => {
-  if (props.current === 'home') return [...homeNav.map((n) => ({ href: `#${n.id}`, label: n.label, on: active.value === n.id })), { href: '/docs/guide/overview', label: '文档', on: false }]
+  if (props.current === 'home') return [
+    { href: '/annual-report', label: '年度报告', on: false },
+    ...homeNav.map((n) => ({ href: `#${n.id}`, label: n.label, on: active.value === n.id })),
+    { href: '/docs/guide/overview', label: '文档', on: false },
+  ]
   const p = en.value ? '/en' : ''
   return [
     { href: `${p}/`, label: en.value ? 'Home' : '首页', on: false },

@@ -47,7 +47,10 @@ export default defineConfig({
       md.use(groupIconMdPlugin)
     }
   },
-  vite: { 
+  vite: {
+    // The report player lives next to the app. Use the site's Vue instance even
+    // when the app has its own node_modules in a developer checkout.
+    resolve: { dedupe: ['vue', '@vueuse/core'] },
     plugins: [
       groupIconVitePlugin(), //代码组图标
       aiDocsPlugin()

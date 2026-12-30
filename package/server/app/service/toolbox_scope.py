@@ -93,7 +93,7 @@ def iter_scope(db, user, scope: MediaScope, *, relations=False):
     if relations:
         query = query.options(selectinload(Photo.metadata_info), selectinload(Photo.tags),
                               selectinload(Photo.faces).selectinload(Face.identity),
-                              selectinload(Photo.image_description))
+                              selectinload(Photo.analysis))
     for photo in query.yield_per(250):
         if folders:
             try:

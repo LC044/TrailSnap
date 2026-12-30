@@ -281,7 +281,7 @@ function documentLastmod(content: string): string | undefined {
 
 function sitemap(documents: AiDocument[]): string {
   const urls = [
-    ...['index.md', 'download.md', 'cli.md', 'en/index.md', 'en/download.md', 'en/cli.md'].map((file) => ({
+    ...['index.md', 'annual-report.md', 'download.md', 'cli.md', 'en/index.md', 'en/download.md', 'en/cli.md'].map((file) => ({
       path: sitePagePath(file),
       lastmod: documentLastmod(fs.readFileSync(path.join(siteRoot, file), 'utf8')),
     })),

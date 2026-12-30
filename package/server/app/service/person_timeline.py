@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, load_only
 
 from app.db.models.face import Face, FaceIdentity
 from app.db.models.memory import Memory, MemoryPhoto, MemoryStatus
-from app.db.models.image_description import ImageDescription
+from app.db.models.image_score import PhotoAnalysis
 from app.db.models.person_timeline import PersonTimelineHide
 from app.crud.photo_visibility import visible_photo
 from app.db.models.photo import Photo
@@ -70,8 +70,8 @@ def representatives(db: Session, rows: list) -> list:
     ids = [row.id for row in rows]
     scores = {}
     for offset in range(0, len(ids), 500):
-        scored = db.query(ImageDescription.photo_id, ImageDescription.memory_score, ImageDescription.quality_score).filter(
-            ImageDescription.photo_id.in_(ids[offset:offset + 500])
+        scored = db.query(PhotoAnalysis.photo_id, PhotoAnalysis.memory_score, PhotoAnalysis.quality_score).filter(
+            PhotoAnalysis.photo_id.in_(ids[offset:offset + 500])
         ).all()
         scores.update({photo_id: float(memory or 0) * 0.6 + float(quality or 0) * 0.4
                        for photo_id, memory, quality in scored})

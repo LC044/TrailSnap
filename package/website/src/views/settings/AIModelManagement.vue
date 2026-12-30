@@ -51,6 +51,9 @@
             </span>
           </div>
 
+          <p v-if="card.task === 'photo_vlm'" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            首次启动按 AI 服务所在设备的性能选择模型。手动切换后保留你的选择。
+          </p>
           <div class="mt-4 rounded-lg border border-primary-500/30 bg-primary-500/5 p-3">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium text-gray-800 dark:text-gray-100">{{ card.model.name }}</span>
@@ -177,6 +180,8 @@ const taskLabels: Record<string, string> = {
   classification: '图片智能分类',
   embedding: '语义向量与搜索',
   ticket: '票据识别',
+  photo_vlm: '照片描述与旁白',
+  photo_score: '照片评分',
   llm: '本地多模态 LLM',
 }
 const statusLabels: Record<string, string> = {
@@ -199,7 +204,7 @@ const formatBytes = (value?: number) => {
 const formatMemory = (value?: number) => value ? (value >= 1024 ? `${(value / 1024).toFixed(1)} GB` : `${value} MB`) : '未知'
 const modelById = (id: string) => models.value.find(model => model.id === id)
 const taskCards = computed(() => Object.entries(tasks.value)
-  .filter(([task]) => props.group === 'llm' ? task === 'llm' : task !== 'llm')
+  .filter(([task]) => (props.group === 'llm') === ['llm', 'photo_vlm', 'photo_score'].includes(task))
   .map(([task, info]) => ({
     task,
     info,

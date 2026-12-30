@@ -1,4 +1,4 @@
-import type { AnnualStoryData } from '@/types/annualStory';
+import type { AnnualStoryData } from '../types/annualStory';
 
 export function reportSections(story: AnnualStoryData | null) {
   const days = story?.calendar.activeDays ?? 0;

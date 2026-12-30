@@ -31,7 +31,7 @@
           <ModelReasoningPicker
             v-model="analysisValue"
             v-model:reasoning="aiForm.analysis_reasoning_effort"
-            :models="selectableModels"
+            :models="analysisModels"
             :reasoning-label="reasoningLabel"
             :loading="loading"
             label="分析模型"
@@ -186,6 +186,9 @@ const selectableModels = computed(() => aiForm.value.connections.filter(conn => 
   provider: conn.provider,
   reasoningLevels: model.reasoning_levels?.length ? model.reasoning_levels : ['none'],
 }))))
+const analysisModels = computed(() => selectableModels.value.map(model =>
+  model.value.startsWith('builtin|') ? { ...model, name: 'TrailSnap 照片分析（本地模型管理）' } : model,
+))
 const analysisValue = computed({
   get: () => aiForm.value.analysis_connection_id && aiForm.value.analysis_model_name ? `${aiForm.value.analysis_connection_id}|${aiForm.value.analysis_model_name}` : '',
   set: value => {

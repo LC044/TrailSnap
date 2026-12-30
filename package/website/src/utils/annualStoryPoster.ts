@@ -1,4 +1,4 @@
-import type { AnnualStoryAsset, AnnualStoryData, AnnualStoryTimeline } from '@/types/annualStory';
+import type { AnnualStoryAsset, AnnualStoryData, AnnualStoryTimeline } from '../types/annualStory';
 
 
 export type PosterStyleId = 'classic' | 'midnight' | 'gazette' | 'road' | 'frame' | 'wallpaper'

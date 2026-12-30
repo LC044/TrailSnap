@@ -45,6 +45,7 @@ export const ENRICHMENT_PHOTO_TASKS = new Set<string>([
   'CLUSTER_FACES',
   'OCR',
   'IMAGE_EMBEDDING',
+  'IMAGE_SCORE',
   'VISUAL_DESCRIPTION',
   'EXTRACT_EMOTION',
   'SCAN_PANORAMA',
@@ -116,6 +117,7 @@ export const useDataRevisionStore = defineStore('dataRevision', () => {
   });
 
   const sseConnected = ref(false);
+  const analysisUpdates = ref<string[]>([]);
   const activeScanTaskIds = reactive(new Set<string>());
   const recentStructuralTimestamps = ref<number[]>([]);
   const burstHoldUntil = ref(0);
@@ -166,11 +168,17 @@ export const useDataRevisionStore = defineStore('dataRevision', () => {
 
   function observeTaskEvents(events: Array<{ event: string; data: any }>, now = Date.now()) {
     let structuralCompletions = 0;
+    const updated = new Set<string>();
     for (const { event, data } of events) {
       if (!event.startsWith('task.') || !data) continue;
       const type = String(data.type || '');
       const status = String(data.status || '').toLowerCase();
       const id = String(data.id || type);
+
+      if (status === 'completed' && ['IMAGE_EMBEDDING', 'IMAGE_SCORE', 'VISUAL_DESCRIPTION'].includes(type)) {
+        const photoId = data.payload?.photo_id ?? data.photo_id;
+        if (photoId) updated.add(String(photoId));
+      }
 
       if (type === 'SCAN_FOLDER' || type === 'SCAN_ALBUM') {
         if (status === 'processing' || status === 'pending') {
@@ -185,6 +193,7 @@ export const useDataRevisionStore = defineStore('dataRevision', () => {
       }
     }
 
+    if (updated.size) analysisUpdates.value = [...updated];
     if (structuralCompletions > 0) {
       const cutoff = now - SCAN_BURST_WINDOW_MS;
       const pruned = recentStructuralTimestamps.value.filter(ts => ts >= cutoff);
@@ -214,6 +223,7 @@ export const useDataRevisionStore = defineStore('dataRevision', () => {
       revisions[domain] = Math.max(revisions[domain] + 1, base);
     }
     activeScanTaskIds.clear();
+    analysisUpdates.value = [];
     recentStructuralTimestamps.value = [];
     burstHoldUntil.value = 0;
     if (burstClearTimer !== null) {
@@ -238,6 +248,7 @@ export const useDataRevisionStore = defineStore('dataRevision', () => {
 
   return {
     revisions,
+    analysisUpdates,
     sseConnected,
     isScanBurstActive,
     applyServerRevisions,

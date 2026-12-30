@@ -6,6 +6,10 @@ on:
     paths: &site_paths
       - 'package/official-site/**'
       - 'package/website/src/utils/mapPuzzle/**'
+      - 'package/website/src/views/annual-report/**'
+      - 'package/website/src/utils/annual*.ts'
+      - 'package/website/src/utils/lifeOdysseyWorldGeo.ts'
+      - 'package/website/src/types/annualStory.ts'
       - '.github/workflows/official-site.yml'
   push:
     branches: [master, main]

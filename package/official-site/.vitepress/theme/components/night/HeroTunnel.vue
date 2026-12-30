@@ -158,7 +158,7 @@ onBeforeUnmount(() => {
 
     <div class="foot">
       <span class="f-l">TRAILSNAP<br><small>PRIVATE PHOTO ARCHIVE</small></span>
-      <a class="f-c" href="#demo" aria-label="向下滚动"><i aria-hidden="true"></i>向下滑动</a>
+      <a class="f-c" href="#annual" aria-label="向下滚动到年度报告"><i aria-hidden="true"></i>向下滑动</a>
       <span class="f-r" aria-live="off">
         <Transition name="place" mode="out-in">
           <span :key="placeIndex">{{ places[placeIndex].name }}<br><small>{{ places[placeIndex].coord }}</small></span>

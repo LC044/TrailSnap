@@ -83,7 +83,7 @@ def get_batch(db: Session, owner_id: UUID, limit: int) -> Tuple[List[Photo], dic
     if not isinstance(db, Session):
         photos = _available_query(db, owner_id).options(
             joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
-            joinedload(Photo.image_description),
+            joinedload(Photo.analysis),
         ).order_by(func.random()).limit(limit).all()
         return photos, get_stats(db, owner_id)
 
@@ -118,7 +118,7 @@ def get_batch(db: Session, owner_id: UUID, limit: int) -> Tuple[List[Photo], dic
         db.query(Photo)
         .options(
             joinedload(Photo.metadata_info).selectinload(PhotoMetadata.exif_record),
-            joinedload(Photo.image_description),
+            joinedload(Photo.analysis),
         )
         .filter(Photo.id.in_(picked_ids))
         .all()

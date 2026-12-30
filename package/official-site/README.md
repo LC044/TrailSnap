@@ -54,6 +54,8 @@ pnpm run docs:preview
 
 正式首页由 `index.md` 中的 `Home` 组件加载；下载入口为 `download.md`，英文路由保留在 `en/` 下。
 
-官网与共享地图拼图算法变更时，GitHub Actions 的 `.github/workflows/official-site.yml` 会执行独立构建检查。部署产物为 `package/official-site/.vitepress/dist/`，将该目录作为静态站点根目录发布。
+官网、共享地图拼图算法与年度报告播放器变更时，GitHub Actions 的 `.github/workflows/official-site.yml` 会执行独立构建检查。部署产物为 `package/official-site/.vitepress/dist/`，将该目录作为静态站点根目录发布。
 
-官网中的固定展示数据与素材来源见 `public/showcase/README.md`。演示站自动进入相册还需同步部署 `package/website` 前端，并由服务端启用演示模式。
+2026 年度报告示例位于 `/annual-report`，复用 `../website/src/views/annual-report/` 中的播放器。示例用图来自官网 `public/home/d` 和 `public/home/p`，日期、行程和统计由 `.vitepress/theme/annual/report.ts` 提供。此页可以独立静态部署，无需连接相册服务。
+
+首页内嵌的在线演示站自动进入相册还需同步部署 `package/website` 前端，并由服务端启用演示模式。

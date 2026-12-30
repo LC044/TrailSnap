@@ -13,6 +13,7 @@ from app.db.models.image_vector import ImageVector
 from typing import Dict, Any, List
 from app.core.config_manager import config_manager
 from app.service import storage
+from app.service.tasks.image_score import unpack, persist_inline
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +113,7 @@ class ImageEmbeddingStrategy(BaseTaskStrategy):
             try:
                 photo_ids = [t.payload['photo_id'] for t in owner_tasks]
                 photos = db.query(Photo).filter(Photo.id.in_(photo_ids)).all()
-                photo_map = {str(p.id): p for p in photos}
+                photo_map = {str(p.id): p for p in photos if owner_id is None or p.owner_id == owner_id}
                 
                 valid_tasks = []
                 b64_images = []
@@ -151,12 +152,13 @@ class ImageEmbeddingStrategy(BaseTaskStrategy):
                     for start, end in iter_b64_batch_slices(b64_images):
                         sub_tasks = valid_tasks[start:end]
                         sub_photos = valid_photos[start:end]
-                        payload = {"images": b64_images[start:end]}
+                        payload = {"images": b64_images[start:end], "include_scores": True}
                         if expected_models:
                             payload['model'] = next(iter(expected_models))
                         async with session.post(api_url, json=payload) as resp:
                             if resp.status == 200:
-                                ai_results = await resp.json() # List[List[float]]
+                                ai_results, scores = unpack(await resp.json())
+                                score_rows = {}
                                 
                                 vectors = db.query(ImageVector).filter(ImageVector.photo_id.in_([p.id for p in sub_photos])).all()
                                 vector_map = {v.photo_id: v for v in vectors}
@@ -179,6 +181,7 @@ class ImageEmbeddingStrategy(BaseTaskStrategy):
                                         photo.processed_tasks = tasks_status
                                         db.add(photo)
                                         classified_photos.append(photo)
+                                        score_rows[photo.id] = (photo.owner_id, vector, scores[idx] if scores else None)
                                         
                                         results.append({
                                             'task_id': task.id,
@@ -193,6 +196,7 @@ class ImageEmbeddingStrategy(BaseTaskStrategy):
                                             'status': 'failed',
                                             'error': 'No embedding returned'
                                         })
+                                persist_inline(db, list(score_rows.values()))
                                 from app.service.clip_classification import enqueue_photos
                                 enqueue_photos(db, classified_photos, model=self._response_model(resp, payload.get('model')))
                                 db.commit()
@@ -228,15 +232,14 @@ class ImageEmbeddingStrategy(BaseTaskStrategy):
 
                 import base64
                 b64_data = base64.b64encode(file_data).decode('utf-8')
-                json_data = {"images": [b64_data]}
+                json_data = {"images": [b64_data], "include_scores": True}
                 if model:
                     json_data['model'] = model
 
                 api_url = f"{config_manager.get_user_config(photo.owner_id, db).ai.ai_api_url}/embedding/image"
                 async with session.post(api_url, json=json_data) as resp:
                     if resp.status == 200:
-                        result = await resp.json()
-                        # Response is List[List[float]]
+                        result, scores = unpack(await resp.json())
                         if result and result[0]:
                             embedding = result[0]
                             
@@ -247,6 +250,7 @@ class ImageEmbeddingStrategy(BaseTaskStrategy):
                                 db.add(vector)
                             vector.embedding = embedding
                             vector.model_name = self._response_model(resp, model)
+                            persist_inline(db, [(photo.owner_id, vector, scores[0] if scores else None)])
 
                             tasks_status = dict(photo.processed_tasks or {})
                             tasks_status['image_embedding'] = True

@@ -4,6 +4,30 @@ description: "TrailSnap changelog: new features, refinements and fixes listed by
 
 # Changelog
 
+## 2026-12-30 (0.23.0)
+
+### New
+
+- Annual album report: a new "Annual Album Report" entry on the home hero opens a full-screen scrolling wall of the year's best photos; click in to page through the yearly overview, revisiting old places, photos by month, time calendar, colors of the year, city footprints, on the road, city postcards, photo of the year, album persona, time machine, portraits of the year, us, the multi-year photo wall, and closing notes. Keyboard paging, a chapter directory, autoplay controls and ambient sound are supported, and people chapters can be hidden.
+- Revisiting old places: when the library spans multiple years, the report finds two photos taken a year or more apart within 100 meters of each other (preferring the same place with similar subjects) and shows them as a THEN / NOW pair that can be saved as a cross-year collage poster.
+- Photo of the year and posters: candidates are deduplicated and diversified across subjects; pick the photo of the year and album cover from contact sheets, and save posters in many styles including classic poster, year ticket stub, color card, commemorative train ticket, city postcard, group photo card, personal portrait, city footprints, timeline, cross-year collage, midnight screen, data gazette, road film and single-frame card.
+- PhotoScore: built-in photo analysis now produces a quality score and memory score (0–100) plus pass probability, reject probability and ranking score; new photos are scored while their semantic vectors are generated, existing photos with Chinese-CLIP vectors are backfilled automatically after upgrading, and an IMAGE_SCORE task can also be started manually from task management.
+- Built-in TrailSnap Vision photo analysis: photo descriptions and narratives now use the dedicated local TrailSnap Vision model; on first launch the app picks 0.8B (for NAS and low-power devices) or 2B (for high-performance devices) based on device capability. You can review and switch it under Settings > LLM & Copywriting; the choice persists across restarts.
+- Retry all failed tasks: the failed-task dialog for each background task category now has a "Retry All" button to retry all failed tasks in that category, reporting how many tasks were retried.
+
+### Improvements
+
+- Score-driven selection and cleanup: toolbox low-score cleanup judges by combined quality and memory scores and skips photos with incomplete scores (PhotoScore also requires reject probability of at least 50%); similar-photo groups pick the best keeper as the representative; yearly highlights and memory covers prefer photos with stronger quality and memory scores.
+- Score display in photo details: memory and quality scores are shown with one decimal place, and the open photo detail refreshes automatically when background scoring or analysis finishes without interrupting browsing.
+- Annual report interaction and copy: the report is shown page by page at full screen, fits different screen sizes without scrollbars, and uses natural page transitions; photo captions prefer existing album copy and all text reads more conversationally.
+- Docker and NAS deployments now keep the photo caption model and chat model resident one at a time by default to avoid out-of-memory kills, and NAS memory detection uses system interfaces.
+
+### Bug Fixes
+
+- Fixed toolbox previews treating missing scores as zero and showing only the legacy label, and moved the representative photo to the front of similar-photo groups.
+- Fixed inconsistent handling between missing and zero scores in the annual report and toolbox.
+- Fixed blocking during photo score model validation and abnormal reads of photo analysis results.
+
 ## 2026-12-20 (0.22.5)
 
 ### New

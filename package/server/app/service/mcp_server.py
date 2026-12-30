@@ -26,7 +26,7 @@ from app.crud import album as crud_album
 from app.crud.agent_token import get_token_by_string
 from app.db.models.album import Album
 from app.db.models.face import Face, FaceIdentity
-from app.db.models.image_description import ImageDescription
+from app.db.models.image_score import PhotoAnalysis
 from app.db.models.ocr import OCR
 from app.db.models.photo import Photo
 from app.db.models.photo_metadata import PhotoMetadata
@@ -185,7 +185,6 @@ def search_photos(
         query = (
             db.query(Photo.id, Photo.photo_time)
             .outerjoin(PhotoMetadata, PhotoMetadata.photo_id == Photo.id)
-            .outerjoin(ImageDescription, ImageDescription.photo_id == Photo.id)
             .filter(Photo.owner_id == user_id, Photo.is_deleted.is_(False))
         )
         if start:
@@ -215,10 +214,12 @@ def search_photos(
             query = query.filter(Photo.faces.any(Face.is_deleted.is_(False)))
         elif has_people is False:
             query = query.filter(~Photo.faces.any(Face.is_deleted.is_(False)))
+        if min_quality_score is not None or min_memory_score is not None:
+            query = query.join(PhotoAnalysis, PhotoAnalysis.photo_id == Photo.id)
         if min_quality_score is not None:
-            query = query.filter(ImageDescription.quality_score >= min_quality_score)
+            query = query.filter(PhotoAnalysis.quality_score >= min_quality_score)
         if min_memory_score is not None:
-            query = query.filter(ImageDescription.memory_score >= min_memory_score)
+            query = query.filter(PhotoAnalysis.memory_score >= min_memory_score)
 
         total = query.order_by(None).distinct().count()
         ids = [

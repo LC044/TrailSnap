@@ -228,7 +228,8 @@ def group_members(plan_id: UUID, group_id: int, offset: int = Query(0, ge=0), li
         query = db.query(CleanupMember.photo_id, CleanupMember.in_scope).join(Photo, Photo.id == CleanupMember.photo_id).filter(
             CleanupMember.plan_id == plan_id, CleanupMember.group_id == group_id,
             Photo.owner_id == user.id, Photo.is_deleted.is_(False))
-        members = query.order_by(CleanupMember.photo_id).offset(offset).limit(limit).all()
+        members = query.order_by((CleanupMember.photo_id == group.representative_id).desc(),
+                                 CleanupMember.photo_id).offset(offset).limit(limit).all()
         photos = {photo.id: photo for photo in db.query(Photo).filter(Photo.id.in_([pid for pid, _ in members]))}
         plan_items = {item.photo_id: item for item in db.query(ToolboxPlanItem).filter(
             ToolboxPlanItem.plan_id == plan_id, ToolboxPlanItem.photo_id.in_(list(photos)))}

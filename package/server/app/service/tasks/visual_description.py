@@ -1,11 +1,12 @@
 from app.service.tasks.photo_generator import generate_photo_tasks
 from app.service.disk_budget import media_io
-from app.service.ai_model_state import inference_timeout_error
+from app.service.ai_model_state import AI_SERVICE_RETRY_PREFIX, inference_timeout_error
 from app.service.task_strategy import BaseTaskStrategy, TaskStrategyFactory
 from app.db.models.task import TaskType, DEFAULT_PRIORITIES
 import logging
 import json
 import base64
+from pydantic import BaseModel, ConfigDict, Field
 from contextlib import asynccontextmanager
 import httpx
 from typing import Dict, Any, List
@@ -16,6 +17,7 @@ from app.db.models import PhotoMetadata
 from app.db.models.task import Task, TaskType
 from app.db.models.photo import Photo, ImageType
 from app.db.models.image_description import ImageDescription
+from app.db.models.image_score import ImageScore, valid_score
 from app.core.config_manager import config_manager
 from app.service import storage
 from app.utils.path import get_user_roots, compute_browse_path
@@ -23,6 +25,28 @@ from app.service.tasks.ci_limit import ci_task_limit_reached, ci_remaining_budge
 from app.service.tasks.ai_runtime import AIBatchSession
 
 logger = logging.getLogger(__name__)
+
+class BuiltinAnalysis(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, strict=True)
+    description: str = Field(min_length=1)
+    narrative: str = Field(min_length=1)
+
+
+async def analyze_builtin(settings, image):
+    connection = next((c for c in settings.connections if c.id == "builtin"), None)
+    if not connection or not connection.enable:
+        raise ValueError("内置 AI 连接未启用")
+    url = settings.ai_api_url.rstrip("/") + "/photo/analyze"
+    async with httpx.AsyncClient(timeout=VISUAL_REQUEST_TIMEOUT_SECONDS) as client:
+        response = await client.post(url, json={"image": image})
+    if response.status_code == 404:
+        return None  # Older AI service only provides the OpenAI proxy.
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("code") != 0:
+        raise ValueError("内置照片分析失败")
+    return BuiltinAnalysis.model_validate(payload["data"]).model_dump()
+
 
 VISUAL_RESULT_SCHEMA = """{
   "description": "80~200字的中文照片描述",
@@ -198,11 +222,12 @@ async def parse_visual_result_with_repair(client, content: Any, photo_id: Any) -
 
 
 import io
-from PIL import Image
+from PIL import Image, ImageOps
 
 @media_io('image_path')
 def encode_image(image_path, max_size=672):
     with Image.open(image_path) as img:
+        img = ImageOps.exif_transpose(img)
         # 缩放：长边缩放到 max_size(896)，保持比例
         width, height = img.size
         if max(width, height) > max_size:
@@ -510,30 +535,33 @@ class VisualDescriptionStrategy(BaseTaskStrategy):
                 db.rollback()
                 return {'status': 'skipped', 'reason': 'already processed'}
 
-        if existing:
+        if existing is not None and "beauty_score" in result:
             db.delete(existing)
             db.flush()
-
-        desc = ImageDescription(
-            photo_id=photo.id,
-            description=result["description"],
-            memory_score=result["memory_score"],
-            quality_score=result["beauty_score"],
-            tags=result["tags"],
-            reason=result["reason"],
-            narrative=result["narrative"].strip(),
-        )
-        db.add(desc)
+            existing = None
+        desc = existing or ImageDescription(photo_id=photo.id)
+        desc.description = result["description"]
+        desc.narrative = result["narrative"].strip()
+        if "beauty_score" not in result:
+            # CLIP owns classification. Keep historical tags, clear stale score explanations.
+            if desc.tags is None:
+                desc.tags = []
+            desc.reason = None
+        else:
+            desc.quality_score = result["beauty_score"]
+            desc.memory_score = result["memory_score"]
+            desc.tags = result["tags"]
+            desc.reason = result["reason"]
+        if existing is None:
+            db.add(desc)
         tasks_status = dict(photo.processed_tasks or {})
         tasks_status['visual_description'] = True
         photo.processed_tasks = tasks_status
+        scored = db.query(ImageScore).filter(ImageScore.photo_id == photo.id, valid_score(ImageScore)).first()
+        quality = scored.quality_score if scored is not None else desc.quality_score
+        output = dict(status="completed", description=desc.description, quality=quality, narrative=desc.narrative)
         db.commit()
-        return {
-            'status': 'completed',
-            'description': desc.description,
-            'quality': desc.quality_score,
-            'narrative': desc.narrative,
-        }
+        return output
 
     async def process_single_photo(self, worker, photo: Photo, db: Session, settings, payload=None) -> Dict[str, Any]:
         if photo.image_type == ImageType.SCREENSHOT:
@@ -548,6 +576,11 @@ class VisualDescriptionStrategy(BaseTaskStrategy):
             db.rollback()
 
         try:
+            image_url = next((part["image_url"]["url"] for part in content if part.get("type") == "image_url"), None)
+            if settings.analysis_connection_id == "builtin" and image_url:
+                result = await analyze_builtin(settings, image_url.split(",", 1)[1])
+                if result is not None:
+                    return self._save_result(db, photo_id, result, payload, photo)
             async with self._client(settings, owner_id) as client:
                 response = await client.ainvoke([
                     {"role": "system", "content": settings.visual_evaluation_prompt + VISUAL_OUTPUT_CONSTRAINT},
@@ -557,6 +590,8 @@ class VisualDescriptionStrategy(BaseTaskStrategy):
             return self._save_result(db, photo_id, result, payload, photo)
         except Exception as exc:
             db.rollback()
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 503:
+                return {"status": "failed", "error": f"{AI_SERVICE_RETRY_PREFIX}503），恢复后自动继续"}
             logger.exception("Error processing visual description for photo %s", photo_id)
             error = inference_timeout_error(exc)
             if error:

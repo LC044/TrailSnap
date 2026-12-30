@@ -158,6 +158,10 @@ html:has(.nh) body { background: #07070a; }
 .nh-nav a { position: relative; padding: 8px 15px; border-radius: 999px; font-size: 14px; color: var(--dim); transition: color 0.3s, background 0.3s; }
 .nh-nav a:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
 .nh-nav a.on { color: var(--text); }
+.nh-nav a[href="/annual-report"] { color: var(--amber); }
+@media (min-width: 1081px) and (max-width: 1200px) {
+  .nh-nav a { padding-inline: 10px; }
+}
 .nh-nav a.on::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 10px var(--amber); }
 .nh-actions { display: flex; align-items: center; gap: 8px; }
 .nh-icon-btn { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--dim); transition: color 0.3s, background 0.3s; }
@@ -180,10 +184,13 @@ html:has(.nh) body { background: #07070a; }
   clip-path: circle(0 at calc(100% - 38px) 46px); transition: clip-path 0.8s var(--ease-io); pointer-events: none; visibility: hidden;
 }
 .nh-sheet.open { clip-path: circle(150% at calc(100% - 38px) 46px); pointer-events: auto; visibility: visible; }
+.nh-sheet:has(a[href="/annual-report"]) { overflow-y: auto; justify-content: flex-start; }
 .nh-sheet nav { display: grid; gap: 4px; margin-bottom: auto; padding-top: 4vh; }
 .nh-sheet nav a { display: flex; align-items: baseline; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); font-family: var(--display); font-weight: 700; font-size: clamp(30px, 9vw, 44px); line-height: 1.25;
   opacity: 0; transform: translateY(24px); transition: opacity 0.6s var(--ease), transform 0.6s var(--ease); }
 .nh-sheet nav a small { font: 500 11px var(--mono); color: var(--amber); letter-spacing: 0.1em; }
+.nh-sheet nav:has(a[href="/annual-report"]) { padding-top: 0; }
+.nh-sheet nav:has(a[href="/annual-report"]) a { font-size: clamp(22px, 3.8dvh, 36px); padding-block: clamp(5px, .8dvh, 10px); }
 .nh-sheet.open nav a { opacity: 1; transform: none; transition-delay: calc(var(--i) * 55ms + 180ms); }
 .nh-sheet-foot { display: grid; gap: 12px; margin-top: 28px; }
 .nh-sheet-foot .row { display: flex; gap: 18px; color: var(--mute); font-size: 13px; justify-content: center; padding-top: 6px; }

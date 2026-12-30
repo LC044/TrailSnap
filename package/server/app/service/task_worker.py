@@ -37,7 +37,7 @@ from app.service.adaptive_limiter import AdaptiveResourceLimiter
 from app.service.task_runtime import await_owned
 from app.service.disk_budget import disk_budget
 # Import tasks to register strategies
-from app.service.tasks import thumbnail, metadata, album, scan, face, face_cluster, ocr, classification, image_embedding, visual_description, basic, duplicate, similar, tickets, organize, rename, time_from_filename, emotion, chapter_discovery, journey
+from app.service.tasks import thumbnail, metadata, album, scan, face, face_cluster, ocr, classification, image_embedding, image_score, visual_description, basic, duplicate, similar, tickets, organize, rename, time_from_filename, emotion, chapter_discovery, journey
 from app.service.tasks import clip_classification
 from app.service.tasks import daily_frame, gallery_removal, panorama
 from app.service.tasks.ci_limit import is_ci
@@ -164,7 +164,7 @@ def get_chunk_size(task_type):
         chunk_size = 16
     elif task_type == TaskType.CLASSIFY_IMAGE:
         chunk_size = 8
-    elif task_type == TaskType.CLASSIFY_IMAGE_CLIP:
+    elif task_type in (TaskType.CLASSIFY_IMAGE_CLIP, TaskType.IMAGE_SCORE):
         chunk_size = 256
     elif task_type == TaskType.IMAGE_EMBEDDING:
         chunk_size = 8
@@ -466,7 +466,7 @@ class TaskWorker:
         else:
             chunk_size = max((get_chunk_size(t) for t in TaskStrategyFactory.get_tasks_by_category(category)), default=1)
         # Two batches per admission slot, with a hard cap on queued row count.
-        return min(512 if task_type == TaskType.CLASSIFY_IMAGE_CLIP else 128, max(2, concurrency * chunk_size * 2))
+        return min(512 if task_type in (TaskType.CLASSIFY_IMAGE_CLIP, TaskType.IMAGE_SCORE) else 128, max(2, concurrency * chunk_size * 2))
 
     def start(self):
         if self.running:
@@ -790,7 +790,7 @@ class TaskWorker:
                     query = query.filter(Task.priority >= INTERACTIVE_TASK_PRIORITY)
                 if reserved_task_ids:
                     query = query.filter(Task.id.notin_(list(reserved_task_ids)))
-                fetch_limit = min(512 if chosen_type == TaskType.CLASSIFY_IMAGE_CLIP else FETCH_BATCH_SIZE,
+                fetch_limit = min(512 if chosen_type in (TaskType.CLASSIFY_IMAGE_CLIP, TaskType.IMAGE_SCORE) else FETCH_BATCH_SIZE,
                                   prefetch_limit - queued_items)
                 if chosen_type == TaskType.SCAN_FOLDER:
                     fetch_limit = 1
