@@ -1,6 +1,7 @@
 """Database selection tests for the normal web/server startup entry point."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -46,7 +47,17 @@ def test_server_migrates_before_starting_with_optional_reload(monkeypatch, reloa
     monkeypatch.setattr(start, "run_migrations", lambda url: calls.append("migrate"))
     with patch.object(start.os, "execvp", side_effect=lambda *args: calls.append("serve")) as execute:
         start.main()
-    assert calls == ["initialize", "migrate", "serve"]
     command = execute.call_args.args[1]
+    if reload:
+        assert calls == ["initialize", "serve"]
+        assert "start:create_reload_app" in command and "--factory" in command
+        api = object()
+        monkeypatch.setitem(start.sys.modules, "main", SimpleNamespace(app=api))
+        for _ in range(2):
+            assert start.create_reload_app() is api
+        assert calls[2:] == ["migrate", "migrate"]
+    else:
+        assert "main:app" in command
+        assert calls == ["initialize", "migrate", "serve"]
     assert ("--reload" in command) is reload
     assert command[command.index("--port") + 1] == "8123"

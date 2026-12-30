@@ -148,7 +148,8 @@ const rows = ref<ToolPlanItem[]>([])
 const qualityScoreLabel = (item: ToolPlanItem, accessible = false) => {
   const { quality_score, memory_score, label } = item.detail
   // Older plans only have the combined score label; do not invent missing scores.
-  if (quality_score == null || memory_score == null) return label || '评分信息不可用'
+  if (quality_score === undefined && memory_score === undefined && label) return label
+  if (quality_score == null || memory_score == null) return '评分信息不可用'
   const quality = quality_score
   const total = quality + memory_score
   return accessible
