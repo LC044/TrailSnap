@@ -27,6 +27,7 @@
   "dependencies": {
     "@giscus/vue": "^3.1.1",
     "@leelaa/vitepress-plugin-extended": "^1.0.7",
+    "@vueuse/core": "^14.2.1",
     "lucide-vue-next": "^0.562.0",
     "markdown-it-mathjax3": "^4.3.2",
     "nprogress": "^0.2.0",

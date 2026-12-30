@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import NightChrome from './NightChrome.vue'
 import HeroTunnel from './HeroTunnel.vue'
+import AnnualPreview from './AnnualPreview.vue'
 import LiveDemo from './LiveDemo.vue'
 import SearchDemo from './SearchDemo.vue'
 import FootprintAtlas from './FootprintAtlas.vue'
@@ -51,6 +52,7 @@ onBeforeUnmount(() => {
 
     <main>
       <HeroTunnel :version="version" />
+      <AnnualPreview />
       <LiveDemo />
       <SearchDemo />
       <FootprintAtlas />

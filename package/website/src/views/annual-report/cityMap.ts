@@ -1,5 +1,5 @@
-import type { AnnualStoryCity } from '@/types/annualStory';
-import { CHINA_NATIONAL_SHAPE, WORLD_COUNTRY_SHAPES } from '@/utils/lifeOdysseyWorldGeo';
+import type { AnnualStoryCity } from '../../types/annualStory';
+import { CHINA_NATIONAL_SHAPE, WORLD_COUNTRY_SHAPES } from '../../utils/lifeOdysseyWorldGeo';
 
 // Coordinates stay in degrees. The SVG pattern supplies the same dot spacing at every zoom.
 export const landPath = [...WORLD_COUNTRY_SHAPES, CHINA_NATIONAL_SHAPE]

@@ -137,7 +137,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/annual-report',
     name: 'AnnualReport',
-    component: () => import('@/views/annual-report/index.vue'),
+    component: () => import('@/views/annual-report/AnnualReportRoute.vue'),
     meta: { layout: 'blank', title: '年度相册报告' },
   },
   {

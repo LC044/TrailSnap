@@ -226,7 +226,7 @@ test('annual report skips comparisons with no variation and sparse habit summari
 
 function loadCityMap() {
   return load('views/annual-report/cityMap.ts', {
-    '@/utils/lifeOdysseyWorldGeo': load('utils/lifeOdysseyWorldGeo.ts', {})
+    '../../utils/lifeOdysseyWorldGeo': load('utils/lifeOdysseyWorldGeo.ts', {})
   })
 }
 

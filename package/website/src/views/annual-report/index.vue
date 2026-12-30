@@ -18,7 +18,8 @@
       :aria-label="`年度照片墙：从 ${wall.total} 张照片里选出的 ${wall.count} 张精选`"
     >
       <div class="wall-backdrop" aria-hidden="true"></div>
-      <button v-if="reelOverview" id="wallEnter" type="button" class="wall-enter" :disabled="entryRequested" @click="closeWall">
+      <slot name="intro" :overview="reelOverview" />
+      <button v-if="demo || reelOverview" id="wallEnter" type="button" class="wall-enter" :disabled="entryRequested" @click="closeWall">
         <span aria-live="polite">{{ entryRequested ? '正在装订…' : `进入 ${year}` }}</span><i aria-hidden="true">→</i>
       </button>
       <div ref="reelStage" class="reel-stage" :class="{ overview: reelOverview }" @click="!reelOverview && seekReel(reel.length)">
@@ -492,7 +493,7 @@
             <h2>相册里的 <em>{{ story.cities.tickets.length }}</em> 条铁路行程</h2>
             <p>按车票去重合计 {{ fmt(story.totals.distanceKm) }} 公里</p>
             <div class="rail-pass">
-              <TrainTicket :from-station="ticket.from.replace(/站$/, '') || '出发'" :to-station="ticket.to.replace(/站$/, '') || '到达'" :train-code="ticket.code">
+              <component v-if="'api' in source" :is="source.TrainTicket" :from-station="ticket.from.replace(/站$/, '') || '出发'" :to-station="ticket.to.replace(/站$/, '') || '到达'" :train-code="ticket.code">
                 <template #heading>
                   <div class="pass-heading"><strong>NO. {{ year }} {{ pad2(ticketIndex + 1) }}</strong>行影集 · 年度纪念车票</div>
                 </template>
@@ -500,7 +501,8 @@
                   <div class="pass-trip">{{ ticket.date || year + ' 年' }} <span>{{ fmt(ticket.km) }} 公里</span></div>
                   <div class="pass-stamp"><div class="barcode"></div><b>{{ ticketBadge }}</b></div>
                 </template>
-              </TrainTicket>
+              </component>
+              <slot v-else name="ticket" :ticket="ticket" :badge="ticketBadge" />
             </div>
             <div v-if="story.cities.tickets.length > 1" class="sheet-pager"><button aria-label="上一张车票" @click="turnTicket(-1)">←</button>{{ ticketIndex + 1 }} / {{ story.cities.tickets.length }}<button aria-label="下一张车票" @click="turnTicket(1)">→</button></div>
             <footer class="sheet-actions"><button v-if="story.cities.tickets.length > 1" @click="ticketIndex = longestTicket">最远的一趟</button><button @click="openCard('rail')">收藏这张车票 ↗</button></footer>
@@ -511,8 +513,8 @@
           <img class="wall-scenery" :src="media(printBatch[0]!.cover.src)" alt="" />
           <div class="sheet-body">
             <div ref="wallElement" class="print-wall" aria-label="城市明信片">
-              <button v-for="({city,x,y,width,angle},i) in wallLayout" :key="city.id" class="wall-print"
-                :style="{ left: x+'px', top: y+'px', width: width+'px', transform: 'translate(-50%,-50%) rotate('+angle+'deg)', '--delay': i*22+'ms' }"
+              <button v-for="({city, style},i) in wallLayout" :key="city.id" class="wall-print"
+                :style="[style, { '--delay': i*22+'ms' }]"
                 :aria-label="'放大' + city.name" @click="openPrint(i)">
                 <img :src="media(city.cover.src)" alt="" @error="markMissing(city.cover)" />
                 <span>{{ city.name }}</span>
@@ -562,6 +564,7 @@
             </div>
             <div class="persona-ticket" data-reveal v-reveal>
               <div class="ticket-left">
+                <slot name="imprint" />
                 <div class="ticket-kicker"><i aria-hidden="true"></i> TRAILSNAP · {{ year }}</div>
                 <h3 class="ticket-name"><span class="hl">{{ story.persona.flatName }}</span></h3>
                 <p class="ticket-en">{{ story.persona.en }}</p>
@@ -761,6 +764,7 @@
                 <button class="btn btn-dark" type="button" @click="openPoster()">
                   <span>制作年度海报</span><span class="btn-icon" aria-hidden="true">↓</span>
                 </button>
+                <slot name="outro" />
                 <button class="btn btn-outline" type="button" @click="replayStory">
                   <span>再看一遍</span><span class="btn-icon" aria-hidden="true">↺</span>
                 </button>
@@ -998,31 +1002,32 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Directive } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import {
-  getAnnualStory,
-  getAnnualStoryCompare,
-  getAnnualStoryPhotoBase64,
-  getAnnualStoryTimeline,
-  getAnnualStoryWall,
-  getAnnualStoryYears,
-} from '@/api/annualReport';
 import { cityMap, landPath } from './cityMap';
-import { longestPhotoStreak, personaLine, reportSections, selectAnnualPhotos } from '@/utils/annualMemories';
-import type { AnnualStoryAsset, AnnualStoryCompare, AnnualStoryData, AnnualStoryTimeline, AnnualStoryWallPayload } from '@/types/annualStory';
-import TrainTicket from '@/components/TrainTicket.vue';
+import { longestPhotoStreak, personaLine, reportSections, selectAnnualPhotos } from '../../utils/annualMemories';
+import type { AnnualStoryAsset, AnnualStoryCompare, AnnualStoryData, AnnualStoryTimeline, AnnualStoryWallPayload } from '../../types/annualStory';
 import { useElementSize, useMediaQuery } from '@vueuse/core';
-import { toServerUrl } from '@/config/server';
 import {
   POSTER_STYLES,
   postcardLayout,
   renderAnnualStoryPoster,
   type PosterStyleId,
   type PosterImageLoader,
-} from '@/utils/annualStoryPoster';
+} from '../../utils/annualStoryPoster';
 
-const route = useRoute();
-const router = useRouter();
+// The public, static report uses the same player without loading the app router or HTTP client.
+type ReportSource = {
+  api: typeof import('../../api/annualReport');
+  toServerUrl: (src: string) => string;
+  TrainTicket: import('vue').Component;
+} | {
+  story: AnnualStoryData;
+  compare: AnnualStoryCompare;
+  timeline: AnnualStoryTimeline;
+};
+const props = defineProps<{ source: ReportSource; requestedYear?: number }>();
+const emit = defineEmits<{ home: []; switchYear: [year: string] }>();
+const demo = 'story' in props.source;
+const mediaUrl = 'api' in props.source ? props.source.toServerUrl : (src: string) => src;
 
 const reduceMotion =
   typeof window !== 'undefined' &&
@@ -1031,7 +1036,7 @@ const reduceMotion =
 
 const fmt = (n: number) => Number(n).toLocaleString('en-US');
 const pad2 = (n: number) => String(n).padStart(2, '0');
-const media = (src?: string) => (src ? toServerUrl(src) : '');
+const media = (src?: string) => (src ? mediaUrl(src) : '');
 
 const OUTRO_ICONS = [
   '<circle cx="18" cy="18" r="13"/><path d="M13.2 22.8l9.6-9.6M15 13.2h7.8V21"/>',
@@ -1099,7 +1104,7 @@ const preferenceKey = (data: AnnualStoryData) =>
 let storageKey = '';
 const remember = () => {
   const st = story.value;
-  if (!st) return;
+  if (!st || demo) return;
   try {
     localStorage.setItem(storageKey, JSON.stringify({
       feature: st.photos.feature.id, cover: st.hero.cover.src,
@@ -1147,6 +1152,18 @@ const loadReport = async (retry = false) => {
   window.clearTimeout(leaveTimer);
   leavingPageId.value = null;
   try {
+    if ('story' in props.source) {
+      const { story: data, compare: comparison, timeline: history } = props.source;
+      compare.value = comparison;
+      timeline.value = history;
+      originalPhotos = data.photos;
+      originalHero = data.hero;
+      story.value = { ...data };
+      applyStoryLocals(data);
+      startWallIntro();
+      return;
+    }
+    const { getAnnualStoryYears, getAnnualStory, getAnnualStoryCompare, getAnnualStoryTimeline, getAnnualStoryWall } = props.source.api;
     const info = await getAnnualStoryYears();
     if (request !== reportRequest) return;
     years.value = info.years || [];
@@ -1155,7 +1172,7 @@ const loadReport = async (retry = false) => {
       loading.value = false;
       return;
     }
-    const queryYear = Number(route.query.year) || undefined;
+    const queryYear = props.requestedYear;
     const target = queryYear && years.value.includes(queryYear) ? queryYear : (info.latestYear ?? years.value[0]);
     reportYear.value = target;
 
@@ -1295,7 +1312,7 @@ const excludePhoto = (src: string) => {
 };
 
 const goHome = () => {
-  router.push('/').catch(() => undefined);
+  emit('home');
 };
 
 
@@ -1387,7 +1404,7 @@ const startWallIntro = () => {
   wallDone.value = false;
   wallOn.value = false;
   wallLeaving.value = false;
-  reelIndex.value = reduceMotion ? reel.value.length : 0;
+  reelIndex.value = demo || reduceMotion ? reel.value.length : 0;
   reelPaused.value = reduceMotion;
   reelLoaded.clear();
   wallVisible.value = Array.isArray(w.items) && w.items.length > 0;
@@ -1600,9 +1617,9 @@ const goToPage = (target: number | string, dir?: 'next' | 'prev', auto = false) 
 const nextPage = () => goToPage(currentPageIndex.value + 1, 'next');
 const switchYear = (event: Event) => {
   chapterDialog.value?.close();
-  void router.replace({ query: { ...route.query, year: (event.target as HTMLSelectElement).value } });
+  emit('switchYear', (event.target as HTMLSelectElement).value);
 };
-watch(() => route.query.year, () => { if (route.name === 'AnnualReport') void loadReport(); });
+watch(() => props.requestedYear, () => void loadReport());
 const openChapters = () => {
   playerPlaying.value = false;
   stopPlayerTimer();
@@ -1871,7 +1888,7 @@ const swapPrint = (id: string) => {
   printChoices.value[id] = (printChoices.value[id] || 0) + 1;
 };
 const compactAlbum = useMediaQuery('(max-width: 680px)');
-const batchSize = computed(() => compactAlbum.value ? 9 : 24);
+const batchSize = computed(() => !demo && compactAlbum.value ? 9 : 24);
 const batchIndex = ref(0);
 const batchCount = computed(() => Math.max(1, Math.ceil(polaroidCities.value.length / batchSize.value)));
 const printBatch = computed(() => polaroidCities.value.slice(batchIndex.value * batchSize.value, (batchIndex.value + 1) * batchSize.value));
@@ -1881,7 +1898,13 @@ const turnBatch = (step: number) => {
 watch(batchCount, () => { batchIndex.value = 0; });
 const wallElement = ref<HTMLElement>();
 const { width: wallWidth, height: wallHeight } = useElementSize(wallElement);
-const wallLayout = computed(() => postcardLayout(printBatch.value, wallWidth.value, wallHeight.value));
+const wallLayout = computed(() => {
+  // The site's curated set uses a full-sheet CSS grid. Personal albums have variable row lengths.
+  if (demo) return printBatch.value.map(city => ({ city, style: {} }));
+  return postcardLayout(printBatch.value, wallWidth.value, wallHeight.value).map(({ city, x, y, width, angle }) => ({
+    city, style: { left: x+'px', top: y+'px', width: width+'px', transform: 'translate(-50%,-50%) rotate('+angle+'deg)' },
+  }));
+});
 
 /* ================================ Timeline ================================= */
 const missing = ref(new Set<string>());
@@ -2125,8 +2148,8 @@ const loadPosterImage: PosterImageLoader = (src: string) => {
   const promise = (async () => {
     let url = src;
     const m = src.match(/\/api\/medias\/([^/]+)\/([^/]+)\/thumbnail/);
-    if (m) {
-      const dataUrl = await getAnnualStoryPhotoBase64(m[1], m[2], 'medium');
+    if (m && 'api' in props.source) {
+      const dataUrl = await props.source.api.getAnnualStoryPhotoBase64(m[1], m[2], 'medium');
       if (dataUrl) url = dataUrl;
     }
     return await new Promise<HTMLImageElement | null>((resolve) => {
