@@ -1,4 +1,5 @@
 """PhotoScore 写入与响应解析的边界规则（nightly 值守补充）。"""
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -65,13 +66,14 @@ def test_unpack_drops_mismatched_or_missing_scores():
 
 
 def test_save_scores_stores_encoder_revision_with_a_valid_score():
-    vector = SimpleNamespace(photo_id="p3", model_name=image_score.ENCODER, content_revision="rev-2")
+    photo_id = uuid.uuid4()
+    vector = SimpleNamespace(photo_id=photo_id, model_name=image_score.ENCODER, content_revision="rev-2")
     db = _FakeDb()
-    image_score.save_scores(db, [("owner-1", vector, _valid_score())])
+    image_score.save_scores(db, [(uuid.uuid4(), vector, _valid_score())])
     assert db.deleted == []
     assert len(db.added) == 1
     row = db.added[0]
-    assert row.photo_id == "p3"
+    assert row.photo_id == photo_id
     assert row.embedding_model == image_score.ENCODER
     assert row.vector_revision == "rev-2"
     assert row.quality_score == 80.0
@@ -79,21 +81,23 @@ def test_save_scores_stores_encoder_revision_with_a_valid_score():
 
 
 def test_inline_save_of_a_foreign_encoder_drops_stale_score_without_replay():
-    vector = SimpleNamespace(photo_id="p1", model_name="other-clip", content_revision="rev")
-    old = SimpleNamespace(photo_id="p1")
+    photo_id = uuid.uuid4()
+    vector = SimpleNamespace(photo_id=photo_id, model_name="other-clip", content_revision="rev")
+    old = SimpleNamespace(photo_id=photo_id)
     db = _FakeDb([old])
-    image_score.save_scores(db, [("owner-1", vector, _valid_score())], inline=True)
+    image_score.save_scores(db, [(uuid.uuid4(), vector, _valid_score())], inline=True)
     assert db.deleted == [old]
     assert db.added == []
 
 
 def test_inline_save_of_an_invalid_score_schedules_a_replay_task():
-    vector = SimpleNamespace(photo_id="p2", model_name=image_score.ENCODER, content_revision="rev")
-    old = SimpleNamespace(photo_id="p2")
+    photo_id = uuid.uuid4()
+    vector = SimpleNamespace(photo_id=photo_id, model_name=image_score.ENCODER, content_revision="rev")
+    old = SimpleNamespace(photo_id=photo_id)
     db = _FakeDb([old])
-    image_score.save_scores(db, [("owner-1", vector, {"quality_score": 80.0})], inline=True)
+    image_score.save_scores(db, [(uuid.uuid4(), vector, {"quality_score": 80.0})], inline=True)
     assert db.deleted == [old]
     assert len(db.added) == 1
     task = db.added[0]
     assert task.type == image_score.TaskType.IMAGE_SCORE
-    assert task.payload == {"photo_id": "p2"}
+    assert task.payload == {"photo_id": str(photo_id)}
