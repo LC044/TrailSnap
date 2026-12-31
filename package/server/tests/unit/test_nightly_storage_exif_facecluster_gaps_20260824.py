@@ -246,7 +246,7 @@ def test_reverse_geocode_uses_admin_levels_when_present(monkeypatch):
     assert out["province"] == "\u6e56\u5317\u7701"
     assert out["city"] == "\u6b66\u6c49\u5e02"
     assert out["district"] == "\u6b66\u660c\u533a"
-    assert out["country"] == "CN"
+    assert out["country"] == "\u4e2d\u56fd"
     assert "\u9ec4\u9e64\u697c" in out["address"]
 
 
