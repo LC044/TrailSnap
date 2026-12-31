@@ -463,6 +463,29 @@ def update_photo_metadata_from_extract(db: Session, photo: Photo, meta: dict, *,
         from app.crud.album import trigger_conditional_albums_update
         trigger_conditional_albums_update(db, photo.owner_id, [photo.id])
 
+METADATA_REBUILD_FILTER_ALL = 'all'
+METADATA_REBUILD_FILTER_EMPTY_ADDRESS = 'empty_address'
+METADATA_REBUILD_FILTERS = frozenset({
+    METADATA_REBUILD_FILTER_ALL,
+    METADATA_REBUILD_FILTER_EMPTY_ADDRESS,
+})
+
+
+def _filter_empty_address(query):
+    """只保留地址为空（或尚无元数据记录）的照片，供补充离线地图数据后定向重建。"""
+    from sqlalchemy import func, or_
+
+    return query.outerjoin(
+        PhotoMetadata, PhotoMetadata.photo_id == Photo.id
+    ).filter(
+        or_(
+            PhotoMetadata.photo_id.is_(None),
+            PhotoMetadata.address.is_(None),
+            func.trim(PhotoMetadata.address) == '',
+        )
+    )
+
+
 @TaskStrategyFactory.register(TaskType.REBUILD_METADATA)
 class RebuildMetadataStrategy(BaseTaskStrategy):
     @property
@@ -470,9 +493,14 @@ class RebuildMetadataStrategy(BaseTaskStrategy):
         return 'IO'
 
     async def process(self, worker, task: Task, db: Session):
+        payload = task.payload or {}
+        filter_name = payload.get('filter') or METADATA_REBUILD_FILTER_ALL
+        if filter_name not in METADATA_REBUILD_FILTERS:
+            raise ValueError(f'Unsupported metadata rebuild filter: {filter_name}')
         generated_count = generate_photo_tasks(
             db, worker, task, task_type=TaskType.EXTRACT_METADATA,
             status_key='metadata', priority=DEFAULT_PRIORITIES[TaskType.EXTRACT_METADATA], include_videos=True,
+            query_filter=_filter_empty_address if filter_name == METADATA_REBUILD_FILTER_EMPTY_ADDRESS else None,
         )
 
         return {

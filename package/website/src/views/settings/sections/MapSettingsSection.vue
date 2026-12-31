@@ -137,7 +137,7 @@
       <div class="mt-6 pt-6 border-t border-gray-100 dark:border-gray-700">
         <h3 class="text-md font-semibold mb-3 dark:text-white">离线地图数据</h3>
         <p class="text-sm text-gray-500 dark:text-gray-400 mb-1">下载或上传城市数据以支持离线解析照片拍摄位置。（下载越多解析的时候占用内存越大，请根据实际情况选择下载）<a href="http://trailsnap.cn/docs/guide/settings/mapsetting.html#_4-离线地图数据-offline-map-data" target="_blank" class="text-blue-500 hover:underline">查看详细说明</a></p>
-        <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">修改后需要到任务管理里重新执行元数据提取任务</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">修改后需要到任务管理里重新执行元数据提取任务（元数据提取 → 重建元数据…，可只选择地址为空的照片）</p>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
