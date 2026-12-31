@@ -17,6 +17,10 @@ def _user(uid=None):
     return SimpleNamespace(id=uid or uuid4(), is_superuser=False)
 
 
+def _admin():
+    return SimpleNamespace(id=uuid4(), is_superuser=True)
+
+
 def _task_stub(**kwargs):
     base = dict(
         id=kwargs.pop("id", uuid4()),
@@ -75,7 +79,7 @@ def test_get_task_returns_existing_task_when_found():
     existing = _task_stub()
     with patch("app.api.tasks.crud_task.get_task", return_value=existing) as get_call:
         with patch("app.api.tasks.BaseResponse.success") as success:
-            tasks_api.get_task(task_id=existing.id, db=db)
+            tasks_api.get_task(task_id=existing.id, db=db, current_user=_admin())
     get_call.assert_called_once_with(db, existing.id)
     success.assert_called_once_with(data=existing)
 
@@ -84,7 +88,7 @@ def test_get_task_returns_synthetic_completed_stub_when_missing():
     missing_id = uuid4()
     with patch("app.api.tasks.crud_task.get_task", return_value=None):
         with patch("app.api.tasks.BaseResponse.success") as success:
-            tasks_api.get_task(task_id=missing_id, db=db)
+            tasks_api.get_task(task_id=missing_id, db=db, current_user=_admin())
     payload = success.call_args.kwargs["data"]
     assert payload.id == missing_id
     assert payload.status == TaskStatus.COMPLETED
@@ -127,7 +131,7 @@ def test_cancel_task_returns_404_when_task_missing():
     missing = uuid4()
     with patch("app.api.tasks.crud_task.get_task", return_value=None):
         with pytest.raises(HTTPException) as exc_info:
-            tasks_api.cancel_task(task_id=missing, db=db)
+            tasks_api.cancel_task(task_id=missing, db=db, current_user=_admin())
     assert exc_info.value.status_code == 404
 
 def test_cancel_task_rejects_already_finished_tasks():
@@ -136,7 +140,7 @@ def test_cancel_task_rejects_already_finished_tasks():
         task = _task_stub(status=finished)
         with patch("app.api.tasks.crud_task.get_task", return_value=task):
             with pytest.raises(HTTPException) as exc_info:
-                tasks_api.cancel_task(task_id=task.id, db=db)
+                tasks_api.cancel_task(task_id=task.id, db=db, current_user=_admin())
         assert exc_info.value.status_code == 400
         assert "finished" in exc_info.value.detail.lower()
 
@@ -147,7 +151,7 @@ def test_cancel_task_delegates_to_crud_on_pending_task():
     with patch("app.api.tasks.crud_task.get_task", return_value=task):
         with patch("app.api.tasks.crud_task.cancel_task", return_value=cancelled) as do_cancel:
             with patch("app.api.tasks.BaseResponse.success") as success:
-                tasks_api.cancel_task(task_id=task.id, db=db)
+                tasks_api.cancel_task(task_id=task.id, db=db, current_user=_admin())
     do_cancel.assert_called_once_with(db, task)
     success.assert_called_once_with(data=cancelled)
 
@@ -155,7 +159,7 @@ def test_retry_task_returns_404_when_task_missing():
     db = MagicMock()
     with patch("app.api.tasks.crud_task.get_task", return_value=None):
         with pytest.raises(HTTPException) as exc_info:
-            tasks_api.retry_task(task_id=uuid4(), db=db)
+            tasks_api.retry_task(task_id=uuid4(), db=db, current_user=_admin())
     assert exc_info.value.status_code == 404
 
 def test_retry_task_rejects_non_failed_tasks():
@@ -164,7 +168,7 @@ def test_retry_task_rejects_non_failed_tasks():
         task = _task_stub(status=non_failed)
         with patch("app.api.tasks.crud_task.get_task", return_value=task):
             with pytest.raises(HTTPException) as exc_info:
-                tasks_api.retry_task(task_id=task.id, db=db)
+                tasks_api.retry_task(task_id=task.id, db=db, current_user=_admin())
         assert exc_info.value.status_code == 400
         assert "failed" in exc_info.value.detail.lower()
 
@@ -177,7 +181,7 @@ def test_retry_task_delegates_to_task_manager_on_failed():
     with patch("app.api.tasks.crud_task.get_task", return_value=task):
         with patch("app.api.tasks.TaskManager.get_instance", return_value=fake_manager):
             with patch("app.api.tasks.BaseResponse.success") as success:
-                tasks_api.retry_task(task_id=task.id, db=db)
+                tasks_api.retry_task(task_id=task.id, db=db, current_user=_admin())
     fake_manager.retry_task.assert_called_once_with(db, task)
     success.assert_called_once_with(data=retried)
 
@@ -188,9 +192,9 @@ def test_retry_all_failed_tasks_forwards_optional_type_filter():
     fake_manager.retry_all_failed_tasks.return_value = expected
     with patch("app.api.tasks.TaskManager.get_instance", return_value=fake_manager) as get_inst:
         with patch("app.api.tasks.BaseResponse.success") as success:
-            tasks_api.retry_all_failed_tasks(types=["OCR", "FACE"], db=db)
+            tasks_api.retry_all_failed_tasks(types=["OCR", "FACE"], db=db, current_user=_admin())
     get_inst.assert_called_once_with()
-    fake_manager.retry_all_failed_tasks.assert_called_once_with(db, ["OCR", "FACE"])
+    fake_manager.retry_all_failed_tasks.assert_called_once_with(db, ["OCR", "FACE"], owner_id=None)
     success.assert_called_once_with(data=expected)
 
 def test_retry_all_failed_tasks_supports_no_type_filter():
@@ -198,15 +202,15 @@ def test_retry_all_failed_tasks_supports_no_type_filter():
     fake_manager = MagicMock()
     with patch("app.api.tasks.TaskManager.get_instance", return_value=fake_manager):
         with patch("app.api.tasks.BaseResponse.success") as success:
-            tasks_api.retry_all_failed_tasks(types=None, db=db)
-    fake_manager.retry_all_failed_tasks.assert_called_once_with(db, None)
+            tasks_api.retry_all_failed_tasks(types=None, db=db, current_user=_admin())
+    fake_manager.retry_all_failed_tasks.assert_called_once_with(db, None, owner_id=None)
 
 def test_delete_failed_tasks_forwards_types_and_returns_count():
     db = MagicMock()
     with patch("app.api.tasks.crud_task.delete_failed_tasks", return_value=7) as do_delete:
         with patch("app.api.tasks.BaseResponse.success") as success:
-            tasks_api.delete_failed_tasks(types=["OCR"], db=db)
-    do_delete.assert_called_once_with(db, ["OCR"])
+            tasks_api.delete_failed_tasks(types=["OCR"], db=db, current_user=_admin())
+    do_delete.assert_called_once_with(db, ["OCR"], owner_id=None)
     payload = success.call_args.kwargs["data"]
     assert payload["count"] == 7
     assert "Deleted 7" in payload["message"]
@@ -215,6 +219,6 @@ def test_delete_failed_tasks_handles_zero_count():
     db = MagicMock()
     with patch("app.api.tasks.crud_task.delete_failed_tasks", return_value=0):
         with patch("app.api.tasks.BaseResponse.success") as success:
-            tasks_api.delete_failed_tasks(types=None, db=db)
+            tasks_api.delete_failed_tasks(types=None, db=db, current_user=_admin())
     payload = success.call_args.kwargs["data"]
     assert payload == {"message": "Deleted 0 failed tasks", "count": 0}

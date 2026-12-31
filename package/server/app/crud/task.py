@@ -246,10 +246,12 @@ def retry_task(db: Session, task: Task) -> Task:
     invalidate_tasks_status_cache()
     return task
 
-def retry_all_failed_tasks(db: Session, types: Optional[List[str]] = None) -> int:
+def retry_all_failed_tasks(db: Session, types: Optional[List[str]] = None, owner_id: Optional[UUID] = None) -> int:
     query = db.query(Task).filter(Task.status == TaskStatus.FAILED)
     if types:
         query = query.filter(Task.type.in_(types))
+    if owner_id is not None:
+        query = query.filter(Task.owner_id == owner_id)
 
     result = query.update({
         Task.status: TaskStatus.PENDING,
@@ -263,10 +265,12 @@ def retry_all_failed_tasks(db: Session, types: Optional[List[str]] = None) -> in
     invalidate_tasks_status_cache()
     return result
 
-def delete_failed_tasks(db: Session, types: Optional[List[str]] = None) -> int:
+def delete_failed_tasks(db: Session, types: Optional[List[str]] = None, owner_id: Optional[UUID] = None) -> int:
     query = db.query(Task).filter(Task.status == TaskStatus.FAILED)
     if types:
         query = query.filter(Task.type.in_(types))
+    if owner_id is not None:
+        query = query.filter(Task.owner_id == owner_id)
 
     count = query.delete(synchronize_session=False)
     db.commit()

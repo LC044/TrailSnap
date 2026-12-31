@@ -439,17 +439,24 @@ class TaskManager:
             logging.debug(f'publish_task_update failed: {e}')
         return task
 
-    def retry_all_failed_tasks(self, db: Session, types: Optional[List[str]] = None):
-        """Retry all failed tasks. Optionally filter by task types."""
+    def retry_all_failed_tasks(
+        self,
+        db: Session,
+        types: Optional[List[str]] = None,
+        owner_id: Optional[UUID] = None,
+    ):
+        """Retry failed tasks. Optionally filter by task types and owner."""
         # 先记录待重试的失败任务 id，重试后逐条推送 task.retry，让前端立即把
         # 这些任务从「失败」列表移走——即便 worker 已经在运行、不会冷启动，
         # 也能即时反馈重试结果。
         failed_q = db.query(Task).filter(Task.status == TaskStatus.FAILED)
         if types:
             failed_q = failed_q.filter(Task.type.in_(types))
+        if owner_id is not None:
+            failed_q = failed_q.filter(Task.owner_id == owner_id)
         failed_ids = [row.id for row in failed_q.order_by(Task.created_at.desc()).limit(500).all()]
 
-        result = crud_task.retry_all_failed_tasks(db, types=types)
+        result = crud_task.retry_all_failed_tasks(db, types=types, owner_id=owner_id)
         if result > 0:
             self.start_worker_if_needed()
             if failed_ids:

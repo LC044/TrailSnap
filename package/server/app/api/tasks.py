@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sse_starlette.sse import EventSourceResponse
 from app.service.task_event_stream import task_event_stream
 
-from app.api.deps import get_current_user, resolve_user_from_token
+from app.api.deps import get_current_user, get_current_superuser, resolve_user_from_token
 from app.db.models import User
 from app.dependencies import get_db, BaseResponse
 from app.db.models.task import Task, TaskStatus, TaskType, INTERACTIVE_TASK_PRIORITY
@@ -66,8 +66,15 @@ class PhotoProcessingResponse(BaseModel):
     reused: bool = False
 
 
+def _ensure_task_owner(task, current_user: User) -> None:
+    """Only the task owner or an administrator may act on a specific task."""
+    owner_id = task.owner_id or (task.payload or {}).get("user_id")
+    if not current_user.is_superuser and str(owner_id) != str(current_user.id):
+        raise HTTPException(status_code=403, detail="无权操作此任务")
+
+
 @router.get("/types", response_model=BaseResponse[List[Dict[str, str]]], summary="获取支持的任务类型")
-def get_task_types():
+def get_task_types(current_user: User = Depends(get_current_user)):
     """
     返回系统支持的所有任务类型枚举及其描述
     """
@@ -81,7 +88,8 @@ def list_tasks(
     type: str = None,
     limit: int = 50,
     updated_since: str = Query(None, description="ISO 8601 时间戳；只返回 updated_at 晚于该时间的任务，用于断线补偿"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     分页查询任务列表，可按状态和类型过滤。
@@ -92,7 +100,10 @@ def list_tasks(
 
 
 @router.post("/fast-mode", summary="设置快速模式", response_model=BaseResponse[Dict[str, Any]])
-def set_fast_mode(enabled: bool = Body(..., embed=True)):
+def set_fast_mode(
+    enabled: bool = Body(..., embed=True),
+    current_user: User = Depends(get_current_superuser),
+):
     """
     开启或关闭快速模式。
     快速模式下，系统将尝试同时运行 IO 密集型和 CPU 密集型任务，
@@ -103,7 +114,10 @@ def set_fast_mode(enabled: bool = Body(..., embed=True)):
 
 
 @router.get("/status", summary="获取全局任务状态", response_model=BaseResponse[Dict[str, Any]])
-def get_status(db: Session = Depends(get_db)):
+def get_status(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """
     获取当前扫描状态和快速模式状态。
     """
@@ -112,7 +126,10 @@ def get_status(db: Session = Depends(get_db)):
 
 
 @router.get("/grouped-status", summary="按状态分组统计任务", response_model=BaseResponse[List[Dict[str, Any]]])
-def get_grouped_status(db: Session = Depends(get_db)):
+def get_grouped_status(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """
     调用 TaskManager 获取按状态分组的任务统计信息。
     """
@@ -120,7 +137,10 @@ def get_grouped_status(db: Session = Depends(get_db)):
 
 
 @router.post("/categories/{category}/pause", summary="暂停指定分类任务", response_model=BaseResponse[Dict[str, Any]])
-def pause_category(category: str):
+def pause_category(
+    category: str,
+    current_user: User = Depends(get_current_superuser),
+):
     """
     暂停某一分类（category）下的所有待处理任务。
     """
@@ -129,7 +149,10 @@ def pause_category(category: str):
 
 
 @router.post("/categories/{category}/resume", summary="恢复指定分类任务", response_model=BaseResponse[Dict[str, Any]])
-def resume_category(category: str):
+def resume_category(
+    category: str,
+    current_user: User = Depends(get_current_superuser),
+):
     """
     恢复之前被暂停的某一分类（category）下的任务。
     """
@@ -300,7 +323,11 @@ def recover_ticket_tasks(
 
 
 @router.get("/{task_id}", response_model=BaseResponse[TaskSchema], summary="根据 ID 获取任务详情")
-def get_task(task_id: UUID, db: Session = Depends(get_db)):
+def get_task(
+    task_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """
     根据任务 UUID 返回任务详情；若任务不存在则返回空任务。
     """
@@ -337,13 +364,22 @@ def create_task(task_in: TaskCreate, db: Session = Depends(get_db), current_user
         return BaseResponse.fail(code=400, msg="整理和重命名必须从工具箱生成计划并确认，不能直接创建文件操作任务")
     if task_type == TaskType.REMOVE_GALLERY:
         return BaseResponse.fail(code=400, msg="请从外部图库设置移除文件夹")
+    if task_type in {TaskType.EXTRACT_METADATA, TaskType.REBUILD_METADATA}:
+        from app.service.tasks.metadata import METADATA_REBUILD_FILTERS
+        metadata_filter = (task_in.payload or {}).get('filter') or 'all'
+        if metadata_filter not in METADATA_REBUILD_FILTERS:
+            return BaseResponse.fail(code=400, msg=f"不支持的元数据筛选条件: {metadata_filter}")
 
     task = TaskManager.get_instance().add_task(db, task_in.type, task_in.payload, owner_id=current_user.id)
     return BaseResponse.success(data=task)
 
 
 @router.post("/{task_id}/cancel", response_model=BaseResponse[TaskSchema], summary="取消任务")
-def cancel_task(task_id: UUID, db: Session = Depends(get_db)):
+def cancel_task(
+    task_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """
     将指定任务状态置为 CANCELLED。
     仅允许取消处于待处理或运行中的任务；已完成、已失败或已取消的任务将返回 400。
@@ -351,6 +387,7 @@ def cancel_task(task_id: UUID, db: Session = Depends(get_db)):
     task = crud_task.get_task(db, task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
+    _ensure_task_owner(task, current_user)
 
     if task.status in [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED]:
         raise HTTPException(status_code=400, detail="Task is already finished")
@@ -359,14 +396,19 @@ def cancel_task(task_id: UUID, db: Session = Depends(get_db)):
 
 
 @router.post("/{task_id}/retry", response_model=BaseResponse[TaskSchema], summary="重试任务")
-def retry_task(task_id: UUID, db: Session = Depends(get_db)):
+def retry_task(
+    task_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """
     重试失败的任务。
     """
     task = crud_task.get_task(db, task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
-    
+    _ensure_task_owner(task, current_user)
+
     if task.status != TaskStatus.FAILED:
          raise HTTPException(status_code=400, detail="Only failed tasks can be retried")
     
@@ -407,23 +449,27 @@ def ignore_failed_task(
 @router.post("/retry-all-failed", summary="重试所有失败任务", response_model=BaseResponse[Dict[str, Any]])
 def retry_all_failed_tasks(
     types: Optional[List[str]] = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
-    重试所有失败的任务。可选指定任务类型。
+    重试失败的任务。可选指定任务类型；非管理员仅能操作自己的任务。
     """
-    result = TaskManager.get_instance().retry_all_failed_tasks(db, types)
+    owner_id = None if current_user.is_superuser else current_user.id
+    result = TaskManager.get_instance().retry_all_failed_tasks(db, types, owner_id=owner_id)
     return BaseResponse.success(data=result)
 
 
 @router.delete("/failed", summary="删除失败任务", response_model=BaseResponse[Dict[str, Any]])
 def delete_failed_tasks(
     types: Optional[List[str]] = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
-    删除所有失败的任务。可选指定任务类型。
+    删除失败的任务。可选指定任务类型；非管理员仅能操作自己的任务。
     """
-    count = crud_task.delete_failed_tasks(db, types)
+    owner_id = None if current_user.is_superuser else current_user.id
+    count = crud_task.delete_failed_tasks(db, types, owner_id=owner_id)
     return BaseResponse.success(data={"message": f"Deleted {count} failed tasks", "count": count})
 

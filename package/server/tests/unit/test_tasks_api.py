@@ -26,6 +26,14 @@ from app.db.models.task import TaskStatus, TaskType
 pytestmark = [pytest.mark.smoke, pytest.mark.module_system]
 
 
+def _user():
+    return SimpleNamespace(id=uuid4(), is_superuser=False)
+
+
+def _admin():
+    return SimpleNamespace(id=uuid4(), is_superuser=True)
+
+
 # ----------------------- GET /types -----------------------
 
 
@@ -39,7 +47,7 @@ def test_get_task_types_returns_enum_values():
     from app.db.models.task import TaskType as RealTaskType
 
     with patch("app.api.tasks.BaseResponse.success") as success:
-        result = tasks_api.get_task_types()
+        result = tasks_api.get_task_types(current_user=_user())
 
     success.assert_called_once()
     payload = success.call_args.kwargs["data"]
@@ -70,6 +78,7 @@ def test_list_tasks_delegates_to_crud_with_filters():
                 limit=10,
                 updated_since="2026-07-25T00:00:00",
                 db=db,
+                current_user=_user(),
             )
 
     list_call.assert_called_once_with(
@@ -87,7 +96,7 @@ def test_list_tasks_passes_defaults_when_no_filters():
     db = MagicMock()
     with patch("app.api.tasks.crud_task.list_tasks", return_value=[]) as list_call:
         with patch("app.api.tasks.BaseResponse.success"):
-            tasks_api.list_tasks(status=None, type=None, limit=50, updated_since=None, db=db)
+            tasks_api.list_tasks(status=None, type=None, limit=50, updated_since=None, db=db, current_user=_user())
 
     list_call.assert_called_once_with(
         db, status=None, type=None, limit=50, updated_since=None,
@@ -107,7 +116,7 @@ def test_set_fast_mode_calls_task_manager_with_bool():
 
     with patch("app.api.tasks.TaskManager.get_instance", return_value=fake_manager) as get_inst:
         with patch("app.api.tasks.BaseResponse.success") as success:
-            tasks_api.set_fast_mode(enabled=True)
+            tasks_api.set_fast_mode(enabled=True, current_user=_admin())
 
     get_inst.assert_called_once_with()
     fake_manager.set_fast_mode.assert_called_once_with(True)
@@ -127,7 +136,7 @@ def test_get_status_returns_singleton_snapshot():
 
     with patch("app.api.tasks.TaskManager.get_instance", return_value=fake_manager) as get_inst:
         with patch("app.api.tasks.BaseResponse.success") as success:
-            tasks_api.get_status(db=MagicMock())
+            tasks_api.get_status(db=MagicMock(), current_user=_user())
 
     get_inst.assert_called_once_with()
     fake_manager.get_status.assert_called_once_with()
@@ -143,7 +152,7 @@ def test_pause_category_delegates_to_task_manager():
 
     with patch("app.api.tasks.TaskManager.get_instance", return_value=fake_manager) as get_inst:
         with patch("app.api.tasks.BaseResponse.success") as success:
-            tasks_api.pause_category(category="OCR")
+            tasks_api.pause_category(category="OCR", current_user=_admin())
 
     get_inst.assert_called_once_with()
     fake_manager.pause_category.assert_called_once_with("OCR")
@@ -155,7 +164,7 @@ def test_resume_category_delegates_to_task_manager():
 
     with patch("app.api.tasks.TaskManager.get_instance", return_value=fake_manager) as get_inst:
         with patch("app.api.tasks.BaseResponse.success") as success:
-            tasks_api.resume_category(category="FACE")
+            tasks_api.resume_category(category="FACE", current_user=_admin())
 
     get_inst.assert_called_once_with()
     fake_manager.resume_category.assert_called_once_with("FACE")
@@ -303,3 +312,101 @@ def test_forced_metadata_does_not_reuse_stale_import_extraction(status):
     else:
         assert manager.add_task.call_args.args[2]['force'] is True
         assert success.call_args.kwargs['data']['reused'] is False
+
+
+# ----------------------- authentication / authorization -----------------------
+
+
+def test_all_task_routes_require_authentication():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.deps import get_current_user
+
+    app = FastAPI()
+    app.include_router(tasks_api.router, prefix="/tasks")
+
+    def _deny_auth():
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    app.dependency_overrides[get_current_user] = _deny_auth
+    client = TestClient(app)
+    task_id = uuid4()
+    requests = [
+        ("GET", "/tasks/types"),
+        ("GET", "/tasks/"),
+        ("POST", "/tasks/fast-mode"),
+        ("GET", "/tasks/status"),
+        ("GET", "/tasks/grouped-status"),
+        ("POST", "/tasks/categories/OCR/pause"),
+        ("POST", "/tasks/categories/OCR/resume"),
+        ("GET", "/tasks/events"),
+        ("GET", "/tasks/recent?since=2026-01-01T00:00:00"),
+        ("GET", f"/tasks/{task_id}"),
+        ("POST", "/tasks/"),
+        ("POST", f"/tasks/{task_id}/cancel"),
+        ("POST", f"/tasks/{task_id}/retry"),
+        ("POST", f"/tasks/{task_id}/ignore"),
+        ("POST", "/tasks/retry-all-failed"),
+        ("DELETE", "/tasks/failed"),
+    ]
+    for method, path in requests:
+        response = client.request(method, path)
+        assert response.status_code == 401, f"{method} {path} returned {response.status_code}"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/tasks/fast-mode",
+        "/tasks/categories/OCR/pause",
+        "/tasks/categories/OCR/resume",
+    ],
+)
+def test_global_task_controls_require_superuser(path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.deps import get_current_user
+
+    app = FastAPI()
+    app.include_router(tasks_api.router, prefix="/tasks")
+    app.dependency_overrides[get_current_user] = lambda: _user()
+    fake_manager = MagicMock()
+    with patch("app.api.tasks.TaskManager.get_instance", return_value=fake_manager):
+        client = TestClient(app)
+        response = client.post(path, json={"enabled": True} if path.endswith("fast-mode") else None)
+    assert response.status_code == 403
+    fake_manager.set_fast_mode.assert_not_called()
+    fake_manager.pause_category.assert_not_called()
+    fake_manager.resume_category.assert_not_called()
+
+
+def test_delete_failed_tasks_scopes_non_admin_to_own_tasks():
+    user = _user()
+    db = MagicMock()
+    with patch("app.api.tasks.crud_task.delete_failed_tasks", return_value=1) as do_delete, \
+         patch("app.api.tasks.BaseResponse.success"):
+        tasks_api.delete_failed_tasks(types=None, db=db, current_user=user)
+    do_delete.assert_called_once_with(db, None, owner_id=user.id)
+
+
+def test_retry_all_failed_tasks_scopes_non_admin_to_own_tasks():
+    user = _user()
+    db = MagicMock()
+    fake_manager = MagicMock()
+    with patch("app.api.tasks.TaskManager.get_instance", return_value=fake_manager), \
+         patch("app.api.tasks.BaseResponse.success"):
+        tasks_api.retry_all_failed_tasks(types=None, db=db, current_user=user)
+    fake_manager.retry_all_failed_tasks.assert_called_once_with(db, None, owner_id=user.id)
+
+
+def test_cancel_and_retry_reject_foreign_tasks():
+    task = SimpleNamespace(id=uuid4(), status=TaskStatus.FAILED, owner_id=uuid4(), payload={})
+    user = _user()
+    with patch("app.api.tasks.crud_task.get_task", return_value=task):
+        with pytest.raises(HTTPException) as exc:
+            tasks_api.cancel_task(task_id=task.id, db=MagicMock(), current_user=user)
+    assert exc.value.status_code == 403
+    with patch("app.api.tasks.crud_task.get_task", return_value=task):
+        with pytest.raises(HTTPException) as exc:
+            tasks_api.retry_task(task_id=task.id, db=MagicMock(), current_user=user)
+    assert exc.value.status_code == 403
