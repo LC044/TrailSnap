@@ -376,7 +376,12 @@ const createPhotoStore = (persistFilters = true) => {
       const filters = cleanFilters();
       const stats = await albumService.getTimelineStats(albumId, filters)
       if (requestId !== timelineRequestId || JSON.stringify(filters) !== JSON.stringify(cleanFilters())) return false;
-      timelineStats.value = stats
+      // The axios ETag cache restores the exact cached payload on 304. Assigning
+      // the same object to a Vue ref is a no-op, so gallery watchers would never
+      // re-check visible months after a reset cancelled their in-flight loads.
+      // Give consumers a fresh top-level reference while keeping nested arrays
+      // (timeline / months) shared to avoid unnecessary layout recomputation.
+      timelineStats.value = stats ? { ...stats } : stats
       return true;
     } catch (e) {
       if (requestId !== timelineRequestId) return false;
