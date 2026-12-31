@@ -1,9 +1,11 @@
 import logging
 import os
 import secrets
+import threading
+import time
 from datetime import timedelta, datetime
-from typing import Any
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from typing import Any, Optional
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from app.crud import user as crud_user
@@ -26,6 +28,39 @@ from app.service import reset_code_store
 logger = logging.getLogger("app.auth")
 
 router = APIRouter()
+
+# 密保答案重置的防爆破限制（CWE-307 / CWE-640）。
+# 账号级失败次数与锁定复用 User.failed_login_attempts / lockout_until，
+# 无需迁移；IP 级限流作为额外纵深防御，阻止遍历大量用户名。
+MAX_SECURITY_ANSWER_ATTEMPTS = 5
+SECURITY_ANSWER_LOCKOUT_MINUTES = 5
+RESET_IP_WINDOW_SECONDS = 60
+RESET_IP_CAPACITY = 30
+_reset_ip_store: dict[str, tuple[int, float]] = {}
+_reset_ip_lock = threading.Lock()
+
+
+def _check_reset_rate_limit(request: Optional[Request]) -> None:
+    if request is None:
+        return
+    xff = request.headers.get("x-forwarded-for")
+    ip = (xff.split(",")[0].strip() if xff else None) or (request.client.host if request.client else "unknown")
+    now = time.monotonic()
+    with _reset_ip_lock:
+        count, started = _reset_ip_store.get(ip, (0, now))
+        if now - started >= RESET_IP_WINDOW_SECONDS:
+            count, started = 0, now
+        if count >= RESET_IP_CAPACITY:
+            raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试")
+        _reset_ip_store[ip] = (count + 1, started)
+        if len(_reset_ip_store) > 10000:
+            _reset_ip_store.clear()
+
+
+def _check_security_answer_lockout(user: Any, now: datetime) -> None:
+    lockout_until = getattr(user, "lockout_until", None)
+    if lockout_until and lockout_until > now:
+        raise HTTPException(status_code=429, detail="尝试次数过多，请 5 分钟后再试")
 
 
 @router.post("/desktop-session", response_model=BaseResponse[DesktopSessionToken])
@@ -154,12 +189,15 @@ def register_user(
 @router.post("/check-reset-user", response_model=PasswordResetCheckResponse)
 def check_password_reset_user(
     payload: PasswordResetCheck,
+    request: Request,
     db: Session = Depends(get_db)
 ) -> Any:
     """
     Check if user exists and return security question.
     """
+    _check_reset_rate_limit(request)
     user = crud_user.get_by_username_or_email(db, identifier=payload.username_or_email)
+    _check_security_answer_lockout(user, datetime.now())
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
@@ -168,23 +206,42 @@ def check_password_reset_user(
 
     return {"security_question": user.security_question}
 
-@router.post("/reset-password", response_model=UserResponse)
+@router.post("/reset-password")
 def confirm_password_reset(
     payload: PasswordResetConfirm,
+    request: Request,
     db: Session = Depends(get_db)
 ) -> Any:
     """
-    Verify security answer and reset password.
+    Verify security answer with per-account lockout and reset password.
     """
+    _check_reset_rate_limit(request)
+    now = datetime.now()
     user = crud_user.get_by_username_or_email(db, identifier=payload.username_or_email)
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        # Do not disclose whether the account exists on a password reset path.
+        raise HTTPException(status_code=400, detail="Incorrect username or security answer")
+
+    _check_security_answer_lockout(user, now)
+    attempts = int(getattr(user, "failed_login_attempts", 0) or 0)
+    if attempts >= MAX_SECURITY_ANSWER_ATTEMPTS:
+        user.lockout_until = now + timedelta(minutes=SECURITY_ANSWER_LOCKOUT_MINUTES)
+        db.add(user)
+        db.commit()
+        raise HTTPException(status_code=429, detail="尝试次数过多，请 5 分钟后再试")
 
     if not crud_user.verify_security_answer(user, payload.security_answer):
+        attempts += 1
+        user.failed_login_attempts = attempts
+        user.last_failed_login = now
+        if attempts >= MAX_SECURITY_ANSWER_ATTEMPTS:
+            user.lockout_until = now + timedelta(minutes=SECURITY_ANSWER_LOCKOUT_MINUTES)
+        db.add(user)
+        db.commit()
         raise HTTPException(status_code=400, detail="Incorrect security answer")
 
-    user = crud_user.reset_password(db, user, payload.new_password)
-    return user
+    crud_user.reset_password(db, user, payload.new_password)
+    return {"detail": "Password reset successfully"}
 
 @router.post("/send-log-reset-code")
 def send_log_reset_code(
