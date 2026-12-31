@@ -53,7 +53,8 @@ def test_list_recent_tasks_serialises_with_filter_args():
                 current_user=user,
             )
     list_call.assert_called_once_with(
-        db, status=None, type=None, limit=50, updated_since="2026-08-08T00:00:00"
+        db, status=None, type=None, limit=50, updated_since="2026-08-08T00:00:00",
+        owner_id=user.id,
     )
     payload = success.call_args.kwargs["data"]
     assert [row["id"] for row in payload] == [str(t1.id), str(t2.id)]
@@ -80,7 +81,7 @@ def test_get_task_returns_existing_task_when_found():
     with patch("app.api.tasks.crud_task.get_task", return_value=existing) as get_call:
         with patch("app.api.tasks.BaseResponse.success") as success:
             tasks_api.get_task(task_id=existing.id, db=db, current_user=_admin())
-    get_call.assert_called_once_with(db, existing.id)
+    get_call.assert_called_once_with(db, existing.id, owner_id=None)
     success.assert_called_once_with(data=existing)
 
 def test_get_task_returns_synthetic_completed_stub_when_missing():

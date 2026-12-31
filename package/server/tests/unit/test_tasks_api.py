@@ -69,6 +69,7 @@ def test_list_tasks_delegates_to_crud_with_filters():
     so the client can poll only changed tasks after a reconnect.
     """
     db = MagicMock()
+    user = _user()
     fake_rows = [{"id": "t1"}, {"id": "t2"}]
     with patch("app.api.tasks.crud_task.list_tasks", return_value=fake_rows) as list_call:
         with patch("app.api.tasks.BaseResponse.success") as success:
@@ -78,7 +79,7 @@ def test_list_tasks_delegates_to_crud_with_filters():
                 limit=10,
                 updated_since="2026-07-25T00:00:00",
                 db=db,
-                current_user=_user(),
+                current_user=user,
             )
 
     list_call.assert_called_once_with(
@@ -87,6 +88,7 @@ def test_list_tasks_delegates_to_crud_with_filters():
         type="PROCESS_BASIC",
         limit=10,
         updated_since="2026-07-25T00:00:00",
+        owner_id=user.id,
     )
     success.assert_called_once_with(data=fake_rows)
 
@@ -94,12 +96,13 @@ def test_list_tasks_delegates_to_crud_with_filters():
 def test_list_tasks_passes_defaults_when_no_filters():
     """Default values for status / type / limit reach ``crud_task`` intact."""
     db = MagicMock()
+    user = _user()
     with patch("app.api.tasks.crud_task.list_tasks", return_value=[]) as list_call:
         with patch("app.api.tasks.BaseResponse.success"):
-            tasks_api.list_tasks(status=None, type=None, limit=50, updated_since=None, db=db, current_user=_user())
+            tasks_api.list_tasks(status=None, type=None, limit=50, updated_since=None, db=db, current_user=user)
 
     list_call.assert_called_once_with(
-        db, status=None, type=None, limit=50, updated_since=None,
+        db, status=None, type=None, limit=50, updated_since=None, owner_id=user.id,
     )
 
 
@@ -410,3 +413,22 @@ def test_cancel_and_retry_reject_foreign_tasks():
         with pytest.raises(HTTPException) as exc:
             tasks_api.retry_task(task_id=task.id, db=MagicMock(), current_user=user)
     assert exc.value.status_code == 403
+
+
+def test_task_listing_and_detail_scope_by_owner():
+    user = _user()
+    admin = _admin()
+    db = MagicMock()
+    with patch("app.api.tasks.crud_task.list_tasks", return_value=[]) as list_call, \
+         patch("app.api.tasks.BaseResponse.success"):
+        tasks_api.list_tasks(status=None, type=None, limit=50, updated_since=None, db=db, current_user=user)
+        tasks_api.list_recent_tasks(since="2026-01-01T00:00:00", limit=100, db=db, current_user=user)
+        tasks_api.list_tasks(status=None, type=None, limit=50, updated_since=None, db=db, current_user=admin)
+    assert [c.kwargs["owner_id"] for c in list_call.call_args_list] == [user.id, user.id, None]
+
+    foreign_id = uuid4()
+    with patch("app.api.tasks.crud_task.get_task", side_effect=[None, object()]) as get_call:
+        with pytest.raises(HTTPException) as exc:
+            tasks_api.get_task(task_id=foreign_id, db=db, current_user=user)
+    assert exc.value.status_code == 403
+    assert get_call.call_args_list[0].kwargs["owner_id"] == user.id

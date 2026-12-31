@@ -95,7 +95,11 @@ def list_tasks(
     分页查询任务列表，可按状态和类型过滤。
     默认按创建时间倒序返回前 50 条。
     """
-    data = crud_task.list_tasks(db, status=status, type=type, limit=limit, updated_since=updated_since)
+    owner_id = None if current_user.is_superuser else current_user.id
+    data = crud_task.list_tasks(
+        db, status=status, type=type, limit=limit,
+        updated_since=updated_since, owner_id=owner_id,
+    )
     return BaseResponse.success(data=data)
 
 
@@ -238,7 +242,11 @@ def list_recent_tasks(
 ):
     """Return tasks updated after the given timestamp. The frontend uses
     this to catch up on missed events after a reconnect."""
-    tasks = crud_task.list_tasks(db, status=None, type=None, limit=limit, updated_since=since)
+    owner_id = None if current_user.is_superuser else current_user.id
+    tasks = crud_task.list_tasks(
+        db, status=None, type=None, limit=limit,
+        updated_since=since, owner_id=owner_id,
+    )
     return BaseResponse.success(data=[_serialize_task(t) for t in tasks])
 
 
@@ -331,8 +339,11 @@ def get_task(
     """
     根据任务 UUID 返回任务详情；若任务不存在则返回空任务。
     """
-    task = crud_task.get_task(db, task_id)
+    owner_id = None if current_user.is_superuser else current_user.id
+    task = crud_task.get_task(db, task_id, owner_id=owner_id)
     if not task:
+        if crud_task.get_task(db, task_id) is not None:
+            raise HTTPException(status_code=403, detail="无权查看此任务")
         # 任务不存在，返回空任务
         task = Task(
             id=task_id, status=TaskStatus.COMPLETED,
