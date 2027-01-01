@@ -116,6 +116,7 @@
       </div>
     </details>
     <FailedTasksDialog v-model="failedTasksVisible" :category="failedCategory" :title="failedCategoryTitle" @retried="fetchTasks" @ignored="fetchTasks" />
+    <RebuildMetadataDialog v-model="metadataRebuildVisible" :loading="metadataRebuildSubmitting" @confirm="submitMetadataRebuild" />
   </div>
 </template>
 
@@ -124,6 +125,7 @@ import BasicSettings from './BasicSettings.vue'
 import SettingsPageHeader from '@/components/ui/SettingsPageHeader.vue'
 import SettingsFormRow from '@/components/ui/SettingsFormRow.vue'
 import TaskRowContent from './components/TaskRowContent.vue'
+import RebuildMetadataDialog from './components/RebuildMetadataDialog.vue'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { createTaskRefresh } from '@/utils/taskRefresh'
@@ -201,6 +203,8 @@ const notifyStore = useNotificationStore()
 const failedTasksVisible = ref(false)
 const failedCategory = ref('')
 const failedCategoryTitle = ref('')
+const metadataRebuildVisible = ref(false)
+const metadataRebuildSubmitting = ref(false)
 const activeMenu = ref('')
 const expandedTask = ref('')
 const loading = ref(true)
@@ -252,7 +256,11 @@ const handleCategoryCommand = async (category: string, command: string) => {
     } else if (command === 'scan_missing') {
         confirmScanMissing(category)
     } else if (command === 'rebuild') {
-        confirmCategoryRebuild(category)
+        if (category === 'EXTRACT_METADATA') {
+            metadataRebuildVisible.value = true
+        } else {
+            confirmCategoryRebuild(category)
+        }
     } else if (command === 'delete_failed') {
         confirmDeleteFailed(category)
     }
@@ -370,6 +378,23 @@ const forceRebuildCategory = async (category: string) => {
         fetchTasks()
     } catch (e) {
         ElMessage.error('操作部分失败，请查看日志')
+    }
+}
+
+const submitMetadataRebuild = async (filter: 'all' | 'empty_address') => {
+    if (metadataRebuildSubmitting.value) return
+    metadataRebuildSubmitting.value = true
+    try {
+        const payload: Record<string, unknown> = { scope: 'all', force: true }
+        if (filter === 'empty_address') payload.filter = 'empty_address'
+        await tasksApi.createTask('EXTRACT_METADATA', payload)
+        ElMessage.success(filter === 'empty_address' ? '已开始重建地址为空的照片元数据' : '已开始重建全部照片元数据')
+        metadataRebuildVisible.value = false
+        fetchTasks()
+    } catch (e) {
+        ElMessage.error('启动重建元数据失败，请重试')
+    } finally {
+        metadataRebuildSubmitting.value = false
     }
 }
 

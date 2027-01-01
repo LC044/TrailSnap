@@ -655,13 +655,16 @@ def test_apply_filter_enqueues_background_task_for_current_user():
 
 # ---------- POST /map/upload (upload_map_data) ----------
 
+_MAP_UPLOAD_USER = SimpleNamespace(id="test-user")
+
+
 def test_upload_map_data_rejects_non_csv_filename(tmp_path, monkeypatch):
     monkeypatch.setattr(settings_api, "RG_DATA_DIR", str(tmp_path))
 
     upload = SimpleNamespace(filename="data.txt", read=AsyncMock(return_value=b""))
 
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(settings_api.upload_map_data(file=upload))
+        asyncio.run(settings_api.upload_map_data(file=upload, current_user=_MAP_UPLOAD_USER))
     assert exc.value.status_code == 400
     assert "CSV" in exc.value.detail
 
@@ -676,7 +679,7 @@ def test_upload_map_data_writes_valid_csv(tmp_path, monkeypatch):
     )
     upload = SimpleNamespace(filename="CN.csv", read=AsyncMock(return_value=csv_bytes))
 
-    result = asyncio.run(settings_api.upload_map_data(file=upload))
+    result = asyncio.run(settings_api.upload_map_data(file=upload, current_user=_MAP_UPLOAD_USER))
 
     assert result["status"] == "success"
     assert (data_dir / "CN.csv").exists()
@@ -689,7 +692,7 @@ def test_upload_map_data_rejects_missing_columns(tmp_path, monkeypatch):
     upload = SimpleNamespace(filename="missing.csv", read=AsyncMock(return_value=csv_bytes))
 
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(settings_api.upload_map_data(file=upload))
+        asyncio.run(settings_api.upload_map_data(file=upload, current_user=_MAP_UPLOAD_USER))
     assert exc.value.status_code == 400
     assert "Missing required columns" in exc.value.detail
 

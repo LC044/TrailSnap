@@ -94,11 +94,13 @@ def test_add_directory_rejects_missing_target_user():
 
 # ----------------------- POST /map/upload -----------------------
 
+_MAP_UPLOAD_USER = SimpleNamespace(id="test-user")
+
 
 @pytest.mark.asyncio
 async def test_upload_map_data_rejects_non_utf8_encoding():
     with pytest.raises(HTTPException) as excinfo:
-        await settings_api.upload_map_data(file=_upload("cn.csv", b"\xff\xfe\x00bad"))
+        await settings_api.upload_map_data(file=_upload("cn.csv", b"\xff\xfe\x00bad"), current_user=_MAP_UPLOAD_USER)
     assert excinfo.value.status_code == 400
     assert excinfo.value.detail == "Invalid encoding"
 
@@ -106,7 +108,7 @@ async def test_upload_map_data_rejects_non_utf8_encoding():
 @pytest.mark.asyncio
 async def test_upload_map_data_rejects_empty_file():
     with pytest.raises(HTTPException) as excinfo:
-        await settings_api.upload_map_data(file=_upload("cn.csv", b""))
+        await settings_api.upload_map_data(file=_upload("cn.csv", b""), current_user=_MAP_UPLOAD_USER)
     assert excinfo.value.status_code == 400
     assert excinfo.value.detail == "Empty file"
 
@@ -114,7 +116,7 @@ async def test_upload_map_data_rejects_empty_file():
 @pytest.mark.asyncio
 async def test_upload_map_data_rejects_non_csv_extension():
     with pytest.raises(HTTPException) as excinfo:
-        await settings_api.upload_map_data(file=_upload("cn.txt", b"longitude,latitude"))
+        await settings_api.upload_map_data(file=_upload("cn.txt", b"longitude,latitude"), current_user=_MAP_UPLOAD_USER)
     assert excinfo.value.status_code == 400
     assert excinfo.value.detail == "Only CSV files are allowed"
 

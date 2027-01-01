@@ -31,14 +31,24 @@ def lock_gallery_scan_queue(db: Session) -> None:
         db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": 0x545347414C4C4552})
 
 
-def list_tasks(db: Session, status: Optional[str] = None, type: Optional[str] = None, limit: int = 50, updated_since: Optional[str] = None) -> List[Task]:
-    """List tasks, optionally filtered by status / type / updated_since.
+def list_tasks(
+    db: Session,
+    status: Optional[str] = None,
+    type: Optional[str] = None,
+    limit: int = 50,
+    updated_since: Optional[str] = None,
+    owner_id: Optional[UUID] = None,
+) -> List[Task]:
+    """List tasks, optionally filtered by owner / status / type / updated_since.
 
     ``updated_since`` is an ISO 8601 string; rows whose ``updated_at`` is
     strictly later than that timestamp are returned. This powers the SSE
-    catch-up flow on the frontend.
+    catch-up flow on the frontend. When ``owner_id`` is provided, only tasks
+    belonging to that user are returned; administrators omit it for global scope.
     """
     query = db.query(Task).order_by(Task.created_at.desc())
+    if owner_id is not None:
+        query = query.filter(Task.owner_id == owner_id)
     if status:
         query = query.filter(Task.status == status)
     if type:
@@ -53,8 +63,11 @@ def list_tasks(db: Session, status: Optional[str] = None, type: Optional[str] = 
             pass
     return query.limit(limit).all()
 
-def get_task(db: Session, task_id: UUID) -> Optional[Task]:
-    return db.query(Task).filter(Task.id == task_id).first()
+def get_task(db: Session, task_id: UUID, owner_id: Optional[UUID] = None) -> Optional[Task]:
+    query = db.query(Task).filter(Task.id == task_id)
+    if owner_id is not None:
+        query = query.filter(Task.owner_id == owner_id)
+    return query.first()
 
 def get_tasks_by_ids(db: Session, task_ids: List[UUID]) -> List[Task]:
     return db.query(Task).filter(Task.id.in_(task_ids)).all()
@@ -246,10 +259,12 @@ def retry_task(db: Session, task: Task) -> Task:
     invalidate_tasks_status_cache()
     return task
 
-def retry_all_failed_tasks(db: Session, types: Optional[List[str]] = None) -> int:
+def retry_all_failed_tasks(db: Session, types: Optional[List[str]] = None, owner_id: Optional[UUID] = None) -> int:
     query = db.query(Task).filter(Task.status == TaskStatus.FAILED)
     if types:
         query = query.filter(Task.type.in_(types))
+    if owner_id is not None:
+        query = query.filter(Task.owner_id == owner_id)
 
     result = query.update({
         Task.status: TaskStatus.PENDING,
@@ -263,10 +278,12 @@ def retry_all_failed_tasks(db: Session, types: Optional[List[str]] = None) -> in
     invalidate_tasks_status_cache()
     return result
 
-def delete_failed_tasks(db: Session, types: Optional[List[str]] = None) -> int:
+def delete_failed_tasks(db: Session, types: Optional[List[str]] = None, owner_id: Optional[UUID] = None) -> int:
     query = db.query(Task).filter(Task.status == TaskStatus.FAILED)
     if types:
         query = query.filter(Task.type.in_(types))
+    if owner_id is not None:
+        query = query.filter(Task.owner_id == owner_id)
 
     count = query.delete(synchronize_session=False)
     db.commit()

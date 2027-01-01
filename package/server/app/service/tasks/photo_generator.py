@@ -1,6 +1,6 @@
 """Shared photo-to-task expansion for AI strategies."""
 
-from typing import Callable
+from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ def generate_photo_tasks(
     priority: int,
     budget: int | None = None,
     eligible: Callable[[Photo], bool] | None = None,
+    query_filter: Callable[[Any], Any] | None = None,
     batch_size: int = 1000,
     include_videos: bool = False,
     payload_for_photo: Callable[[Photo], dict] | None = None,
@@ -32,6 +33,8 @@ def generate_photo_tasks(
     last_id = None
     while True:
         query = db.query(Photo).filter(Photo.is_deleted.is_(False))
+        if query_filter is not None:
+            query = query_filter(query)
         if task.owner_id:
             query = query.filter(Photo.owner_id == task.owner_id)
         if last_id is not None:

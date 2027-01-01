@@ -29,11 +29,41 @@ import threading
 # CSV 数据；延迟到真正调用 reverse_geocode 时再导入。
 from app.utils.filename import extract_datetime_from_filename
 from app.utils.image_orientation import display_image_size
+from app.utils.geo import calculate_haversine_distance
+from app.utils.rg_country_names import localize_country_name
 from app.utils import video_meta
 from app.core.paths import RG_DATA_DIR as RG_DIR
 
 # 图片扩展名白名单（Pillow + pillow-heif 可解码的范围）
 _GEOCODER_LOCK = threading.Lock()
+
+# 离线逆地理编码最近邻结果的最大可信距离（公里）。
+# 内置/下载的 CSV 只覆盖部分国家，超出该距离说明命中的是境外最近点，
+# 不能当作真实地点写入（见 #659：首尔被标成辽宁丹东、东京被标成中国）。
+MAX_REVERSE_GEOCODE_DISTANCE_KM = 30.0
+
+
+def _empty_location() -> Dict[str, str]:
+    """没有可信行政地名时的空结果（仍然附带经纬度，保留照片 GPS）。"""
+    return {"district": "", "city": "", "province": "", "country": "", "address": ""}
+
+
+def _is_within_max_distance(lat: float, lng: float, row: Dict[str, Any]) -> bool:
+    """判断命中行与查询点的距离是否在可信范围内。
+
+    测试或自定义数据源可能不返回 latitude/longitude，此时无法校验，保持旧行为。
+    """
+    row_lat = row.get("latitude")
+    row_lng = row.get("longitude")
+    if row_lat in (None, "") or row_lng in (None, ""):
+        return True
+    try:
+        distance = calculate_haversine_distance(
+            float(lat), float(lng), float(row_lat), float(row_lng)
+        )
+    except (TypeError, ValueError):
+        return True
+    return distance <= MAX_REVERSE_GEOCODE_DISTANCE_KM
 
 def _convert_to_degrees(value):
     """
@@ -193,16 +223,33 @@ def reverse_geocode(lat: float, lng: float) -> dict:
             results = rg.search([(lat, lng)], mode=1, data_dir=RG_DIR)
         if results:
             res = results[0]
-            district = res.get("admin_3", "")
-            name = res.get("admin_4", "")
+            name = res.get("admin_4", "") or ""
+            # GeoNames 下载数据的 admin_4 是行政区划代码（geonameId 数字），不是地名
+            if name.strip().isdigit():
+                name = ""
+            admin_values = [
+                str(res.get("admin_1", "") or "").strip(),
+                str(res.get("admin_2", "") or "").strip(),
+                str(res.get("admin_3", "") or "").strip(),
+                name.strip(),
+            ]
+            # 只有国家（甚至国家也为空）、没有任何省市县地名的边境行不构成有效地点
+            if not any(admin_values):
+                return _empty_location()
+            if not _is_within_max_distance(lat, lng, res):
+                return _empty_location()
+
+            district = res.get("admin_3", "") or ""
             if name == "":
                 name = res.get("name", "")
+            province = res.get("admin_1", "") or ""
+            city = res.get("admin_2", "") or ""
             return {
                 "district": district,
-                "city": res.get("admin_2", ""),
-                "province": res.get("admin_1", ""),
-                "country": res.get("country", ""),
-                "address": f"{res.get('admin_1', '')}{res.get('admin_2', '')}{district}{name}"
+                "city": city,
+                "province": province,
+                "country": localize_country_name(res.get("country", "")),
+                "address": f"{province}{city}{district}{name}"
             }
     except Exception as e:
         print(f"Reverse geocoding error: {e}")

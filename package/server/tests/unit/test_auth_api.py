@@ -233,7 +233,7 @@ def test_check_reset_user_404_when_user_missing():
 
     with patch.object(auth_api.crud_user, "get_by_username_or_email", return_value=None):
         with pytest.raises(HTTPException) as exc_info:
-            auth_api.check_password_reset_user(payload=payload, db=db)
+            auth_api.check_password_reset_user(payload=payload, db=db, request=None)
 
     assert exc_info.value.status_code == 404
 
@@ -245,7 +245,7 @@ def test_check_reset_user_400_when_no_security_question():
 
     with patch.object(auth_api.crud_user, "get_by_username_or_email", return_value=user):
         with pytest.raises(HTTPException) as exc_info:
-            auth_api.check_password_reset_user(payload=payload, db=db)
+            auth_api.check_password_reset_user(payload=payload, db=db, request=None)
 
     assert exc_info.value.status_code == 400
     assert "security" in exc_info.value.detail.lower()
@@ -257,7 +257,7 @@ def test_check_reset_user_returns_security_question():
     user = SimpleNamespace(security_question="你最喜欢的颜色？")
 
     with patch.object(auth_api.crud_user, "get_by_username_or_email", return_value=user):
-        response = auth_api.check_password_reset_user(payload=payload, db=db)
+        response = auth_api.check_password_reset_user(payload=payload, db=db, request=None)
 
     assert response["security_question"] == "你最喜欢的颜色？"
 
@@ -277,13 +277,13 @@ def test_confirm_password_reset_rejects_wrong_answer():
     with patch.object(auth_api.crud_user, "get_by_username_or_email", return_value=user), \
          patch.object(auth_api.crud_user, "verify_security_answer", return_value=False):
         with pytest.raises(HTTPException) as exc_info:
-            auth_api.confirm_password_reset(payload=payload, db=db)
+            auth_api.confirm_password_reset(payload=payload, db=db, request=None)
 
     assert exc_info.value.status_code == 400
     assert "Incorrect security answer" in exc_info.value.detail
 
 
-def test_confirm_password_reset_succeeds_and_returns_user():
+def test_confirm_password_reset_succeeds_without_returning_user_object():
     db = MagicMock()
     payload = SimpleNamespace(
         username_or_email="alice@example.com",
@@ -291,15 +291,79 @@ def test_confirm_password_reset_succeeds_and_returns_user():
         new_password="newpw",
     )
     user = SimpleNamespace()
-    updated = SimpleNamespace(id=uuid4())
 
     with patch.object(auth_api.crud_user, "get_by_username_or_email", return_value=user), \
          patch.object(auth_api.crud_user, "verify_security_answer", return_value=True), \
-         patch.object(auth_api.crud_user, "reset_password", return_value=updated) as reset_pw:
-        result = auth_api.confirm_password_reset(payload=payload, db=db)
+         patch.object(auth_api.crud_user, "reset_password", return_value=user) as reset_pw:
+        result = auth_api.confirm_password_reset(payload=payload, db=db, request=None)
 
     reset_pw.assert_called_once_with(db, user, "newpw")
-    assert result is updated
+    assert result == {"detail": "Password reset successfully"}
+
+
+def test_confirm_password_reset_does_not_disclose_unknown_user():
+    db = MagicMock()
+    payload = SimpleNamespace(
+        username_or_email="nobody@example.com",
+        security_answer="wrong",
+        new_password="newpw",
+    )
+    with patch.object(auth_api.crud_user, "get_by_username_or_email", return_value=None):
+        with pytest.raises(HTTPException) as exc_info:
+            auth_api.confirm_password_reset(payload=payload, db=db, request=None)
+    assert exc_info.value.status_code == 400
+    assert "Incorrect username or security answer" in exc_info.value.detail
+
+
+def test_confirm_password_reset_locks_account_after_five_wrong_answers():
+    from datetime import datetime, timedelta
+
+    db = MagicMock()
+    payload = SimpleNamespace(
+        username_or_email="alice@example.com",
+        security_answer="wrong",
+        new_password="newpw",
+    )
+    user = SimpleNamespace(failed_login_attempts=0, lockout_until=None, last_failed_login=None)
+
+    with patch.object(auth_api.crud_user, "get_by_username_or_email", return_value=user), \
+         patch.object(auth_api.crud_user, "verify_security_answer", return_value=False):
+        for _ in range(auth_api.MAX_SECURITY_ANSWER_ATTEMPTS):
+            with pytest.raises(HTTPException) as exc_info:
+                auth_api.confirm_password_reset(payload=payload, db=db, request=None)
+            assert exc_info.value.status_code == 400
+
+    assert user.failed_login_attempts == 5
+    assert user.lockout_until > datetime.now()
+
+    # Even the correct answer must be refused while the account is locked.
+    with patch.object(auth_api.crud_user, "get_by_username_or_email", return_value=user), \
+         patch.object(auth_api.crud_user, "verify_security_answer", return_value=True) as verify:
+        with pytest.raises(HTTPException) as exc_info:
+            auth_api.confirm_password_reset(payload=payload, db=db, request=None)
+        with pytest.raises(HTTPException) as check_exc:
+            auth_api.check_password_reset_user(
+                payload=SimpleNamespace(username_or_email="alice@example.com"), db=db, request=None,
+            )
+    assert exc_info.value.status_code == 429
+    assert check_exc.value.status_code == 429
+    verify.assert_not_called()
+
+
+def test_reset_ip_rate_limit_rejects_bursts():
+    request = SimpleNamespace(
+        headers={"x-forwarded-for": "203.0.113.99"},
+        client=None,
+    )
+    auth_api._reset_ip_store.clear()
+    try:
+        for _ in range(auth_api.RESET_IP_CAPACITY):
+            auth_api._check_reset_rate_limit(request)
+        with pytest.raises(HTTPException) as exc_info:
+            auth_api._check_reset_rate_limit(request)
+        assert exc_info.value.status_code == 429
+    finally:
+        auth_api._reset_ip_store.clear()
 
 
 # ----------------------- POST /auth/send-log-reset-code -----------------------
@@ -412,3 +476,29 @@ def test_reset_password_by_code_succeeds_and_consumes_code():
     verify.assert_called_once_with(str(user.id), "123456", "alice@example.com")
     reset_pw.assert_called_once_with(db, user, "abcdef")
     assert response.code == 0
+
+
+def test_password_reset_routes_inject_request_without_422():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(auth_api.router, prefix="/auth")
+    auth_api._reset_ip_store.clear()
+    try:
+        with patch.object(auth_api.crud_user, "get_by_username_or_email", return_value=None):
+            client = TestClient(app)
+            assert client.post(
+                "/auth/check-reset-user",
+                json={"username_or_email": "nobody@example.com"},
+            ).status_code == 404
+            assert client.post(
+                "/auth/reset-password",
+                json={
+                    "username_or_email": "nobody@example.com",
+                    "security_answer": "wrong",
+                    "new_password": "abcdef",
+                },
+            ).status_code == 400
+    finally:
+        auth_api._reset_ip_store.clear()

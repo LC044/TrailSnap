@@ -47,6 +47,9 @@ RG_SEED_DIR = os.path.join(BUNDLE_ROOT, 'resources', 'rg_data')
 # 国家下拉框元数据：只读，始终从镜像内置种子读取
 COUNTRIES_JSON_FILE = os.path.join(RG_SEED_DIR, 'countries.json')
 
+# 逆地理编码结果里的 ISO 国家代码 -> 中文国名映射（展示与搜索用，只读）
+COUNTRY_NAMES_ZH_FILE = os.path.join(RG_SEED_DIR, 'country_names_zh.json')
+
 # 首次播种完成哨兵。带版本号，将来若要调整种子集合，把版本号 +1 即可重新播种缺失项。
 _SEED_SENTINEL = os.path.join(RG_DATA_DIR, '.seeded.v1')
 

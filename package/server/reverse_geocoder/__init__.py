@@ -76,6 +76,36 @@ RG_COLUMNS = [
     'longitude','latitude','country','admin_1','admin_2','admin_3','admin_4'
 ]
 
+# country-only 行没有任何省/市/区县地名，不能作为有效地点命中
+LOCATION_ADMIN_FIELDS = ('admin_1', 'admin_2', 'admin_3', 'admin_4')
+
+
+def has_admin_fields(row):
+    """行里是否至少有一个可用的行政区地名。
+
+    GeoNames 下载数据里 admin_4 可能是行政区划数字代码（geonameId），
+    不算有效地名；只有这类数字的行应被跳过。
+    """
+    for key in LOCATION_ADMIN_FIELDS:
+        value = str(row.get(key) or '').strip()
+        if key == 'admin_4' and value.isdigit():
+            continue
+        if value:
+            return True
+    return False
+
+
+def csv_data_fingerprint(data_dir):
+    """数据目录下 CSV 集合的轻量指纹，用于感知下载/上传/删除后的数据变化。"""
+    fingerprint = []
+    for path in sorted(glob.glob(os.path.join(data_dir, '*.csv'))):
+        try:
+            stat = os.stat(path)
+        except OSError:
+            continue
+        fingerprint.append((os.path.basename(path), stat.st_mtime_ns, stat.st_size))
+    return tuple(fingerprint)
+
 # Name of cities file created by this library
 RG_FILE = f'rg_cities1000_{GN_CITIES1000}.csv'
 # RG_FILE = 'rg_cities_cn.csv'
@@ -106,7 +136,7 @@ def load_admin_codes(output_dir, verbose=True):
             
     return admin1_map, admin2_map
 
-def convert_geonames_to_csv(txt_path, csv_path, admin1_map, admin2_map, verbose=True):
+def convert_geonames_to_csv(txt_path, csv_path, admin1_map, admin2_map, verbose=True, country_name=None):
     if verbose:
         print(f'Creating formatted geocoded file {csv_path}...')
         
@@ -124,8 +154,6 @@ def convert_geonames_to_csv(txt_path, csv_path, admin1_map, admin2_map, verbose=
 
             admin1_c = row[GN_COLUMNS['admin1Code']]
             admin2_c = row[GN_COLUMNS['admin2Code']]
-            admin3_c = row[GN_COLUMNS['admin3Code']]
-            admin4_c = row[GN_COLUMNS['admin4Code']]
 
             cc_admin1 = cc+'.'+admin1_c
             cc_admin2 = cc+'.'+admin1_c+'.'+admin2_c
@@ -141,11 +169,14 @@ def convert_geonames_to_csv(txt_path, csv_path, admin1_map, admin2_map, verbose=
             write_row = {
                 'latitude': lat,
                 'longitude': lon,
-                'country': cc,
+                'country': country_name or cc,
                 'admin_1': admin1,
                 'admin_2': admin2,
                 'admin_3': name,
-                'admin_4': admin4_c,
+                # GeoNames 的 admin4 列是行政区划代码（多为 geonameId 数字），
+                # 不是地名；地名已写入 admin_3，这里不再写入数字代码，
+                # 避免它被拼进地址（见 TrailSnap #659）。
+                'admin_4': '',
             }
             rows.append(write_row)
     
@@ -162,7 +193,7 @@ def download_file(url, local_path, verbose=True):
             import urllib
             urllib.urlretrieve(url, local_path)
 
-def download_country_data(country_code, output_dir, verbose=True):
+def download_country_data(country_code, output_dir, verbose=True, country_name=None):
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
         
@@ -194,8 +225,11 @@ def download_country_data(country_code, output_dir, verbose=True):
     admin1_map, admin2_map = load_admin_codes(output_dir, verbose)
     txt_path = os.path.join(output_dir, txt_filename)
     csv_path = os.path.join(output_dir, f'{country_code}.csv')
+    # 先写临时文件再原子替换，避免并发的查询进程读到半成品 CSV。
+    tmp_csv_path = csv_path + '.tmp'
     
-    convert_geonames_to_csv(txt_path, csv_path, admin1_map, admin2_map, verbose)
+    convert_geonames_to_csv(txt_path, tmp_csv_path, admin1_map, admin2_map, verbose, country_name=country_name)
+    os.replace(tmp_csv_path, csv_path)
     
     # Cleanup
     if os.path.exists(txt_path):
@@ -215,9 +249,12 @@ def singleton(cls):
         """
         Creates a new RGeocoder instance if not created already
         """
-        if cls not in instances:
-            instances[cls] = cls(**kwargs)
-        return instances[cls]
+        instance = instances.get(cls)
+        requested_dir = kwargs.get('data_dir')
+        if instance is None or (requested_dir is not None and instance.data_dir != requested_dir):
+            instance = cls(**kwargs)
+            instances[cls] = instance
+        return instance
     return getinstance
 
 @singleton
@@ -241,19 +278,23 @@ class RGeocoder(object):
         self.data_dir = data_dir
         self.tree = None
         self.locations = None
+        self._data_fingerprint = None
         # Lazy load: Data will be loaded on first query
 
     def _load_data(self):
         """ Helper to load data if not already loaded """
         coordinates = []
         self.locations = []
+        self._data_fingerprint = None
 
         if self.stream:
             if hasattr(self.stream, 'seek'):
                 self.stream.seek(0)
             coords, locs = self.load(self.stream)
-            coordinates.extend(coords)
-            self.locations.extend(locs)
+            for coord, loc in zip(coords, locs):
+                if has_admin_fields(loc):
+                    coordinates.append(coord)
+                    self.locations.append(loc)
         elif self.data_dir:
             if not os.path.exists(self.data_dir):
                 if self.verbose:
@@ -263,20 +304,25 @@ class RGeocoder(object):
                 if not files and self.verbose:
                      print(f"No CSV files found in {self.data_dir}")
                 
-                for f in files:
+                for f in sorted(files):
                     if self.verbose:
                         print(f"Loading {f}...")
                     try:
                         with open(f, 'rt', encoding='utf-8') as fin:
                             coords, locs = self.load(fin)
-                            coordinates.extend(coords)
-                            self.locations.extend(locs)
+                            for coord, loc in zip(coords, locs):
+                                if has_admin_fields(loc):
+                                    coordinates.append(coord)
+                                    self.locations.append(loc)
                     except Exception as e:
                         print(f"Failed to load {f}: {e}")
+                self._data_fingerprint = csv_data_fingerprint(self.data_dir)
         else:
             coords, locs = self.extract(rel_path(RG_FILE))
-            coordinates.extend(coords)
-            self.locations.extend(locs)
+            for coord, loc in zip(coords, locs):
+                if has_admin_fields(loc):
+                    coordinates.append(coord)
+                    self.locations.append(loc)
 
         if not coordinates:
             if self.verbose:
@@ -292,6 +338,7 @@ class RGeocoder(object):
         """ Release memory used by KDTree and locations """
         self.tree = None
         self.locations = None
+        self._data_fingerprint = None
         gc.collect()
 
     def query(self, coordinates):
@@ -300,7 +347,12 @@ class RGeocoder(object):
         Args:
         coordinates (list): List of tuple coordinates, i.e. [(latitude, longitude)]
         """
-        if self.tree is None:
+        if self.data_dir:
+            # 下载/上传/删除国家数据后无需重启进程，指纹变化时自动重建索引
+            fingerprint = csv_data_fingerprint(self.data_dir)
+            if self.tree is None or fingerprint != self._data_fingerprint:
+                self._load_data()
+        elif self.tree is None:
             self._load_data()
 
         if self.mode == 1:
