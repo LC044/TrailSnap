@@ -76,6 +76,7 @@ function pageHarness() {
       getGlobalStatus: async () => ({ fast_mode: 'True' }),
       pauseCategory: async category => calls.push(['pause', category]),
       resumeCategory: async category => calls.push(['resume', category]),
+      createTask: async (type, payload) => calls.push(['createTask', type, payload]),
     },
     ElMessage: { success() {}, error() {} }, ElMessageBox: {},
     console: { error() {} }, window: {},
@@ -83,7 +84,8 @@ function pageHarness() {
   vm.createContext(context)
   vm.runInContext(ts.transpileModule(`${script}\nglobalThis.page = {
     groupedTasks, visibleTasks, summary, taskFilter, fetchTasks, loadFailed, loading,
-    handleCategoryCommand, showFailedTasks, failedTasksVisible, failedCategory, failedCategoryTitle, fastMode, formatCategory
+    handleCategoryCommand, showFailedTasks, failedTasksVisible, failedCategory, failedCategoryTitle, fastMode, formatCategory,
+    metadataRebuildVisible, metadataRebuildSubmitting, submitMetadataRebuild
   }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
   return {
     ...context.page, calls, events,
@@ -118,4 +120,17 @@ test('pause, resume and failure details still target the original task category'
   assert.equal(page.failedCategory.value, 'OCR')
   assert.equal(page.failedCategoryTitle.value, '文字识别')
   assert.equal(page.formatCategory('OCR'), '文字识别')
+})
+
+test('metadata rebuild opens the filter dialog and sends only the selected scope', async () => {
+  const page = pageHarness()
+  await page.load([group('EXTRACT_METADATA', { task_name: '元数据提取' })])
+  await page.handleCategoryCommand('EXTRACT_METADATA', 'rebuild')
+  assert.equal(page.metadataRebuildVisible.value, true)
+  assert.equal(page.calls.length, 0)
+  await page.submitMetadataRebuild('empty_address')
+  assert.deepEqual(JSON.parse(JSON.stringify(page.calls[0])), ['createTask', 'EXTRACT_METADATA', { scope: 'all', force: true, filter: 'empty_address' }])
+  assert.equal(page.metadataRebuildVisible.value, false)
+  await page.submitMetadataRebuild('all')
+  assert.deepEqual(JSON.parse(JSON.stringify(page.calls.at(-1))), ['createTask', 'EXTRACT_METADATA', { scope: 'all', force: true }])
 })

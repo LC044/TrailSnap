@@ -164,11 +164,30 @@ service.interceptors.response.use(
       if (cached) {
         response.data = cached.data;
       } else {
-        // Safety fallback if 304 ever arrived after local cache eviction
-        const retryCfg = { ...response.config, _skipEtagCache: true } as any;
+        // Safety fallback if a 304 arrives after local cache eviction. Retry at
+        // most once, without reusing the conditional 304-accepting validateStatus,
+        // so a browser cache that still answers 304 fails cleanly instead of
+        // looping forever.
+        if ((response.config as any)._etag304Fallback) {
+          return Promise.reject(new axios.AxiosError(
+            'Not Modified (no local ETag cache entry)',
+            'ERR_BAD_RESPONSE',
+            response.config,
+            {},
+            response,
+          ));
+        }
+        const retryCfg = {
+          ...response.config,
+          _skipEtagCache: true,
+          _etag304Fallback: true,
+          validateStatus: undefined,
+        } as any;
         if (retryCfg.headers) {
           delete retryCfg.headers['If-None-Match'];
           delete retryCfg.headers['if-none-match'];
+          retryCfg.headers['Cache-Control'] = 'no-cache';
+          retryCfg.headers['Pragma'] = 'no-cache';
         }
         return service.request(retryCfg);
       }

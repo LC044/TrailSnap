@@ -703,6 +703,7 @@ def test_completed_scan_summary_is_available_through_task_api(library):
     app = FastAPI()
     app.include_router(tasks.router, prefix='/tasks')
     app.dependency_overrides[tasks.get_db] = lambda: db
+    app.dependency_overrides[tasks.get_current_user] = lambda: user
     with TestClient(app) as client:
         response = client.get(f'/tasks/{task.id}')
         assert response.status_code == 200

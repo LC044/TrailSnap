@@ -36,6 +36,7 @@ def test_public_health_endpoints(
 
 def test_database_and_task_contracts(
     api_request: Callable[..., requests.Response],
+    auth_headers: dict[str, str],
 ) -> None:
     auth_status = api_request("GET", "/auth/status")
     assert auth_status.status_code == 200
@@ -43,7 +44,7 @@ def test_database_and_task_contracts(
     assert isinstance(auth_payload["has_users"], bool)
     assert isinstance(auth_payload["allow_registration"], bool)
 
-    task_types = api_request("GET", "/tasks/types")
+    task_types = api_request("GET", "/tasks/types", headers=auth_headers)
     assert task_types.status_code == 200
     task_payload: dict[str, Any] = task_types.json()
     assert task_payload["code"] == 0
@@ -61,4 +62,11 @@ def test_protected_album_endpoint_requires_auth(
     api_request: Callable[..., requests.Response],
 ) -> None:
     response = api_request("GET", "/albums")
+    assert response.status_code == 401
+
+
+def test_protected_task_endpoint_requires_auth(
+    api_request: Callable[..., requests.Response],
+) -> None:
+    response = api_request("GET", "/tasks/types")
     assert response.status_code == 401

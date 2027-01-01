@@ -161,6 +161,91 @@ test('request interceptor attaches If-None-Match, resolves 304 from ETag cache, 
   assert.equal(afterWrite.data[0].id, 'W/"rev2"')
 })
 
+test('304 fallback without a local ETag cache entry retries once and never loops', async () => {
+  pinia.setActivePinia(pinia.createPinia())
+  const reqMod = loadTsModule(
+    'utils/request.ts',
+    {
+      'element-plus': { ElMessage: { error() {} } },
+      '@/router': {},
+      '@/stores/user': { useUserStore: () => ({ token: 'tok-1', resetState() {} }) },
+      '@/utils/locationMetadataCache': {
+        invalidateLocationMetadata() {},
+        observeLocationTasks() {},
+      },
+      '@/config/server': {
+        getServerUrl: () => '',
+        hasConfiguredServer: () => false,
+        isNativeApp: () => false,
+        isTauriApp: () => false,
+      },
+    },
+    { window: { location: { pathname: '/album' } } },
+  )
+  const service = reqMod.default
+  let calls = 0
+  service.defaults.adapter = async config => {
+    calls += 1
+    const settle = response => (config.validateStatus && !config.validateStatus(response.status))
+      ? Promise.reject(new axios.AxiosError(`Request failed with status code ${response.status}`, 'ERR_BAD_REQUEST', config, {}, response))
+      : response
+    const method = (config.method || 'get').toLowerCase()
+    if (method === 'post') {
+      return settle({ config, status: 200, data: { code: 0, data: {} }, headers: {} })
+    }
+    if (calls === 1) {
+      return settle({ config, status: 200, data: { code: 0, data: ['cached'] }, headers: { etag: 'W/"cached"' } })
+    }
+    if (calls === 2) {
+      // Evict local ETag cache while the conditional GET is in flight.
+      await service.post('/api/other', {})
+      return settle({ config, status: 304, statusText: 'Not Modified', data: '', headers: {} })
+    }
+    return settle({ config, status: 200, data: { code: 0, data: ['fresh'] }, headers: { etag: 'W/"fresh"' } })
+  }
+
+  await service.get('/api/chapters/year-links', { silentError: true })
+  const res = await service.get('/api/chapters/year-links', { silentError: true })
+  assert.equal(res.data[0], 'fresh')
+  assert.equal(calls, 4)
+})
+
+test('photoStore.fetchTimelineStats emits a fresh reference when ETag cache repeats the same payload', async () => {
+  pinia.setActivePinia(pinia.createPinia())
+  const helperDeps = {}
+  for (const helper of ['mediaTypeFilters', 'videoDuration']) {
+    const helperExports = {}
+    const helperSource = fs.readFileSync(path.resolve(__dirname, `../../src/utils/${helper}.ts`), 'utf8')
+    const helperCode = ts.transpileModule(helperSource, { compilerOptions }).outputText
+    vm.runInThisContext(`(function(exports){${helperCode}\n})`)(helperExports)
+    helperDeps[`@/utils/${helper}`] = helperExports
+  }
+  const cachedStats = {
+    total_photos: 1,
+    timeline: [{ year: 2026, month: 11, day: 24, count: 1 }],
+    months: [],
+  }
+  const photoStoreMod = loadTsModule('stores/photoStore.ts', {
+    '@/api/album': {
+      albumService: {
+        getTimelineStats: async () => cachedStats,
+        getAllPhotos: async () => [],
+      },
+    },
+    '@/api/search': { default: {} },
+    '@/config/server': { toServerUrl: u => u },
+    '@/utils/mediaUrl': { thumbnailUrl: id => `/thumb/${id}` },
+    ...helperDeps,
+  })
+  const store = photoStoreMod.photoStoreSetup()
+  assert.equal(await store.fetchTimelineStats(), true)
+  const first = store.timelineStats.value
+  assert.equal(await store.fetchTimelineStats(), true)
+  const second = store.timelineStats.value
+  assert.notEqual(second, first, 'Vue watchers must fire even when the 304 ETag cache reuses the payload')
+  assert.equal(second.timeline, first.timeline, 'nested timeline array stays shared to avoid layout recomputation')
+})
+
 test('photoStore skips unchanged months on refresh, preserves AlbumImage identity, and chunks >1000 months', async () => {
   const helperDeps = {}
   for (const helper of ['mediaTypeFilters', 'videoDuration']) {

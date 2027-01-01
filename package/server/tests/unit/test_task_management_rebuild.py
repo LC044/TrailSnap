@@ -107,6 +107,56 @@ def test_metadata_force_rereads_source_and_refreshes_panorama(face_sqlite_sessio
     assert photo.panorama_override is None
 
 
+def test_rebuild_metadata_empty_address_filter_scans_only_blank_addresses(face_sqlite_session):
+    from app.db.models.photo_metadata import PhotoMetadata
+
+    db = face_sqlite_session
+    owner_id, photos = seed(db, count=5)
+    filled, blank, whitespace, missing_row, removed = photos
+    removed.is_deleted = True
+    db.add_all([
+        PhotoMetadata(photo_id=filled.id, address='上海市黄浦区南京东路'),
+        PhotoMetadata(photo_id=blank.id, address=None),
+        PhotoMetadata(photo_id=whitespace.id, address='   '),
+        PhotoMetadata(photo_id=removed.id, address=''),
+    ])
+    db.commit()
+    task = Task(id=uuid4(), type=TaskType.EXTRACT_METADATA, owner_id=owner_id, payload={
+        'scope': 'all', 'force': True, 'filter': 'empty_address',
+    })
+    worker = SimpleNamespace(add_tasks=crud_task.add_tasks)
+    results = asyncio.run(metadata.ExtractMetadataStrategy().process_batch(worker, [task], db))
+
+    assert results[0]['status'] == 'completed'
+    assert results[0]['result']['generated_tasks'] == 3
+    children = db.query(Task).filter(Task.type == TaskType.EXTRACT_METADATA, Task.id != task.id).all()
+    assert {row.photo_id for row in children} == {blank.id, whitespace.id, missing_row.id}
+    assert all(row.payload['force'] is True for row in children)
+
+
+def test_rebuild_metadata_rejects_unknown_filter(face_sqlite_session):
+    db = face_sqlite_session
+    owner_id, photos = seed(db, count=1)
+    task = Task(id=uuid4(), type=TaskType.EXTRACT_METADATA, owner_id=owner_id, payload={
+        'scope': 'all', 'force': True, 'filter': 'unknown',
+    })
+    worker = SimpleNamespace(add_tasks=crud_task.add_tasks)
+    with pytest.raises(ValueError, match='Unsupported metadata rebuild filter'):
+        asyncio.run(metadata.ExtractMetadataStrategy().process_batch(worker, [task], db))
+
+
+def test_create_task_rejects_unknown_metadata_filter():
+    response = tasks_api.create_task(
+        tasks_api.TaskCreate(
+            type=TaskType.EXTRACT_METADATA.value,
+            payload={'scope': 'all', 'force': True, 'filter': 'unknown'},
+        ),
+        db=None, current_user=SimpleNamespace(id=uuid4()),
+    )
+    assert response.code == 400
+    assert '不支持的元数据筛选条件' in response.msg
+
+
 def test_basic_rebuild_child_reuses_photo_and_records_completion(face_sqlite_session, tmp_path, monkeypatch):
     from PIL import Image
 

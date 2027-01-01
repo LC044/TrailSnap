@@ -391,7 +391,10 @@ onMounted(async () => {
       constrainMediaTypes()
       await store.value.fetchAvailableFilters()
     }
-    await store.value.fetchTimelineStats()
+    // loadPhotos(true) already fetches timeline stats; calling fetchTimelineStats()
+    // here first would start visible-month photo requests that loadPhotos(true)
+    // immediately aborts, leaving placeholder cards when the second stats call
+    // resolves to the same ETag-cached object.
     await store.value.loadPhotos(true)
   } finally {
     initialLoading.value = false

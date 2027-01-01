@@ -61,6 +61,13 @@ def get_current_user(
     return user
 
 
+def get_current_superuser(current_user: User = Depends(get_current_user)) -> User:
+    """Require an authenticated administrator for global control actions."""
+    if not getattr(current_user, "is_superuser", False):
+        raise HTTPException(status_code=403, detail="Administrator privileges required")
+    return current_user
+
+
 def resolve_user_from_token(token: str, db: Session, *, method: str, path: str) -> User:
     """Resolve the user from a query-param token. EventSource cannot send
     an Authorization header, so SSE / polling-fallback endpoints accept

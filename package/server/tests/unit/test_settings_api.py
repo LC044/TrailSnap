@@ -17,9 +17,10 @@ The endpoints that touch live Postgres, make HTTP calls or scan the disk are
 out of scope and tested via the Playwright E2E suite.
 """
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import BackgroundTasks, HTTPException
@@ -456,3 +457,72 @@ def test_get_ai_runtime_reads_saved_service_and_handles_older_images(upstream_st
     else:
         assert result.code == 404
         assert result.data is None
+
+
+# ----------------------- POST /settings/map/upload security -----------------------
+
+_MAP_CSV_BYTES = (
+    b"longitude,latitude,country,admin_1,admin_2,admin_3,admin_4\n"
+    b"114.30,30.59,CN,Hubei,Wuhan,,,\n"
+)
+
+
+@pytest.mark.parametrize(
+    "evil_filename",
+    ["../outside.csv", "..\\outside.csv", "sub/CN.csv", "sub\\CN.csv", "/etc/evil.csv", ""],
+)
+def test_upload_map_data_rejects_path_traversal(monkeypatch, tmp_path: Path, evil_filename):
+    data_dir = tmp_path / "rg_data"
+    data_dir.mkdir()
+    monkeypatch.setattr(settings_api, "RG_DATA_DIR", str(data_dir))
+    upload = SimpleNamespace(filename=evil_filename, read=AsyncMock(return_value=_MAP_CSV_BYTES))
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(settings_api.upload_map_data(file=upload, current_user=_user()))
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "Invalid filename"
+    assert not (tmp_path / "outside.csv").exists()
+
+
+def test_upload_map_data_rejects_symlink_escape(monkeypatch, tmp_path: Path):
+    import os
+
+    data_dir = tmp_path / "rg_data"
+    data_dir.mkdir()
+    outside = tmp_path / "outside.csv"
+    outside.write_text("keep")
+    monkeypatch.setattr(settings_api, "RG_DATA_DIR", str(data_dir))
+    real_realpath = os.path.realpath
+
+    def _fake_realpath(path):
+        if os.path.basename(str(path)) == "link.csv":
+            return str(outside)
+        return real_realpath(path)
+
+    monkeypatch.setattr(os.path, "realpath", _fake_realpath)
+    upload = SimpleNamespace(filename="link.csv", read=AsyncMock(return_value=_MAP_CSV_BYTES))
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(settings_api.upload_map_data(file=upload, current_user=_user()))
+    assert exc_info.value.status_code == 400
+    assert outside.read_text() == "keep"
+
+
+def test_upload_map_data_requires_authentication():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.deps import get_current_user
+
+    app = FastAPI()
+    app.include_router(settings_api.router, prefix="/settings")
+
+    def _deny_auth():
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    app.dependency_overrides[get_current_user] = _deny_auth
+    client = TestClient(app)
+    response = client.post(
+        "/settings/map/upload",
+        files={"file": ("CN.csv", _MAP_CSV_BYTES, "text/csv")},
+    )
+    assert response.status_code == 401

@@ -1053,9 +1053,34 @@ def download_map_data(payload: dict, background_tasks: BackgroundTasks):
     background_tasks.add_task(_download_country_data, code, RG_DATA_DIR)
     return {"status": "downloading", "country_code": code}
 
+def _safe_map_data_path(filename: str) -> str:
+    """Resolve a client-supplied filename strictly inside ``RG_DATA_DIR``."""
+    if (
+        not filename
+        or os.path.basename(filename) != filename
+        or '/' in filename
+        or '\\' in filename
+        or '..' in filename
+        or '\x00' in filename
+    ):
+        raise HTTPException(status_code=400, detail='Invalid filename')
+
+    base_dir = os.path.realpath(RG_DATA_DIR)
+    file_path = os.path.realpath(os.path.join(base_dir, filename))
+    # Also rejects symlinks inside RG_DATA_DIR that point outside it.
+    if os.path.dirname(file_path) != base_dir:
+        raise HTTPException(status_code=400, detail='Invalid filename')
+    return file_path
+
+
 @router.post('/map/upload')
-async def upload_map_data(file: UploadFile = File(...)):
-    if not file.filename.endswith('.csv'):
+async def upload_map_data(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    filename = file.filename or ''
+    _safe_map_data_path(filename)
+    if not filename.endswith('.csv'):
         raise HTTPException(status_code=400, detail='Only CSV files are allowed')
 
     # Validate headers
@@ -1081,22 +1106,18 @@ async def upload_map_data(file: UploadFile = File(...)):
     if not os.path.exists(RG_DATA_DIR):
         os.makedirs(RG_DATA_DIR)
 
-    file_path = os.path.join(RG_DATA_DIR, file.filename)
+    file_path = _safe_map_data_path(filename)
     with open(file_path, 'wb') as f:
         f.write(content)
 
-    return {"status": "success", "filename": file.filename}
+    return {"status": "success", "filename": filename}
 
 @router.get('/map/files/{filename}')
 def download_map_file(filename: str):
     if not os.path.exists(RG_DATA_DIR):
         raise HTTPException(status_code=404, detail='Data directory not found')
 
-    # Security check: ensure filename does not contain path separators
-    if os.path.sep in filename or '..' in filename:
-         raise HTTPException(status_code=400, detail='Invalid filename')
-
-    file_path = os.path.join(RG_DATA_DIR, filename)
+    file_path = _safe_map_data_path(filename)
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail='File not found')
 
@@ -1107,11 +1128,7 @@ def delete_map_file(filename: str):
     if not os.path.exists(RG_DATA_DIR):
         raise HTTPException(status_code=404, detail='Data directory not found')
 
-    # Security check: ensure filename does not contain path separators
-    if os.path.sep in filename or '..' in filename:
-         raise HTTPException(status_code=400, detail='Invalid filename')
-
-    file_path = os.path.join(RG_DATA_DIR, filename)
+    file_path = _safe_map_data_path(filename)
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail='File not found')
 

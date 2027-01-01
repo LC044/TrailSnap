@@ -29,7 +29,7 @@
           <button class="ts-action-row" :disabled="task.failed === 0" @click="$emit('category-command', 'retry')">重试失败任务</button>
           <button v-if="task.category === 'RECOGNIZE_TICKET'" class="ts-action-row" @click="$emit('category-command', 'recover_tickets')">恢复旧版未保存的票据</button>
           <button class="ts-action-row danger" :disabled="task.failed === 0" @click="$emit('category-command', 'delete_failed')">删除失败任务</button>
-          <button class="ts-action-row danger" @click="$emit('category-command', 'rebuild')">强制重做此项</button>
+          <button class="ts-action-row" :class="{ danger: task.category !== 'EXTRACT_METADATA' }" @click="$emit('category-command', 'rebuild')">{{ task.category === 'EXTRACT_METADATA' ? '重建元数据…' : '强制重做此项' }}</button>
         </AdaptiveMenu>
       </div>
     </div>
