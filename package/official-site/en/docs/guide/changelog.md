@@ -4,6 +4,23 @@ description: "TrailSnap changelog: new features, refinements and fixes listed by
 
 # Changelog
 
+## 2027-01-01 (0.23.1)
+
+### Security Fixes
+
+- Fixed the map data upload endpoint accepting requests without login and joining the client-supplied filename directly into the storage path: upload, download and delete now require login, accept only plain filenames, and verify that the resolved path stays inside the map data directory.
+- Fixed most task endpoints missing authentication (GHSA-v5fw-93x5-46hc): every task endpoint now requires login, task lists and details are scoped to their owner (administrators keep the global view), and fast mode plus category pause/resume are administrator-only. Thanks to Efe Çam (@the-arma-of-owl) and Liam Giannini (@Liam-G) for reporting.
+- Fixed password reset by security question having no attempt limit (GHSA-gwvw-5h9m-99pq): five wrong answers lock the account for five minutes, both unauthenticated reset endpoints are rate limited per IP, and a successful reset no longer returns the user object. Thanks to Efe Çam (@the-arma-of-owl) for reporting.
+
+### New
+
+- Rebuilding metadata can target only photos with an empty address: the "Rebuild Metadata…" dialog in task management offers "photos with empty address" or "all photos", so only the affected photos need to be re-run after updating offline map data.
+
+### Bug Fixes
+
+- Fixed overseas photos being mislabeled as China by offline reverse geocoding: when the nearest entry is more than 30 km away or has no valid place name, no location is filled in (GPS is kept); numeric subdivision codes are filtered out of map data and country codes are normalized to Chinese names; CSV changes now rebuild the index automatically without a restart.
+- Fixed an infinite 304 cache fallback loop and leftover placeholder cards on the photo wall.
+
 ## 2026-12-30 (0.23.0)
 
 ### New
