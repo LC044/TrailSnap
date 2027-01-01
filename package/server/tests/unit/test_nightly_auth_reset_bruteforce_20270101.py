@@ -69,7 +69,7 @@ def test_reset_ip_rate_limit_clears_store_when_it_grows_too_large():
 
     auth_api._reset_ip_store.clear()
     try:
-        for index in range(auth_api.10001):
+        for index in range(10001):
             auth_api._reset_ip_store[f"10.0.{index // 256}.{index % 256}"] = (1, 0.0)
 
         auth_api._check_reset_rate_limit(request)
@@ -126,4 +126,5 @@ def test_confirm_password_reset_clears_attempt_counter_after_success():
     assert result == {"detail": "Password reset successfully"}
     assert user.failed_login_attempts == 0
     assert user.lockout_until is None
+
 
