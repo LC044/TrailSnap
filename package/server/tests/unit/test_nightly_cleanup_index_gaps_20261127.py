@@ -193,7 +193,9 @@ def test_small_shard_falls_back_to_exact_scan(lib):
 
 def test_resident_ann_index_is_used_for_large_shards(lib):
     """With more vectors than the ANN fan-out the HNSW fast path answers."""
-    close = [lib.photo(f"close{i}.jpg", vector=_unit_vector()).id for i in range(3)]
+    # Near-identical but distinct vectors: three byte-identical embeddings collapse into the
+    # same HNSW neighbourhood, so the ANN query may return only a subset of the duplicates.
+    close = [lib.photo(f"close{i}.jpg", vector=_unit_vector(0.01 * i)).id for i in range(3)]
     far = [lib.photo(f"far{i}.jpg", vector=_unit_vector(np.pi)).id for i in range(37)]
     with CleanupIndex(lib.db, lib.user.id, "model-a") as index:
         index.sync()
