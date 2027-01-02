@@ -87,25 +87,48 @@ def scope_query(db, user, scope: MediaScope):
     return query
 
 
+_SCOPE_BATCH_SIZE = 250
+
+
+def _matches_folders(photo, folders: list[str], include_children: bool) -> bool:
+    if not folders:
+        return True
+    try:
+        path = photo.file_path
+        return bool(
+            path and any(
+                is_below(path, root) if include_children else canonical(os.path.dirname(path)) == root
+                for root in folders
+            )
+        )
+    except (ValueError, OSError):
+        return False
+
+
 def iter_scope(db, user, scope: MediaScope, *, relations=False):
     folders = [allowed_directory(db, user, p) for p in scope.folders] if scope.source == "folders" else []
-    query = scope_query(db, user, scope).order_by(Photo.id)
+    base = scope_query(db, user, scope)
     if relations:
-        query = query.options(selectinload(Photo.metadata_info), selectinload(Photo.tags),
-                              selectinload(Photo.faces).selectinload(Face.identity),
-                              selectinload(Photo.analysis))
-    for photo in query.yield_per(250):
-        if folders:
-            try:
-                path = photo.file_path
-                if not path or not any(
-                    is_below(path, root) if scope.include_children else canonical(os.path.dirname(path)) == root
-                    for root in folders
-                ):
-                    continue
-            except (ValueError, OSError):
-                continue
-        yield photo
+        # Use keyset batching instead of yield_per() when eager-loading relations:
+        # with_loader_criteria() from do_orm_execute triggers SQLAlchemy's
+        # yield_per() + unique() conflict on selectinload() batches.
+        base = base.options(selectinload(Photo.metadata_info), selectinload(Photo.tags),
+                            selectinload(Photo.faces).selectinload(Face.identity),
+                            selectinload(Photo.analysis))
+        last_id = None
+        while True:
+            batch_query = base.filter(Photo.id > last_id) if last_id is not None else base
+            batch = batch_query.order_by(Photo.id).limit(_SCOPE_BATCH_SIZE).all()
+            if not batch:
+                break
+            last_id = batch[-1].id
+            for photo in batch:
+                if _matches_folders(photo, folders, scope.include_children):
+                    yield photo
+        return
+    for photo in base.order_by(Photo.id).yield_per(_SCOPE_BATCH_SIZE):
+        if _matches_folders(photo, folders, scope.include_children):
+            yield photo
 
 
 def _scope_row(photo):

@@ -129,3 +129,73 @@ def test_iter_scope_skips_photos_outside_the_selected_folder(scope_env):
     assert ids == {inside.id}
     assert outside.id not in ids
     assert os.path.normcase(str(external)).endswith("external")
+
+
+def test_iter_scope_relations_with_public_gallery_loader_criteria(tmp_path, monkeypatch):
+    """iter_scope(relations=True) must work when do_orm_execute attaches with_loader_criteria()."""
+    from sqlalchemy import event
+    from sqlalchemy.orm import sessionmaker, with_loader_criteria
+
+    from app.db.models.face import Face
+    from app.db.models.privacy_vault import PrivacyVault
+    from app.service import toolbox_scope
+
+    engine = create_engine(f"sqlite:///{(tmp_path / 'public_scope.sqlite').as_posix()}")
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+    @event.listens_for(session_factory, "do_orm_execute")
+    def _filter_public_gallery(execution):
+        if not (execution.is_select and execution.session.info.get("public_gallery")):
+            return
+        if execution.is_column_load or not execution.is_orm_statement:
+            return
+        execution.statement = execution.statement.options(
+            with_loader_criteria(Photo, Photo.vault_id.is_(None), include_aliases=True),
+        )
+
+    try:
+        with session_factory() as db:
+            user = User(id=uuid4(), username="public-scope", hashed_password="unused")
+            db.add(user)
+            db.flush()
+            vault = PrivacyVault(id=uuid4(), owner_id=user.id, password_hash="unused")
+            db.add(vault)
+            db.flush()
+
+            public_photos = [
+                Photo(
+                    id=uuid4(),
+                    owner_id=user.id,
+                    filename=f"pub_{i}.jpg",
+                    file_path=str(tmp_path / f"pub_{i}.jpg"),
+                    file_type="image",
+                )
+                for i in range(5)
+            ]
+            private_photo = Photo(
+                id=uuid4(),
+                owner_id=user.id,
+                vault_id=vault.id,
+                filename="priv.jpg",
+                file_path=str(tmp_path / "priv.jpg"),
+                file_type="image",
+            )
+            db.add_all([*public_photos, private_photo])
+            db.flush()
+            # Attach a face row so selectinload(Photo.faces).selectinload(Face.identity)
+            # exercises the nested loader path that triggers yield_per() + unique().
+            db.add(Face(photo_id=public_photos[0].id, face_rect=[0, 0, 10, 10]))
+            db.commit()
+
+            db.info["public_gallery"] = True
+            monkeypatch.setattr(toolbox_scope, "_SCOPE_BATCH_SIZE", 2)
+            scope = MediaScope(source="all", media_type="all")
+            result = list(iter_scope(db, user, scope, relations=True))
+
+            assert [p.id for p in result] == sorted(p.id for p in public_photos)
+            assert private_photo.id not in {p.id for p in result}
+            by_id = {p.id: p for p in result}
+            assert len(by_id[public_photos[0].id].faces) == 1
+    finally:
+        engine.dispose()
