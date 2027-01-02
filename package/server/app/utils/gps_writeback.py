@@ -21,8 +21,9 @@
 
 * JPEG —— piexif.insert 原地插段，无损；
 * WebP —— piexif.insert 走 RIFF 重写，无损；
-* TIFF —— piexif 不支持（InvalidImageDataError），走 Pillow 重编码；
-* HEIC/HEIF 及其他图片格式 —— 不支持，抛 WriteBackUnsupported；
+* HEIC/HEIF、TIFF —— piexif 不支持，走 lossless_exif（纯 Python）：不重编码，
+  保留相机、拍摄时间等既有 EXIF；
+* 其他图片格式 —— 不支持，抛 WriteBackUnsupported；
 * MP4/MOV/M4V/3GP —— ISO BMFF 原子注入；
 * AVI/MKV/WEBM —— 不支持，抛 WriteBackUnsupported。
 
@@ -55,6 +56,8 @@ import struct
 import tempfile
 from typing import Optional, Tuple
 
+import lossless_exif
+
 from app.service.disk_budget import disk_budget
 from app.utils import video_meta
 
@@ -68,9 +71,9 @@ except ImportError:
 
 # piexif.insert 可写的图片格式（JPEG/WebP）
 _PIEXIF_WRITE_EXTENSIONS = {'.jpg', '.jpeg', '.webp'}
-# Pillow 重编码可写 EXIF 的格式（TIFF）
-_PILLOW_WRITE_EXTENSIONS = {'.tiff', '.tif'}
-_IMAGE_WRITE_EXTENSIONS = _PIEXIF_WRITE_EXTENSIONS | _PILLOW_WRITE_EXTENSIONS
+# lossless_exif 可写的图片格式（piexif 不支持 HEIC/HEIF 与 TIFF）
+_LOSSLESS_WRITE_EXTENSIONS = {'.heic', '.heif', '.tiff', '.tif'}
+_IMAGE_WRITE_EXTENSIONS = _PIEXIF_WRITE_EXTENSIONS | _LOSSLESS_WRITE_EXTENSIONS
 
 # ISO BMFF 家族（写入范围等同 video_meta 的读取范围）
 _VIDEO_WRITE_EXTENSIONS = video_meta.ISOBMFF_EXTENSIONS
@@ -176,8 +179,8 @@ def _verify_image_gps(temp_path: str, lat: float, lng: float) -> None:
 def write_image_gps(file_path: str, latitude: float, longitude: float) -> None:
     """把 GPS 写入图片 EXIF，校验后原子替换原文件。
 
-    JPEG/WebP 走 piexif.insert（无损插段）；TIFF 走 Pillow 重编码。
-    HEIC 等不支持的格式抛 :class:`WriteBackUnsupported`（调用方计为
+    JPEG/WebP 走 piexif.insert（无损插段）；HEIC/HEIF、TIFF 走 lossless_exif。
+    不支持的格式抛 :class:`WriteBackUnsupported`（调用方计为
     skipped，数据库照常更新）。
     """
     if not PIEXIF_AVAILABLE:
@@ -202,14 +205,11 @@ def write_image_gps(file_path: str, latitude: float, longitude: float) -> None:
             with disk_budget.slots(file_path, temp_path):
                 piexif.insert(piexif.dump(exif_dict), file_path, temp_path)
         else:
-            # TIFF: piexif 不支持，走 Pillow 重编码（tiff 本身无损格式，质量无损）
-            from app.utils.image_loading import Image
-            from app.service.disk_budget import budgeted_open
             with disk_budget.slots(file_path, temp_path):
-                with budgeted_open(file_path) as source:
-                    with Image.open(source) as img:
-                        img.save(temp_path, format='TIFF', exif=piexif.dump(
-                            {"GPS": _build_gps_ifd(lat, lng)}))
+                try:
+                    lossless_exif.edit(file_path, temp_path, gps=(lat, lng))
+                except lossless_exif.UnsupportedFile as e:
+                    raise WriteBackUnsupported(f"Cannot write GPS into {file_path}: {e}") from e
         _verify_image_gps(temp_path, lat, lng)
         _atomic_replace(temp_path, file_path)
     except WriteBackUnsupported:

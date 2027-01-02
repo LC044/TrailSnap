@@ -3,8 +3,8 @@
 所有用例都用代码构造 ISO BMFF box 字节流 / Pillow 图片，不依赖样本文件，
 可在 CI / 无媒体资源环境下稳定运行。覆盖：
 
-* 图片: JPEG/WebP/TIFF 写入后读回一致（含负纬度、既有 EXIF 保留）；
-  HEIC / 缺文件 → WriteBackUnsupported。
+* 图片: JPEG/WebP/TIFF/HEIC 写入后读回一致（含负纬度、既有 EXIF 与像素保留）；
+  损坏的 HEIC / 缺文件 → WriteBackUnsupported。
 * 视频: moov 尾部（直录）与 faststart（moov 在 mdat 前）两种布局注入后
   读回一致；faststart 的 stco/co64 按 delta 修正；二次写回原位替换不膨胀。
 * 安全: 校验失败保持原文件字节不变、无临时文件残留。
@@ -150,7 +150,38 @@ def test_write_image_gps_preserves_existing_exif_fields(tmp_path):
     assert ex.get('Model') == 'EOS R5'
 
 
-def test_write_image_gps_skips_heic_and_missing_files(tmp_path):
+@pytest.mark.parametrize('filename,fmt,save_options', [
+    ('a.heic', 'HEIF', {}), ('a.tiff', 'TIFF', {}),
+    ('lzw.tiff', 'TIFF', {'compression': 'tiff_lzw'}),
+])
+def test_write_image_gps_keeps_camera_date_and_pixels(tmp_path, filename, fmt, save_options):
+    import piexif
+    from PIL import Image
+    from pillow_heif import register_heif_opener
+    from app.utils.exif import get_exif_data
+    from app.utils.gps_writeback import write_image_gps
+
+    register_heif_opener()
+    exif = piexif.dump({'0th': {piexif.ImageIFD.Make: b'Canon',
+                                piexif.ImageIFD.DateTime: b'2020:01:01 10:00:00'}})
+    path = str(tmp_path / filename)
+    Image.linear_gradient('L').convert('RGB').save(path, format=fmt, exif=exif, **save_options)
+    with Image.open(path) as img:
+        pixels = img.tobytes()
+
+    write_image_gps(path, -21.7642, -43.3496)
+
+    gps = read_image_gps(path)
+    assert gps['latitude'] == pytest.approx(-21.7642, abs=1e-4)
+    assert gps['longitude'] == pytest.approx(-43.3496, abs=1e-4)
+    with Image.open(path) as img:
+        ex = get_exif_data(img)
+        assert img.tobytes() == pixels
+    assert ex.get('Make') == 'Canon'
+    assert ex.get('DateTime') == '2020:01:01 10:00:00'
+
+
+def test_write_image_gps_skips_broken_heic_and_missing_files(tmp_path):
     from app.utils.gps_writeback import WriteBackUnsupported, write_image_gps
 
     heic = tmp_path / 'a.heic'

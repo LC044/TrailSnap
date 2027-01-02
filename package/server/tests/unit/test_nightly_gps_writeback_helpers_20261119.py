@@ -27,12 +27,12 @@ pytestmark = [pytest.mark.smoke, pytest.mark.module_photo]
 # --------------------------------------------------------------------------- #
 
 def test_is_supported_image_accepts_every_write_extension():
-    for name in ("a.jpg", "a.JPEG", "a.webp", "a.tiff", "a.tif"):
+    for name in ("a.jpg", "a.JPEG", "a.webp", "a.tiff", "a.tif", "a.heic", "a.HEIF"):
         assert gw._is_supported_image(name) is True
 
 
 def test_is_supported_image_rejects_unsupported_and_extensionless_paths():
-    for name in ("a.heic", "a.mp4", "a.mov", "a.png", "a", "a.jpg.txt"):
+    for name in ("a.mp4", "a.mov", "a.png", "a", "a.jpg.txt"):
         assert gw._is_supported_image(name) is False
 
 
